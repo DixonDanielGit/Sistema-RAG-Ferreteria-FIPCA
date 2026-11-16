@@ -1503,6 +1503,7 @@
         var restantes = lista.querySelectorAll(".fuentes__eliminar");
         if (restantes.length) restantes[0].focus();
         else if (boton && !boton.disabled) boton.focus();
+        window.dispatchEvent(new CustomEvent("catalogoEliminado"));
       }
     }
 
@@ -1599,6 +1600,7 @@
         var restantes = lista.querySelectorAll(".fuentes__eliminar");
         if (restantes.length) restantes[0].focus();
         else if (boton && !boton.disabled) boton.focus();
+        window.dispatchEvent(new CustomEvent("catalogoEliminado"));
       }
     }
 

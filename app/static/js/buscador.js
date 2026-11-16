@@ -1114,6 +1114,17 @@
     });
   });
 
+  /* Actualiza la tabla automaticamente cuando se elimina un catalogo desde
+     el panel de fuentes (sin necesidad de hacer clic en "Ver todo"). */
+  window.addEventListener("catalogoEliminado", function () {
+    cancelarPendiente();
+    if (modoCatalogo) {
+      cargarPagina(paginaActual);
+    } else if (entrada.value.trim()) {
+      buscar(entrada.value.trim());
+    }
+  });
+
   /* Sincroniza el estado accesible del boton que oculta el panel en
      escritorio. fuentes.js hace la alternancia y va cargado antes que este
      archivo, por lo que al llegar aqui el panel ya cambio de estado. */
