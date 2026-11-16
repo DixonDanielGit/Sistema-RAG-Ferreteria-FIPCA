@@ -80,7 +80,7 @@ CREATE TABLE archivos_subidos (
         CONSTRAINT chk_archivos_tamano CHECK (tamano_bytes >= 0),
     estado VARCHAR(20) NOT NULL DEFAULT 'pendiente'
         CONSTRAINT chk_archivos_estado
-        CHECK (estado IN ('pendiente', 'procesando', 'ok', 'parcial', 'error')),
+        CHECK (estado IN ('pendiente', 'procesando', 'ok', 'parcial', 'error', 'rechazado')),
     filas_ok INT NOT NULL DEFAULT 0
         CONSTRAINT chk_archivos_filas_ok CHECK (filas_ok >= 0),
     filas_error INT NOT NULL DEFAULT 0
@@ -94,11 +94,18 @@ CREATE TABLE archivos_subidos (
     moneda CHAR(3) NOT NULL DEFAULT 'USD',
     nota_proveedor TEXT,
     observacion_comercial TEXT,
-    terminado_en TIMESTAMPTZ
+    terminado_en TIMESTAMPTZ,
+    -- Token de un solo uso de la previsualizacion diferida. Lo asigna la
+    -- aplicacion al confirmar la carga; queda NULL en los catalogos ya
+    -- procesados y en las cargas directas.
+    token_confirmacion UUID UNIQUE
 );
 
 CREATE INDEX idx_archivos_hash ON archivos_subidos (hash_sha256);
 CREATE INDEX idx_archivos_fecha ON archivos_subidos (fecha_de_subida DESC);
+CREATE INDEX idx_archivos_token_pendiente
+    ON archivos_subidos (token_confirmacion)
+    WHERE estado = 'pendiente' AND token_confirmacion IS NOT NULL;
 
 -- Tabla: proveedores
 -- Identidad, contacto y condiciones comerciales (migracion 7_0). El plazo

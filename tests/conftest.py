@@ -97,7 +97,8 @@ def bases_de_prueba():
         try:
             with conexion_rag.cursor() as cur:
                 for version in (
-                    "3_0", "4_0", "7_0", "8_0", "9_0", "10_0", "11_0", "12_0"
+                    "3_0", "4_0", "7_0", "8_0", "9_0", "10_0", "11_0", "12_0",
+                    "13_0",
                 ):
                     migracion = RAIZ / "scripts" / f"migracion_{version}.sql"
                     cur.execute(migracion.read_text(encoding="utf-8"))

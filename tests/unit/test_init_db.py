@@ -302,6 +302,30 @@ def test_migracion_11_0_retira_la_columna_heredada_de_markdown():
     assert "markdown/<id_archivo>.md" not in migracion
 
 
+def test_migracion_13_0_coincide_con_init_sql():
+    """La previsualizacion diferida necesita su columna desde el volumen nuevo.
+
+    Sin ``token_confirmacion`` la carga falla al registrar la previsualizacion
+    aunque la extraccion del archivo sea correcta.
+    """
+    raiz = Path(__file__).resolve().parents[2]
+    esquema = (raiz / "init.sql").read_text(encoding="utf-8").lower()
+    migracion = (raiz / "scripts" / "migracion_13_0.sql").read_text(
+        encoding="utf-8"
+    ).lower()
+
+    assert "token_confirmacion uuid unique" in esquema
+    assert "token_confirmacion uuid unique" in migracion
+    # El token lo genera la previsualizacion; no debe rellenarse solo.
+    assert "default gen_random_uuid()" not in esquema
+    assert "default gen_random_uuid()" not in migracion
+    # La cancelacion de una previsualizacion marca el catalogo como rechazado.
+    assert "'rechazado'" in esquema
+    assert "'rechazado'" in migracion
+    assert "idx_archivos_token_pendiente" in esquema
+    assert "idx_archivos_token_pendiente" in migracion
+
+
 # ---------------------------------------------------------------------
 # Bitacora: inmutabilidad y auditoria
 # ---------------------------------------------------------------------

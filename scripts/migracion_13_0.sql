@@ -8,11 +8,23 @@
 --     venv\Scripts\python.exe scripts\aplicar_migracion.py 13_0
 
 -- Columna: token_confirmacion
--- Se genera automaticamente con gen_random_uuid() para filas nuevas.
--- Las filas existentes quedan en NULL (no necesitan token).
+-- La asigna la aplicacion durante la previsualizacion y se consume al
+-- ingestar o cancelar. Las filas existentes y las cargas directas quedan
+-- en NULL porque no tienen una previsualizacion que confirmar.
 ALTER TABLE archivos_subidos
-    ADD COLUMN IF NOT EXISTS token_confirmacion UUID UNIQUE
-        DEFAULT gen_random_uuid();
+    ADD COLUMN IF NOT EXISTS token_confirmacion UUID UNIQUE;
+
+-- Una aplicacion anterior pudo haber dejado un valor por defecto que
+-- rellenaba tambien las filas historicas. Se retira para que el token solo
+-- exista cuando la previsualizacion lo genera de forma explicita.
+ALTER TABLE archivos_subidos
+    ALTER COLUMN token_confirmacion DROP DEFAULT;
+
+-- Limpia tokens de filas que ya no esperan confirmacion.
+UPDATE archivos_subidos
+   SET token_confirmacion = NULL
+ WHERE estado <> 'pendiente'
+   AND token_confirmacion IS NOT NULL;
 
 COMMENT ON COLUMN archivos_subidos.token_confirmacion IS
     'Token UUID de un solo uso para confirmar la ingesta diferida. Se asigna en la previsualizacion y se consume al ingestar o cancelar.';

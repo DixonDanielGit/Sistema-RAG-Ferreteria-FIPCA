@@ -246,7 +246,7 @@ def test_lista_archivos_admite_tamano_desconocido_en_registros_anteriores(monkey
 def test_previsualizar_archivo_sin_guardarlo(monkeypatch):
     llamada = {}
 
-    def previsualizar(nombre, contenido, selecciones):
+    def previsualizar(nombre, contenido, selecciones, ruta_json=None):
         llamada.update(nombre=nombre, contenido=contenido, selecciones=selecciones)
         return {
             "productos_detectados": 1,
@@ -258,6 +258,11 @@ def test_previsualizar_archivo_sin_guardarlo(monkeypatch):
         }
 
     monkeypatch.setattr(inventario.etl_service, "previsualizar_archivo", previsualizar)
+    monkeypatch.setattr(
+        inventario.inventario_model,
+        "crear_archivo",
+        lambda **_: {"id_archivo": 41},
+    )
     cliente = TestClient(_app())
 
     respuesta = cliente.post(
@@ -273,6 +278,138 @@ def test_previsualizar_archivo_sin_guardarlo(monkeypatch):
         "contenido": b"contenido",
         "selecciones": {0: 3},
     }
+
+
+def test_previsualizacion_registra_el_archivo_pendiente_con_su_token(
+    monkeypatch,
+):
+    """La previsualizacion deja un registro pendiente confirmado por token.
+
+    Este registro es el que habilita la ingesta diferida. Sin el token (o sin
+    su columna en la base) la carga falla aunque la extraccion sea correcta.
+    """
+    monkeypatch.setattr(
+        inventario.etl_service,
+        "previsualizar_archivo",
+        lambda nombre, contenido, selecciones, ruta_json: {
+            "productos_detectados": 1,
+            "filas_error": 0,
+            "muestra": [{"codigo": "SKU-1", "nombre": "Martillo", "precio": "2.50"}],
+            "detalle": None,
+            "seleccion_pendiente": False,
+            "opciones_precio": [],
+        },
+    )
+    creado = {}
+
+    def crear_archivo(**datos):
+        creado.update(datos)
+        return {"id_archivo": 42}
+
+    monkeypatch.setattr(inventario.inventario_model, "crear_archivo", crear_archivo)
+    cliente = TestClient(_app())
+
+    respuesta = cliente.post(
+        "/api/v1/inventario/previsualizacion",
+        files=[("archivo", ("catalogo.txt", b"contenido", "text/plain"))],
+    )
+
+    assert respuesta.status_code == 200
+    cuerpo = respuesta.json()
+    assert cuerpo["id_archivo"] == 42
+    assert cuerpo["token"]
+    assert creado["token_confirmacion"] == cuerpo["token"]
+    assert creado["crear_proveedor"] is False
+    assert creado["nombre"] == "catalogo.txt"
+
+
+def test_ingesta_por_token_reusa_los_productos_pre_extraidos(monkeypatch, tmp_path):
+    """La confirmacion no vuelve a extraer ni a subir el archivo original."""
+    recibido = {}
+    token = "a" * 32
+    productos = [{"codigo": "SKU-1", "nombre": "Martillo", "precio": "2.50"}]
+    directorio = tmp_path / "uploads-token"
+    directorio.mkdir()
+    (directorio / f"{token}.productos.json").write_text(
+        json.dumps(productos), encoding="utf-8"
+    )
+
+    def archivo_por_token(token_buscado):
+        recibido["token_buscado"] = token_buscado
+        return {
+            "id_archivo": 42,
+            "nombre": "catalogo.txt",
+            "ruta": "abc.txt",
+        }
+
+    def procesar(
+        nombre,
+        contenido,
+        id_usuario,
+        selecciones,
+        metadatos,
+        productos_pre_extraidos=None,
+        id_archivo_existente=None,
+    ):
+        recibido.update(
+            nombre=nombre,
+            contenido=contenido,
+            id_usuario=id_usuario,
+            selecciones=selecciones,
+            metadatos=metadatos,
+            productos=productos_pre_extraidos,
+            id_archivo=id_archivo_existente,
+        )
+        return {
+            "id_archivo": id_archivo_existente,
+            "nombre": nombre,
+            "tipo": "txt",
+            "tamano_bytes": 0,
+            "estado": "ok",
+            "filas_ok": 1,
+            "filas_error": 0,
+            "detalle": None,
+        }
+
+    monkeypatch.setattr(
+        inventario.inventario_model, "archivo_por_token", archivo_por_token
+    )
+    monkeypatch.setattr(
+        inventario, "_actualizar_archivo_con_proveedor", lambda id_archivo, metadatos: None
+    )
+    monkeypatch.setattr(inventario.etl_service, "procesar_archivo", procesar)
+    monkeypatch.setattr(
+        inventario,
+        "get_settings",
+        lambda: type(
+            "Ajustes",
+            (),
+            {"uploads_dir": directorio},
+        )(),
+    )
+    cliente = TestClient(_app())
+
+    respuesta = cliente.post(
+        "/api/v1/inventario/ingesta",
+        data={
+            "token": token,
+            "metadatos_catalogo": json.dumps(
+                {
+                    "proveedor": "Proveedor de prueba",
+                    "vendedor": "Vendedora de prueba",
+                    "moneda": "USD",
+                }
+            ),
+        },
+    )
+
+    assert respuesta.status_code == 200
+    assert respuesta.json()["archivos_ok"] == 1
+    assert recibido["token_buscado"] == token
+    assert recibido["contenido"] == b""
+    assert recibido["productos"] == productos
+    assert recibido["id_archivo"] == 42
+    assert recibido["metadatos"]["proveedor"] == "Proveedor de prueba"
 
 
 def test_ingesta_envia_seleccion_de_precio_al_procesador(monkeypatch):

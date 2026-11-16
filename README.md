@@ -384,6 +384,7 @@ venv\Scripts\python.exe scripts\aplicar_migracion.py 7_0
 venv\Scripts\python.exe scripts\aplicar_migracion.py 8_0
 venv\Scripts\python.exe scripts\aplicar_migracion.py 9_0
 venv\Scripts\python.exe scripts\aplicar_migracion.py 12_0
+venv\Scripts\python.exe scripts\aplicar_migracion.py 13_0
 ```
 
 > Las migraciones `4_0` y `7_0` conservan columnas heredadas de un diseño
@@ -413,6 +414,14 @@ La migración `12_0` agrega observaciones comerciales compartidas por catálogo
 y notas particulares por producto. Se ejecuta en `ferreteria_rag` sin alterar
 los datos existentes. Los cambios se registran en la bitácora y están
 disponibles para cualquier usuario autenticado.
+
+La migración `13_0` agrega `token_confirmacion` a `archivos_subidos` para la
+ingesta diferida: la previsualización genera el token y la confirmación consume
+el mismo registro, sin volver a subir ni volver a extraer el archivo. Se
+ejecuta en `ferreteria_rag`, es idempotente y conserva los catálogos ya
+cargados. **Aplíquela antes de usar la carga normal**: sin esta columna, la
+prueba de extracción puede leer el PDF correctamente, pero la carga falla al
+registrar la previsualización en la base de datos.
 
 #### Ver qué está cargando realmente la API
 
@@ -524,6 +533,7 @@ docs/actas/         Actas de entrega semanales
 | pgAdmin no conecta con host `localhost` | Usa `db` (nombre del servicio) |
 | Solo aparece la base `ferreteria` | El volumen es antiguo: `docker compose down -v && docker compose up -d` |
 | Cambios en `init.sql` no se aplican | El script solo corre con volumen nuevo |
+| «Probar extracción» funciona, pero la carga dice que no pudo procesar el archivo | Falta la migración `13_0`: aplica `venv\Scripts\python.exe scripts\aplicar_migracion.py 13_0` y reinicia la API |
 | `Configuracion invalida: Falta JWT_SECRET` | Copia `.env.example` a `.env` y define los valores |
 | `password authentication failed for user "app_ferreteria"` | Recrea el volumen para que `init.sql` aplique `APP_DB_PASSWORD` |
 | Las pruebas de integración se omiten | PostgreSQL apagado o pgAdmin con sesiones abiertas sobre las bases |
