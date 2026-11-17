@@ -27,6 +27,7 @@ from app.core.jwt import crear_token
 from app.core.logging import ip_de_peticion, registrar_evento
 from app.core.security import (
     gastar_tiempo_como_si_existiera,
+    generar_password_temporal,
     hash_password,
     necesita_rehash,
     verify_password,
@@ -34,12 +35,15 @@ from app.core.security import (
 from app.models import usuario as usuario_model
 from app.db.session import BaseDeDatosNoDisponible, consultar_uno
 from app.schemas.usuario_schema import (
+    CambioPasswordRequest,
     EstadoCuentaActualizar,
     LoginRequest,
     MensajeRespuesta,
+    PasswordTemporalRespuesta,
     PerfilActualizar,
     PermisoSalida,
     RecuperarPasswordRequest,
+    RestablecerPasswordAdminRequest,
     RestablecerPasswordRequest,
     RolActualizar,
     RolCrear,
@@ -220,6 +224,57 @@ def me(usuario: dict[str, Any] = Depends(usuario_actual)) -> UsuarioSalida:
     return UsuarioSalida(**usuario)
 
 
+@router.patch(
+    "/me/password",
+    response_model=MensajeRespuesta,
+    summary="Cambiar la contrasena de la cuenta autenticada",
+    responses={
+        400: {"description": "Clave actual incorrecta, confirmacion distinta o clave repetida"},
+    },
+)
+def cambiar_password(
+    datos: CambioPasswordRequest,
+    request: Request,
+    usuario: dict[str, Any] = Depends(usuario_actual),
+) -> MensajeRespuesta:
+    """Cambio voluntario: exige la clave actual y limpia el cambio obligatorio."""
+    if datos.password_nueva != datos.password_confirmacion:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="La confirmacion no coincide con la contrasena nueva",
+        )
+
+    hash_actual = usuario_model.buscar_hash_password(usuario["id"])
+    if not hash_actual or not verify_password(datos.password_actual, hash_actual):
+        registrar_evento(
+            request,
+            f"cambio de contrasena rechazado: clave actual incorrecta ({usuario['usuario']})",
+            id_usuario=usuario["id"],
+        )
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="La contrasena actual no es correcta",
+        )
+
+    if verify_password(datos.password_nueva, hash_actual):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="La contrasena nueva debe ser distinta de la actual",
+        )
+
+    usuario_model.actualizar_password(
+        usuario["id"],
+        hash_password(datos.password_nueva),
+        debe_cambiar_clave=False,
+    )
+    registrar_evento(
+        request,
+        f"contrasena actualizada por el usuario ({usuario['usuario']})",
+        id_usuario=usuario["id"],
+    )
+    return MensajeRespuesta(mensaje="Contrasena actualizada correctamente")
+
+
 @router.get(
     "/usuarios",
     response_model=list[UsuarioSalida],
@@ -298,6 +353,72 @@ def actualizar_usuario_admin(
         id_usuario=administrador["id"],
     )
     return UsuarioSalida(**actualizado)
+
+
+@router.post(
+    "/usuarios/{id_usuario}/restablecer-password",
+    response_model=PasswordTemporalRespuesta,
+    summary="Restablecer la contrasena de una cuenta con una clave temporal",
+    responses={
+        403: {"description": "Sin permiso o intento de restablecer una cuenta admin"},
+        404: {"description": "Usuario no encontrado"},
+    },
+)
+def restablecer_password_admin(
+    id_usuario: int,
+    request: Request,
+    datos: RestablecerPasswordAdminRequest | None = None,
+    administrador: dict[str, Any] = Depends(requiere_permiso("usuarios:gestionar")),
+) -> PasswordTemporalRespuesta:
+    """Genera una clave temporal y obliga a cambiarla en el proximo acceso.
+
+    Un usuario con la capacidad ``usuarios:gestionar`` que no sea administrador
+    no puede restablecer la clave de una cuenta con rol ``admin``: de lo
+    contrario podria tomar control de la administracion del sistema.
+    """
+    password_temporal = (
+        datos.password_temporal if datos and datos.password_temporal else None
+    )
+    if password_temporal is None:
+        password_temporal = generar_password_temporal()
+
+    resultado = usuario_model.restablecer_password_admin(
+        id_usuario,
+        hash_password(password_temporal),
+        permitir_admin=administrador["rol"] == "admin",
+    )
+
+    if resultado == "no_encontrado":
+        raise HTTPException(status_code=404, detail="Usuario no encontrado")
+    if resultado == "admin_protegido":
+        registrar_evento(
+            request,
+            f"restablecimiento de contrasena rechazado para cuenta admin {id_usuario}",
+            id_usuario=administrador["id"],
+        )
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Solo un administrador puede restablecer la contrasena de una cuenta admin",
+        )
+
+    actualizado = usuario_model.buscar_por_id(id_usuario)
+    if actualizado is None:
+        raise HTTPException(status_code=404, detail="Usuario no encontrado")
+
+    registrar_evento(
+        request,
+        f"contrasena temporal asignada al usuario {id_usuario} por administrador",
+        id_usuario=administrador["id"],
+    )
+
+    return PasswordTemporalRespuesta(
+        mensaje=(
+            "Contrasena temporal generada. Entreguela por un canal seguro: "
+            "no se volvera a mostrar."
+        ),
+        password_temporal=password_temporal,
+        usuario=UsuarioSalida(**actualizado),
+    )
 
 
 async def _normalizar_archivo_imagen(archivo: UploadFile) -> bytes:

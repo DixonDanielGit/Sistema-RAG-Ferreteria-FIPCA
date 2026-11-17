@@ -169,6 +169,22 @@ def test_usuarios_tiene_columna_activo(usuarios):
     assert "activo" in _columnas(usuarios, "usuarios")
 
 
+def test_usuarios_tiene_columna_de_cambio_obligatorio(usuarios):
+    assert "debe_cambiar_clave" in _columnas(usuarios, "usuarios")
+
+
+def test_migracion_15_0_coincide_con_init_sql():
+    raiz = Path(__file__).resolve().parents[2]
+    esquema = (raiz / "init.sql").read_text(encoding="utf-8").lower()
+    migracion = (raiz / "scripts" / "migracion_15_0.sql").read_text(
+        encoding="utf-8"
+    ).lower()
+
+    assert "debe_cambiar_clave boolean not null default false" in esquema
+    assert "add column if not exists debe_cambiar_clave" in migracion
+    assert "default false" in migracion
+
+
 def test_bitacora_permite_filtrar_por_ip_y_modulo(usuarios):
     assert {"ip", "modulo"} <= _columnas(usuarios, "bitacora")
 

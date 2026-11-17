@@ -370,6 +370,88 @@ estilos_extra %}
   </div>
 </div>
 
+<div
+  class="modal fade"
+  id="modal-password-temporal"
+  tabindex="-1"
+  aria-labelledby="modal-password-temporal-titulo"
+  aria-hidden="true"
+>
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content cuenta-modal">
+      <div class="modal-header">
+        <div>
+          <h2 class="modal-title" id="modal-password-temporal-titulo">
+            Contraseña temporal
+          </h2>
+          <p class="cuenta-modal__ayuda">
+            Se asignó una clave temporal a
+            <strong id="password-temporal-usuario"></strong>.
+          </p>
+        </div>
+        <button
+          type="button"
+          class="cuenta-modal__cerrar"
+          data-bs-dismiss="modal"
+          aria-label="Cerrar ventana"
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+               stroke-width="2" stroke-linecap="round" aria-hidden="true"
+               width="20" height="20">
+            <path d="m6 6 12 12M18 6 6 18" />
+          </svg>
+        </button>
+      </div>
+
+      <div class="modal-body password-temporal">
+        <div class="fipca-aviso" data-tipo="info" role="alert">
+          <span>
+            Esta contraseña se muestra una sola vez. Cópiela ahora y
+            entréguela por un canal seguro; al cerrar esta ventana no podrá
+            consultarla de nuevo.
+          </span>
+        </div>
+
+        <div class="password-temporal__valor">
+          <input
+            class="form-control input-custom"
+            id="password-temporal-valor"
+            type="text"
+            readonly
+            autocomplete="off"
+            spellcheck="false"
+            aria-label="Contraseña temporal generada"
+          />
+          <button
+            class="btn-fipca btn-fipca--fantasma"
+            type="button"
+            id="password-temporal-copiar"
+          >
+            Copiar
+          </button>
+        </div>
+
+        <p
+          class="password-temporal__estado"
+          id="password-temporal-estado"
+          role="status"
+          aria-live="polite"
+        ></p>
+
+        <p class="perfil-seguridad__ayuda">
+          La persona deberá cambiar esta contraseña al iniciar sesión.
+        </p>
+      </div>
+
+      <div class="modal-footer">
+        <button class="btn-fipca" type="button" data-bs-dismiss="modal">
+          Entendido
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
 {% endblock %} {% block scripts %}
 <script src="/static/vendor/jquery.min.js" defer></script>
 <script src="/static/vendor/datatables.core.min.js" defer></script>

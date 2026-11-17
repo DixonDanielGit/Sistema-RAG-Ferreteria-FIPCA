@@ -218,4 +218,81 @@ import { inicializarValidacionFormulario } from "/static/js/expresionesRegulares
   window.addEventListener("beforeunload", function () {
     if (urlTemporal) URL.revokeObjectURL(urlTemporal);
   });
+
+  /* ------------------------- Cambio de contrasena ------------------------ */
+  var formPassword = document.getElementById("form-password");
+  if (formPassword) {
+    var campoActual = document.getElementById("password-actual");
+    var campoNueva = document.getElementById("password-nueva");
+    var campoConfirmacion = document.getElementById("password-confirmacion");
+
+    formPassword.addEventListener("submit", async function (evento) {
+      evento.preventDefault();
+
+      var actual = campoActual.value;
+      var nueva = campoNueva.value;
+      var confirmacion = campoConfirmacion.value;
+      var error = "";
+
+      if (!actual) {
+        error = "Escriba su contraseña actual.";
+      } else if (nueva.length < 8) {
+        error = "La contraseña nueva debe tener al menos 8 caracteres.";
+      } else if (nueva.length > 128) {
+        error = "La contraseña nueva no puede superar 128 caracteres.";
+      } else if (!/[A-Za-z]/.test(nueva) || !/[0-9]/.test(nueva)) {
+        error = "La contraseña nueva debe combinar letras y números.";
+      } else if (nueva !== confirmacion) {
+        error = "La confirmación no coincide con la contraseña nueva.";
+      } else if (nueva === actual) {
+        error = "La contraseña nueva debe ser distinta de la actual.";
+      }
+
+      if (error) {
+        await window.Fipca.aviso(null, error, "error");
+        return;
+      }
+
+      var boton = formPassword.querySelector('button[type="submit"]');
+      var giro = boton ? boton.querySelector(".spinner-border") : null;
+      if (boton && giro) {
+        window.Fipca.cargando(boton, giro, true, "Actualizando…");
+      }
+
+      try {
+        await window.Fipca.pedir("/api/v1/auth/me/password", {
+          metodo: "PATCH",
+          cuerpo: {
+            password_actual: actual,
+            password_nueva: nueva,
+            password_confirmacion: confirmacion,
+          },
+        });
+
+        formPassword.reset();
+        var avisoObligatorio = document.getElementById(
+          "aviso-cambio-obligatorio"
+        );
+        if (avisoObligatorio) avisoObligatorio.hidden = true;
+
+        window.Fipca.aviso(
+          null,
+          "Contraseña actualizada correctamente.",
+          "exito"
+        );
+
+        if (avisoObligatorio) {
+          window.setTimeout(function () {
+            window.location.assign("/dashboard");
+          }, 1200);
+        }
+      } catch (fallo) {
+        await window.Fipca.aviso(null, fallo.message, "error");
+      } finally {
+        if (boton && giro) {
+          window.Fipca.cargando(boton, giro, false);
+        }
+      }
+    });
+  }
 })();

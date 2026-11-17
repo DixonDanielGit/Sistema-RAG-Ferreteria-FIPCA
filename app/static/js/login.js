@@ -37,11 +37,17 @@
       Fipca.cargando(boton, giro, true, "Entrando...");
 
       try {
-        await Fipca.pedir("/api/v1/auth/login", {
+        var sesion = await Fipca.pedir("/api/v1/auth/login", {
           metodo: "POST",
           cuerpo: { identificador: usuarioLimpio, password: clave },
           noRedirigir: true,
         });
+        var cambioObligatorio =
+          sesion.usuario && sesion.usuario.debe_cambiar_clave;
+        if (cambioObligatorio) {
+          Fipca.navegar("/perfil", true);
+          return;
+        }
         Fipca.navegar("/search", true);
       } catch (error) {
         if (error.estado === 401) {

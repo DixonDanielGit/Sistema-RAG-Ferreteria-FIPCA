@@ -1,27 +1,102 @@
 """Pruebas unitarias de la redireccion de la pagina de inicio de sesion."""
 
+import pytest
+from fastapi.responses import HTMLResponse
 from starlette.requests import Request
 
 from app.api.v1 import web
 
 
+def _peticion(ruta: str = "/login") -> Request:
+    return Request(
+        {
+            "type": "http",
+            "asgi": {"version": "3.0"},
+            "http_version": "1.1",
+            "method": "GET",
+            "scheme": "http",
+            "path": ruta,
+            "raw_path": ruta.encode("ascii"),
+            "query_string": b"",
+            "headers": [],
+            "server": ("testserver", 80),
+            "client": ("testclient", 50000),
+        }
+    )
+
+
 def test_sesion_activa_en_login_redirige_al_buscador(monkeypatch):
-    scope = {
-        "type": "http",
-        "asgi": {"version": "3.0"},
-        "http_version": "1.1",
-        "method": "GET",
-        "scheme": "http",
-        "path": "/login",
-        "raw_path": b"/login",
-        "query_string": b"",
-        "headers": [],
-        "server": ("testserver", 80),
-        "client": ("testclient", 50000),
-    }
     monkeypatch.setattr(web, "_sesion", lambda _request: {"id": 1})
 
-    respuesta = web.login(Request(scope))
+    respuesta = web.login(_peticion())
 
     assert respuesta.status_code == 303
     assert respuesta.headers["location"] == "/search"
+
+
+def test_login_redirige_al_perfil_si_el_cambio_es_obligatorio(monkeypatch):
+    monkeypatch.setattr(
+        web,
+        "_sesion",
+        lambda _request: {"id": 1, "debe_cambiar_clave": True},
+    )
+
+    respuesta = web.login(_peticion())
+
+    assert respuesta.status_code == 303
+    assert respuesta.headers["location"] == "/perfil"
+
+
+@pytest.mark.parametrize(
+    "funcion",
+    [
+        web.dashboard,
+        web.buscador,
+        web.usuarios,
+        web.gestion_roles,
+        web.bitacora,
+        web.configuracion,
+    ],
+)
+def test_pantallas_operativas_redirigen_al_perfil_con_cambio_pendiente(
+    monkeypatch, funcion
+):
+    monkeypatch.setattr(
+        web,
+        "_sesion",
+        lambda _request: {
+            "id": 1,
+            "rol": "admin",
+            "permisos": ["usuarios:gestionar", "bitacora:consultar"],
+            "debe_cambiar_clave": True,
+        },
+    )
+
+    respuesta = funcion(_peticion())
+
+    assert respuesta.status_code == 303
+    assert respuesta.headers["location"] == "/perfil"
+
+
+def test_perfil_sigue_disponible_con_cambio_pendiente(monkeypatch):
+    monkeypatch.setattr(
+        web,
+        "_sesion",
+        lambda _request: {"id": 1, "debe_cambiar_clave": True},
+    )
+    monkeypatch.setattr(
+        web,
+        "_html",
+        lambda *_args, **_kwargs: HTMLResponse("perfil"),
+    )
+
+    respuesta = web.perfil(_peticion("/perfil"))
+
+    assert respuesta.status_code == 200
+    assert "perfil" in respuesta.body.decode("utf-8")
+
+
+def test_sin_bandera_no_redirige():
+    assert web._debe_cambiar_clave(None) is False
+    assert web._debe_cambiar_clave({"id": 1}) is False
+    assert web._redirigir_por_cambio_obligatorio({"id": 1}) is None

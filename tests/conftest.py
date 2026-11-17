@@ -110,7 +110,7 @@ def bases_de_prueba():
             with conexion_usuarios.cursor() as cur:
                 # Las migraciones de busqueda (9_0 en adelante) pertenecen a
                 # ferreteria_rag; la base de usuarios solo recibe las propias.
-                for version in ("5_0", "6_0"):
+                for version in ("5_0", "6_0", "15_0"):
                     migracion = RAIZ / "scripts" / f"migracion_{version}.sql"
                     cur.execute(migracion.read_text(encoding="utf-8"))
                 # La base de desarrollo puede tener permisos asignados a mano
@@ -259,6 +259,7 @@ def crear_cuenta(usuarios_limpios):
         nombre: str = "Ana",
         apellido: str = "Perez",
         correo: str | None = None,
+        debe_cambiar_clave: bool = False,
     ) -> dict:
         contador["n"] += 1
         sufijo = contador["n"]
@@ -275,6 +276,7 @@ def crear_cuenta(usuarios_limpios):
             usuario=usuario,
             password_hash=hash_password(password),
             correo=correo_final,
+            debe_cambiar_clave=debe_cambiar_clave,
         )
 
         if not activo:
@@ -288,6 +290,7 @@ def crear_cuenta(usuarios_limpios):
             "password": password,
             "rol": rol,
             "activo": activo,
+            "debe_cambiar_clave": debe_cambiar_clave,
         }
 
     return _crear

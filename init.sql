@@ -630,6 +630,9 @@ CREATE TABLE usuarios (
     password VARCHAR(255) NOT NULL,
     correo VARCHAR(255) NOT NULL UNIQUE,
     activo BOOLEAN NOT NULL DEFAULT TRUE,
+    -- TRUE cuando un administrador entrego una clave temporal: la persona
+    -- debe cambiarla antes de seguir usando el sistema (migracion 15.0).
+    debe_cambiar_clave BOOLEAN NOT NULL DEFAULT FALSE,
     imagen_perfil BYTEA,
 
     CONSTRAINT fk_usuarios_rol

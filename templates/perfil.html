@@ -70,6 +70,142 @@
       </dl>
     </div>
   </section>
+
+  <section class="cuenta-seccion perfil-seguridad"
+           aria-labelledby="perfil-seguridad-titulo">
+    <div class="cuenta-seccion__cabecera">
+      <h2 id="perfil-seguridad-titulo">Seguridad y Contraseña</h2>
+      <p>
+        Actualice su contraseña cuando lo necesite. Use al menos 8 caracteres
+        y combine letras y números.
+      </p>
+    </div>
+
+    {% if usuario and usuario.debe_cambiar_clave %}
+    <div class="fipca-aviso perfil-seguridad__aviso" data-tipo="info"
+         role="alert" id="aviso-cambio-obligatorio">
+      <span>
+        Su cuenta tiene una contraseña temporal. Debe cambiarla para continuar
+        usando el sistema.
+      </span>
+    </div>
+    {% endif %}
+
+    <form id="form-password" class="perfil-seguridad__formulario"
+          novalidate autocomplete="off">
+      <div class="perfil-seguridad__campos">
+        <div class="cuenta-campo campo-custom campo-full">
+          <label for="password-actual" class="form-label">Contraseña actual</label>
+          <div class="campo-input-contenedor">
+            <input
+              class="form-control input-custom"
+              id="password-actual"
+              name="password_actual"
+              type="password"
+              autocomplete="current-password"
+              maxlength="128"
+              aria-describedby="ayuda-password-actual"
+              required
+            />
+            <button class="btn-ver-password" type="button" data-ver-password
+                    aria-label="Mostrar contraseña actual" aria-pressed="false">
+              <svg class="ojo-abierto" viewBox="0 0 24 24" fill="none"
+                   stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+                   aria-hidden="true">
+                <path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6-10-6-10-6z" />
+                <circle cx="12" cy="12" r="2.6" />
+              </svg>
+              <svg class="ojo-tachado" viewBox="0 0 24 24" fill="none"
+                   stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+                   aria-hidden="true">
+                <path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6-10-6-10-6z" />
+                <circle cx="12" cy="12" r="2.6" />
+                <path d="m4 4 16 16" />
+              </svg>
+            </button>
+          </div>
+          <p class="perfil-seguridad__ayuda" id="ayuda-password-actual">
+            Necesitamos su clave actual para confirmar el cambio.
+          </p>
+        </div>
+
+        <div class="cuenta-campo campo-custom">
+          <label for="password-nueva" class="form-label">Contraseña nueva</label>
+          <div class="campo-input-contenedor">
+            <input
+              class="form-control input-custom"
+              id="password-nueva"
+              name="password_nueva"
+              type="password"
+              autocomplete="new-password"
+              minlength="8"
+              maxlength="128"
+              required
+            />
+            <button class="btn-ver-password" type="button" data-ver-password
+                    aria-label="Mostrar contraseña nueva" aria-pressed="false">
+              <svg class="ojo-abierto" viewBox="0 0 24 24" fill="none"
+                   stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+                   aria-hidden="true">
+                <path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6-10-6-10-6z" />
+                <circle cx="12" cy="12" r="2.6" />
+              </svg>
+              <svg class="ojo-tachado" viewBox="0 0 24 24" fill="none"
+                   stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+                   aria-hidden="true">
+                <path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6-10-6-10-6z" />
+                <circle cx="12" cy="12" r="2.6" />
+                <path d="m4 4 16 16" />
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="cuenta-campo campo-custom">
+          <label for="password-confirmacion" class="form-label">
+            Confirmar contraseña nueva
+          </label>
+          <div class="campo-input-contenedor">
+            <input
+              class="form-control input-custom"
+              id="password-confirmacion"
+              name="password_confirmacion"
+              type="password"
+              autocomplete="new-password"
+              minlength="8"
+              maxlength="128"
+              required
+            />
+            <button class="btn-ver-password" type="button" data-ver-password
+                    aria-label="Mostrar confirmación" aria-pressed="false">
+              <svg class="ojo-abierto" viewBox="0 0 24 24" fill="none"
+                   stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+                   aria-hidden="true">
+                <path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6-10-6-10-6z" />
+                <circle cx="12" cy="12" r="2.6" />
+              </svg>
+              <svg class="ojo-tachado" viewBox="0 0 24 24" fill="none"
+                   stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+                   aria-hidden="true">
+                <path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6-10-6-10-6z" />
+                <circle cx="12" cy="12" r="2.6" />
+                <path d="m4 4 16 16" />
+              </svg>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="perfil-seguridad__acciones">
+        <button class="btn-fipca btn-fipca--primary" type="submit"
+                id="btn-cambiar-password">
+          <span class="spinner-border spinner-border-sm" aria-hidden="true"
+                hidden></span>
+          <span>Actualizar contraseña</span>
+        </button>
+      </div>
+    </form>
+  </section>
 </div>
 
 <div class="modal fade" id="modal-perfil" tabindex="-1" aria-labelledby="modal-perfil-titulo" aria-hidden="true">

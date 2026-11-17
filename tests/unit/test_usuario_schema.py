@@ -6,9 +6,11 @@ import pytest
 from pydantic import ValidationError
 
 from app.schemas.usuario_schema import (
+    CambioPasswordRequest,
     LoginRequest,
     PerfilActualizar,
     RecuperarPasswordRequest,
+    RestablecerPasswordAdminRequest,
     RestablecerPasswordRequest,
     RolActualizar,
     UsuarioAdminActualizar,
@@ -147,6 +149,55 @@ class TestEsquemasDePerfilYRoles:
     def test_perfil_no_permite_editar_campos_administrativos(self):
         with pytest.raises(ValidationError):
             PerfilActualizar(**datos_perfil(rol="admin"))
+
+
+class TestEsquemasDeCambioDePassword:
+    def test_cambio_acepta_las_tres_claves(self):
+        datos = CambioPasswordRequest(
+            password_actual="ClaveActual123",
+            password_nueva="ClaveNueva2026",
+            password_confirmacion="ClaveNueva2026",
+        )
+
+        assert datos.password_nueva == "ClaveNueva2026"
+
+    @pytest.mark.parametrize(
+        "cambio",
+        [
+            {"password_nueva": "Clave1"},
+            {"password_nueva": "12345678"},
+            {"password_actual": ""},
+            {"password_extra": "no-permitido"},
+        ],
+    )
+    def test_cambio_rechaza_datos_invalidos(self, cambio):
+        datos = {
+            "password_actual": "ClaveActual123",
+            "password_nueva": "ClaveNueva2026",
+            "password_confirmacion": "ClaveNueva2026",
+        }
+        datos.update(cambio)
+
+        with pytest.raises(ValidationError):
+            CambioPasswordRequest(**datos)
+
+    def test_restablecimiento_admin_sin_password_genera_una(self):
+        assert RestablecerPasswordAdminRequest().password_temporal is None
+        assert (
+            RestablecerPasswordAdminRequest(password_temporal="   ").password_temporal
+            is None
+        )
+
+    def test_restablecimiento_admin_valida_la_password_opcional(self):
+        datos = RestablecerPasswordAdminRequest(password_temporal=" Temporal2026 ")
+        assert datos.password_temporal == "Temporal2026"
+
+        with pytest.raises(ValidationError):
+            RestablecerPasswordAdminRequest(password_temporal="Clave1")
+
+    def test_restablecimiento_admin_rechaza_campos_extra(self):
+        with pytest.raises(ValidationError):
+            RestablecerPasswordAdminRequest(password_temporal="Temporal2026", rol="admin")
 
 
 class TestEsquemasDeRecuperacion:

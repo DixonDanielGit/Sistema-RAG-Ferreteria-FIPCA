@@ -103,7 +103,19 @@
         {# <a href="/docs" rel="noopener">Documentación de la API</a> #}
       </div>
 
-      <p class="texto-suave" style="margin-top: var(--esp-5); font-size: 0.78rem">
+      {% if smtp_configurado %}
+      <p class="texto-suave" style="margin-top: var(--esp-3); font-size: 0.85rem">
+        Si olvidó su contraseña, puede solicitar un enlace al correo registrado
+        en su cuenta.
+      </p>
+      {% else %}
+      <p class="texto-suave" style="margin-top: var(--esp-3); font-size: 0.85rem">
+        El sistema no envía correos automáticos. Si olvidó su contraseña,
+        solicite al administrador una contraseña temporal.
+      </p>
+      {% endif %}
+
+      <p class="texto-suave" style="margin-top: var(--esp-3); font-size: 0.78rem">
         La sesión se cierra sola tras 30 minutos sin actividad.
       </p>
     </div>

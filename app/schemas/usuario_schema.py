@@ -12,7 +12,12 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from app.core.security import LONGITUD_MAXIMA, PasswordInvalida, validar_fortaleza
+from app.core.security import (
+    LONGITUD_MAXIMA,
+    LONGITUD_MINIMA,
+    PasswordInvalida,
+    validar_fortaleza,
+)
 from app.core.permisos import validar_capacidades
 
 PATRON_USUARIO = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{2,48}[A-Za-z0-9]")
@@ -115,6 +120,8 @@ class UsuarioSalida(BaseModel):
     rol_descripcion: str | None = None
     permisos: list[str] = Field(default_factory=list)
     activo: bool
+    # TRUE mientras la clave vigente sea temporal (migracion 15.0).
+    debe_cambiar_clave: bool = False
     tiene_imagen: bool = False
 
 
@@ -268,6 +275,78 @@ class RestablecerPasswordRequest(BaseModel):
         except PasswordInvalida as exc:
             raise ValueError(str(exc)) from exc
         return valor
+
+
+class CambioPasswordRequest(BaseModel):
+    """Cambio voluntario de la contrasena de la cuenta autenticada.
+
+    La coincidencia entre la clave nueva y su confirmacion se comprueba en el
+    endpoint para responder con un 400 y un mensaje claro, en lugar de un 422
+    generico de validacion.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    password_actual: str = Field(min_length=1, max_length=LONGITUD_MAXIMA)
+    password_nueva: str = Field(
+        min_length=LONGITUD_MINIMA, max_length=LONGITUD_MAXIMA
+    )
+    password_confirmacion: str = Field(
+        min_length=LONGITUD_MINIMA, max_length=LONGITUD_MAXIMA
+    )
+
+    @field_validator("password_actual")
+    @classmethod
+    def _actual_no_vacia(cls, valor: str) -> str:
+        if not valor:
+            raise ValueError("La contrasena actual es obligatoria")
+        return valor
+
+    @field_validator("password_nueva")
+    @classmethod
+    def _validar_password_nueva(cls, valor: str) -> str:
+        try:
+            validar_fortaleza(valor)
+        except PasswordInvalida as exc:
+            raise ValueError(str(exc)) from exc
+        return valor
+
+
+class RestablecerPasswordAdminRequest(BaseModel):
+    """Clave temporal opcional elegida por quien administra las cuentas.
+
+    Si se omite, el servidor genera una clave aleatoria y la devuelve una sola
+    vez en la respuesta.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    password_temporal: str | None = None
+
+    @field_validator("password_temporal")
+    @classmethod
+    def _validar_password_temporal(cls, valor: str | None) -> str | None:
+        if valor is None:
+            return None
+        limpio = valor.strip()
+        if not limpio:
+            return None
+        try:
+            validar_fortaleza(limpio)
+        except PasswordInvalida as exc:
+            raise ValueError(str(exc)) from exc
+        return limpio
+
+
+class PasswordTemporalRespuesta(BaseModel):
+    """Respuesta unica del restablecimiento: la clave se muestra una vez."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    mensaje: str
+    password_temporal: str
+    debe_cambiar_clave: bool = True
+    usuario: UsuarioSalida
 
 
 class RolSalida(BaseModel):

@@ -227,12 +227,14 @@ iniciar sesión y `-b cookies.txt` en las llamadas siguientes.
 | POST | `/api/v1/auth/register` | `usuarios:gestionar` (o público si no hay cuentas) | Alta de usuarios |
 | GET | `/api/v1/auth/me` | autenticado | Datos de la cuenta actual |
 | PUT | `/api/v1/auth/me` | autenticado | Actualiza nombre, apellido, usuario, correo y cédula propios |
+| PATCH | `/api/v1/auth/me/password` | autenticado | Cambia la contraseña propia y limpia el cambio obligatorio |
 | GET | `/api/v1/auth/me/imagen` | autenticado | Obtiene la imagen de perfil propia |
 | POST / DELETE | `/api/v1/auth/me/imagen` | autenticado | Guarda o quita la imagen propia |
 | GET | `/api/v1/auth/usuarios` | `usuarios:gestionar` | Lista cuentas sin hashes ni imágenes |
 | PUT | `/api/v1/auth/usuarios/{id}` | `usuarios:gestionar` | Actualiza cuenta y rol |
 | PATCH | `/api/v1/auth/usuarios/{id}/rol` | `usuarios:gestionar` | Cambia el rol de una cuenta |
 | PATCH | `/api/v1/auth/usuarios/{id}/estado` | `usuarios:gestionar` | Activa o desactiva una cuenta |
+| POST | `/api/v1/auth/usuarios/{id}/restablecer-password` | `usuarios:gestionar` | Genera una clave temporal y obliga a cambiarla al entrar |
 | GET | `/api/v1/auth/configuracion/admin` | `configuracion:diagnostico` | Consulta estado de bases y límites técnicos |
 | POST | `/api/v1/auth/logout` | autenticado | Registra el cierre y borra la cookie |
 | GET | `/api/v1/auth/roles` | `usuarios:gestionar` | Catálogo de roles para asignarlos a cuentas |
@@ -391,6 +393,7 @@ venv\Scripts\python.exe scripts\aplicar_migracion.py 9_0
 venv\Scripts\python.exe scripts\aplicar_migracion.py 12_0
 venv\Scripts\python.exe scripts\aplicar_migracion.py 13_0
 venv\Scripts\python.exe scripts\aplicar_migracion.py 14_0
+venv\Scripts\python.exe scripts\aplicar_migracion.py 15_0
 ```
 
 > Las migraciones `4_0` y `7_0` conservan columnas heredadas de un diseño
@@ -434,6 +437,12 @@ Comercial para que el nombre del producto pese más que la descripción. Recrea
 la columna generada y su índice GIN; se ejecuta en `ferreteria_rag`, conserva
 los productos y puede repetirse sin cambiar los datos. Aplíquela después de
 `9_0` para que las mediciones de relevancia usen el mismo índice que la API.
+
+La migración `15_0` agrega `debe_cambiar_clave` a `usuarios` para el flujo sin
+SMTP: cuando un administrador restablece una contraseña entrega una clave
+temporal y la persona debe cambiarla al entrar. Se ejecuta en
+`ferreteria_usuarios`, conserva todas las cuentas, reafirma los mismos permisos
+del rol `app_ferreteria` y puede repetirse sin riesgo.
 
 #### Ver qué está cargando realmente la API
 

@@ -142,7 +142,11 @@ def restablecer(token: str, password_nueva: str) -> dict[str, Any]:
     # Importacion diferida: evita un ciclo entre seguridad y modelo.
     from app.core.security import hash_password
 
-    usuario_model.actualizar_password(id_usuario, hash_password(password_nueva))
+    usuario_model.actualizar_password(
+        id_usuario,
+        hash_password(password_nueva),
+        debe_cambiar_clave=False,
+    )
     modelo.invalidar_de_usuario(id_usuario)
 
     logger.info("Contrasena restablecida por enlace de recuperacion (id=%s)", id_usuario)

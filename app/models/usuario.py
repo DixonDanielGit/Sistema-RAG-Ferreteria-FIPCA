@@ -22,6 +22,7 @@ COLUMNAS_USUARIO = """
     u.usuario,
     u.correo,
     u.activo,
+    u.debe_cambiar_clave,
     (u.imagen_perfil IS NOT NULL) AS tiene_imagen,
     r.nombre AS rol,
     r.descripcion AS rol_descripcion,
@@ -125,28 +126,119 @@ def crear(
     usuario: str,
     password_hash: str,
     correo: str,
+    debe_cambiar_clave: bool = False,
 ) -> dict[str, Any]:
     """Inserta una cuenta y devuelve sus datos publicos."""
     fila = ejecutar(
         """
         INSERT INTO usuarios
-            (id_rol, cedula, nombre, apellido, usuario, password, correo)
-        VALUES (%s, %s, %s, %s, %s, %s, %s)
+            (id_rol, cedula, nombre, apellido, usuario, password, correo,
+             debe_cambiar_clave)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
         RETURNING id
         """,
-        (id_rol, cedula, nombre, apellido, usuario, password_hash, correo),
+        (
+            id_rol,
+            cedula,
+            nombre,
+            apellido,
+            usuario,
+            password_hash,
+            correo,
+            debe_cambiar_clave,
+        ),
     )
     return buscar_por_id(int(fila["id"]))  # type: ignore[index]
 
 
-def actualizar_password(id_usuario: int, password_hash: str) -> bool:
-    fila = ejecutar(
-        """
-        UPDATE usuarios SET password = %s WHERE id = %s RETURNING id
-        """,
-        (password_hash, id_usuario),
+def buscar_hash_password(id_usuario: int) -> str | None:
+    """Devuelve solo el hash de la contrasena, para verificarla."""
+    fila = consultar_uno(
+        "SELECT password FROM usuarios WHERE id = %s",
+        (id_usuario,),
     )
+    return str(fila["password"]) if fila else None
+
+
+def actualizar_password(
+    id_usuario: int,
+    password_hash: str,
+    *,
+    debe_cambiar_clave: bool | None = None,
+) -> bool:
+    """Guarda un hash nuevo.
+
+    ``debe_cambiar_clave`` solo se modifica cuando se indica de forma
+    explicita; asi los usos previos (rehash del login, recuperacion por
+    enlace) conservan la bandera de la cuenta.
+    """
+    if debe_cambiar_clave is None:
+        fila = ejecutar(
+            "UPDATE usuarios SET password = %s WHERE id = %s RETURNING id",
+            (password_hash, id_usuario),
+        )
+    else:
+        fila = ejecutar(
+            """
+            UPDATE usuarios
+               SET password = %s, debe_cambiar_clave = %s
+             WHERE id = %s
+            RETURNING id
+            """,
+            (password_hash, debe_cambiar_clave, id_usuario),
+        )
     return fila is not None
+
+
+def restablecer_password_admin(
+    id_usuario: int,
+    password_hash: str,
+    *,
+    permitir_admin: bool,
+) -> str:
+    """Asigna una contrasena temporal y obliga al cambio en el proximo acceso.
+
+    La cuenta se bloquea con ``FOR UPDATE`` para que la comprobacion del rol y
+    la actualizacion sean atomicas. En la misma transaccion se invalidan los
+    enlaces de recuperacion pendientes: una contrasena temporal no debe
+    convivir con un token anterior.
+    """
+    with cursor_usuarios() as cur:
+        cur.execute(
+            """
+            SELECT u.activo, LOWER(r.nombre) AS rol
+              FROM usuarios u
+              JOIN rol r ON r.id_rol = u.id_rol
+             WHERE u.id = %s
+             FOR UPDATE OF u
+            """,
+            (id_usuario,),
+        )
+        actual = cur.fetchone()
+        if actual is None:
+            return "no_encontrado"
+
+        if actual["rol"] == "admin" and not permitir_admin:
+            return "admin_protegido"
+
+        cur.execute(
+            """
+            UPDATE usuarios
+               SET password = %s, debe_cambiar_clave = TRUE
+             WHERE id = %s
+            """,
+            (password_hash, id_usuario),
+        )
+        cur.execute(
+            """
+            UPDATE tokens_recuperacion
+               SET usado_en = NOW()
+             WHERE id_usuario = %s
+               AND usado_en IS NULL
+            """,
+            (id_usuario,),
+        )
+    return "actualizado"
 
 
 def cambiar_estado(id_usuario: int, activo: bool) -> bool:

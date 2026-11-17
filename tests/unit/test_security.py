@@ -159,3 +159,27 @@ class TestRehash:
 def test_gastar_tiempo_no_lanza_excepcion():
     # Se usa cuando el usuario no existe: debe consumir el mismo tiempo.
     security.gastar_tiempo_como_si_existiera("ClaveSegura123")
+
+
+class TestPasswordTemporal:
+    @pytest.mark.parametrize("longitud", [8, 12, 16, 24, 64])
+    def test_cumple_la_politica_y_la_longitud_pedida(self, longitud):
+        clave = security.generar_password_temporal(longitud)
+
+        assert len(clave) == longitud
+        assert any(c.isalpha() for c in clave)
+        assert any(c.isdigit() for c in clave)
+        assert clave.strip() == clave
+        security.validar_fortaleza(clave)
+
+    def test_dos_claves_generadas_no_se_repiten(self):
+        claves = {security.generar_password_temporal() for _ in range(20)}
+
+        assert len(claves) == 20
+
+    @pytest.mark.parametrize(
+        "longitud", [0, security.LONGITUD_MINIMA - 1, security.LONGITUD_MAXIMA + 1]
+    )
+    def test_rechaza_longitudes_fuera_de_rango(self, longitud):
+        with pytest.raises(ValueError):
+            security.generar_password_temporal(longitud)

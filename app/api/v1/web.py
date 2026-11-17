@@ -47,6 +47,7 @@ def _contexto(request: Request, usuario: dict[str, Any] | None = None) -> dict[s
         # La prueba de extraccion en memoria solo se ofrece en desarrollo:
         # expone el contenido leido de los archivos del proveedor.
         "es_desarrollo": not config.es_produccion,
+        "smtp_configurado": config.smtp_configurado,
         "usuario": usuario,
     }
 
@@ -94,17 +95,33 @@ def _sesion(request: Request) -> dict[str, Any] | None:
     return deps.usuario_de_cookie(request)
 
 
+def _debe_cambiar_clave(usuario: dict[str, Any] | None) -> bool:
+    """True si la cuenta debe cambiar la contrasena antes de operar."""
+    return bool(usuario and usuario.get("debe_cambiar_clave"))
+
+
+def _redirigir_por_cambio_obligatorio(
+    usuario: dict[str, Any] | None,
+) -> RedirectResponse | None:
+    """Devuelve la redireccion a ``/perfil`` cuando el cambio es obligatorio."""
+    if _debe_cambiar_clave(usuario):
+        return _redirigir("/perfil")
+    return None
+
+
 @router.get("/login", response_class=HTMLResponse, summary="Formulario de acceso")
 def login(request: Request) -> HTMLResponse:
-    if _sesion(request):
-        return _redirigir("/search")
+    usuario = _sesion(request)
+    if usuario is not None:
+        return _redirigir("/perfil" if _debe_cambiar_clave(usuario) else "/search")
     return _html(request, "login.html", _contexto(request))
 
 
 @router.get("/recuperar", response_class=HTMLResponse, summary="Pedir enlace de recuperacion")
 def recuperar(request: Request) -> HTMLResponse:
-    if _sesion(request):
-        return _redirigir("/dashboard")
+    usuario = _sesion(request)
+    if usuario is not None:
+        return _redirigir("/perfil" if _debe_cambiar_clave(usuario) else "/dashboard")
     return _html(request, "recuperar.html", _contexto(request))
 
 
@@ -120,6 +137,9 @@ def dashboard(request: Request) -> HTMLResponse:
     usuario = _sesion(request)
     if usuario is None:
         return _redirigir("/login")
+    cambio = _redirigir_por_cambio_obligatorio(usuario)
+    if cambio is not None:
+        return cambio
     return _html(request, "dashboard.html", _contexto(request, usuario))
 
 
@@ -134,6 +154,9 @@ def buscador(request: Request) -> HTMLResponse:
     usuario = _sesion(request)
     if usuario is None:
         return _redirigir("/login")
+    cambio = _redirigir_por_cambio_obligatorio(usuario)
+    if cambio is not None:
+        return cambio
     return _html(request, "buscador.html", _contexto(request, usuario))
 
 
@@ -142,6 +165,9 @@ def usuarios(request: Request) -> HTMLResponse:
     usuario = _sesion(request)
     if usuario is None:
         return _redirigir("/login")
+    cambio = _redirigir_por_cambio_obligatorio(usuario)
+    if cambio is not None:
+        return cambio
     if "usuarios:gestionar" not in usuario.get("permisos", []):
         return _redirigir("/dashboard")
     return _html(request, "usuarios.html", _contexto(request, usuario))
@@ -152,6 +178,9 @@ def gestion_roles(request: Request) -> HTMLResponse:
     usuario = _sesion(request)
     if usuario is None:
         return _redirigir("/login")
+    cambio = _redirigir_por_cambio_obligatorio(usuario)
+    if cambio is not None:
+        return cambio
     if usuario.get("rol") != "admin":
         return _redirigir("/dashboard")
     return _html(request, "roles.html", _contexto(request, usuario))
@@ -162,6 +191,9 @@ def bitacora(request: Request) -> HTMLResponse:
     usuario = _sesion(request)
     if usuario is None:
         return _redirigir("/login")
+    cambio = _redirigir_por_cambio_obligatorio(usuario)
+    if cambio is not None:
+        return cambio
     if "bitacora:consultar" not in usuario.get("permisos", []):
         return _redirigir("/dashboard")
     return _html(request, "bitacora.html", _contexto(request, usuario))
@@ -180,6 +212,9 @@ def configuracion(request: Request) -> HTMLResponse:
     usuario = _sesion(request)
     if usuario is None:
         return _redirigir("/login")
+    cambio = _redirigir_por_cambio_obligatorio(usuario)
+    if cambio is not None:
+        return cambio
     return _html(request, "configuracion.html", _contexto(request, usuario))
 
 

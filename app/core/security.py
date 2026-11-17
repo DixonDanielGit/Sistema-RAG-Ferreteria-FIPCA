@@ -219,3 +219,47 @@ def tokens_coinciden(primero: str, segundo: str) -> bool:
 def generar_token_csrf() -> str:
     """Token anti-CSRF para los formularios de la interfaz web."""
     return secrets.token_urlsafe(32)
+
+
+# ---------------------------------------------------------------------------
+# Contrasenas temporales generadas por el administrador
+# ---------------------------------------------------------------------------
+
+LONGITUD_PASSWORD_TEMPORAL = 16
+
+# Sin caracteres ambiguos (O/0, l/1, I) para que la clave se pueda dictar o
+# copiar sin confusiones. Incluye mayusculas, minusculas y digitos.
+_ALFABETO_TEMPORAL = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789"
+_LETRAS_TEMPORAL = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+_DIGITOS_TEMPORAL = "23456789"
+
+
+def generar_password_temporal(longitud: int = LONGITUD_PASSWORD_TEMPORAL) -> str:
+    """Genera una contrasena aleatoria que cumple la politica de fortaleza.
+
+    Se garantiza al menos una letra y un digito para que la clave generada
+    nunca sea rechazada por :func:`validar_fortaleza`. Usa ``secrets``, no
+    ``random``, porque la clave se entrega a una persona y debe ser
+    impredecible.
+    """
+    if longitud < LONGITUD_MINIMA:
+        raise ValueError(
+            f"La contrasena temporal debe tener al menos {LONGITUD_MINIMA} caracteres"
+        )
+    if longitud > LONGITUD_MAXIMA:
+        raise ValueError(
+            f"La contrasena temporal no puede superar {LONGITUD_MAXIMA} caracteres"
+        )
+
+    caracteres = [secrets.choice(_ALFABETO_TEMPORAL) for _ in range(longitud)]
+
+    # Dos posiciones distintas garantizan al menos una letra y un digito sin
+    # depender de reintentos ni de barajar toda la cadena.
+    posicion_letra = secrets.randbelow(longitud)
+    posicion_digito = secrets.randbelow(longitud - 1)
+    if posicion_digito >= posicion_letra:
+        posicion_digito += 1
+
+    caracteres[posicion_letra] = secrets.choice(_LETRAS_TEMPORAL)
+    caracteres[posicion_digito] = secrets.choice(_DIGITOS_TEMPORAL)
+    return "".join(caracteres)

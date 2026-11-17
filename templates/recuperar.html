@@ -10,6 +10,7 @@
     {% include "_marca.html" %}
 
     <div>
+      {% if smtp_configurado %}
       <h2 class="acceso__titular">Recupere el acceso sin llamar a nadie.</h2>
       <p class="acceso__bajada">
         Le enviaremos un enlace personal al correo registrado en su cuenta. El
@@ -20,6 +21,19 @@
         <li>Caduca en 30 minutos</li>
         <li>Queda auditado</li>
       </ul>
+      {% else %}
+      <h2 class="acceso__titular">Solicite una contraseña temporal.</h2>
+      <p class="acceso__bajada">
+        El sistema no envía correos automáticos. El administrador puede
+        generar una contraseña temporal desde la gestión de usuarios y
+        entregársela por un canal seguro.
+      </p>
+      <ul class="acceso__lista">
+        <li>La genera un administrador</li>
+        <li>Se usa una sola vez</li>
+        <li>Deberá cambiarla al ingresar</li>
+      </ul>
+      {% endif %}
     </div>
 
     <p class="acceso__pie">RIF J-29775553-5 · {{ empresa }}</p>
@@ -45,6 +59,7 @@
         {% include "_marca.html" %}
       </div>
 
+      {% if smtp_configurado %}
       <div class="acceso__cabecera">
         <h1>Recuperar contraseña</h1>
         <p>Escriba el correo con el que fue registrado.</p>
@@ -93,6 +108,20 @@
           Usar otro correo
         </button>
       </div>
+      {% else %}
+      <div class="acceso__cabecera">
+        <h1>Contraseña temporal</h1>
+        <p>El envío automático de correos no está configurado.</p>
+      </div>
+
+      <div class="fipca-aviso" data-tipo="info" role="alert">
+        <span>
+          Solicite al administrador que genere una contraseña temporal para su
+          cuenta desde la gestión de usuarios. Se la entregará por un canal
+          seguro y deberá cambiarla al iniciar sesión.
+        </span>
+      </div>
+      {% endif %}
 
       <div class="acceso__enlaces" style="margin-top: var(--esp-5)">
         <a href="/login">Volver al inicio de sesión</a>

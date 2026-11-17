@@ -5103,6 +5103,61 @@ div.datatable-contenedor .dt-paging .dt-paging-button.disabled:active {
   font-size: 0.86rem;
 }
 
+/* ---------------------- Seguridad de la cuenta ------------------------- */
+.perfil-seguridad__aviso {
+  margin-bottom: var(--esp-4);
+}
+
+.perfil-seguridad__campos {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--esp-3) var(--esp-4);
+}
+
+.perfil-seguridad__acciones {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: var(--esp-4);
+}
+
+.perfil-seguridad__ayuda {
+  margin: var(--esp-1) 0 0;
+  color: var(--texto-suave);
+  font-size: 0.82rem;
+  line-height: 1.35;
+}
+
+/* Contrasena temporal mostrada una sola vez al administrador */
+.cuenta-modal .modal-body.password-temporal {
+  display: block;
+}
+
+.password-temporal__valor {
+  display: flex;
+  align-items: center;
+  gap: var(--esp-2);
+  margin-top: var(--esp-4);
+}
+
+.password-temporal__valor input {
+  font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono",
+    monospace;
+  font-size: 1.05rem;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-align: center;
+}
+
+.password-temporal__valor .btn-fipca {
+  flex: 0 0 auto;
+}
+
+.password-temporal__estado {
+  min-height: 1.2em;
+  margin: var(--esp-2) 0 0;
+  color: var(--texto-suave);
+  font-size: 0.82rem;
+}
 
 
   /* =====================================================================
@@ -5585,5 +5640,18 @@ div.datatable-contenedor .dt-paging .dt-paging-button.disabled:active {
 @media (max-width: 767.98px) {
   .perfil-modal-custom .modal-body {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .perfil-seguridad__campos {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .perfil-seguridad__acciones .btn-fipca {
+    width: 100%;
+  }
+
+  .password-temporal__valor {
+    align-items: stretch;
+    flex-direction: column;
   }
 }

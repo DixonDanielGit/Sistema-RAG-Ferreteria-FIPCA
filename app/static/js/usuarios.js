@@ -38,6 +38,24 @@ import { inicializarValidacionFormulario } from "/static/js/expresionesRegulares
   var validador = formulario
     ? inicializarValidacionFormulario(formulario)
     : null;
+  var modalPasswordElemento = document.getElementById(
+    "modal-password-temporal"
+  );
+  var modalPassword = modalPasswordElemento
+    ? window.bootstrap.Modal.getOrCreateInstance(modalPasswordElemento)
+    : null;
+  var campoPasswordTemporal = document.getElementById(
+    "password-temporal-valor"
+  );
+  var botonCopiarPassword = document.getElementById(
+    "password-temporal-copiar"
+  );
+  var estadoPasswordTemporal = document.getElementById(
+    "password-temporal-estado"
+  );
+  var nombrePasswordTemporal = document.getElementById(
+    "password-temporal-usuario"
+  );
 
   function escapar(valor) {
     return String(valor == null ? "" : valor).replace(
@@ -89,6 +107,8 @@ import { inicializarValidacionFormulario } from "/static/js/expresionesRegulares
     var tituloEditar = "Editar cuenta de " + escapar(usuario.usuario);
     var tituloEstado =
       textoEstado + " cuenta de " + escapar(usuario.usuario);
+    var tituloRestablecer =
+      "Generar contraseña temporal para " + escapar(usuario.usuario);
     var iconoEstado = usuario.activo
       ? '<path d="M5 12h14"></path>'
       : '<path d="M12 5v14"></path><path d="M5 12h14"></path>';
@@ -102,6 +122,17 @@ import { inicializarValidacionFormulario } from "/static/js/expresionesRegulares
       'aria-hidden="true" focusable="false">',
       '<path d="M12 20h9"></path>',
       '<path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"></path>',
+      "</svg></button>",
+      '<button class="btn-fipca btn-fipca--fantasma" type="button" ',
+      'data-accion="restablecer" data-id="' + usuario.id + '" ',
+      'aria-label="' + tituloRestablecer + '" title="' + tituloRestablecer + '">',
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" ',
+      'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" ',
+      'aria-hidden="true" focusable="false">',
+      '<circle cx="8" cy="15" r="4"></circle>',
+      '<path d="m10.8 12.2 5.7-5.7"></path>',
+      '<path d="m16 7 1.5 1.5"></path>',
+      '<path d="m13.5 9.5 1.5 1.5"></path>',
       "</svg></button>",
       '<button class="btn-fipca btn-fipca--fantasma" type="button" ',
       'data-accion="' + accionEstado + '" data-id="' + usuario.id + '" ',
@@ -322,6 +353,63 @@ import { inicializarValidacionFormulario } from "/static/js/expresionesRegulares
   function abrirEdicion(usuario) {
     configurarModo(true, usuario);
     if (modal) modal.show();
+  }
+
+  function mostrarPasswordTemporal(usuario, password) {
+    if (!modalPassword || !campoPasswordTemporal) return;
+
+    if (nombrePasswordTemporal) {
+      nombrePasswordTemporal.textContent =
+        usuario.nombre + " " + usuario.apellido + " (" + usuario.usuario + ")";
+    }
+    campoPasswordTemporal.value = password;
+
+    if (estadoPasswordTemporal) {
+      estadoPasswordTemporal.textContent = "";
+    }
+
+    modalPassword.show();
+  }
+
+  async function restablecerPassword(usuario, boton) {
+    var confirmacion = await window.Swal.fire({
+      icon: "warning",
+      title: "¿Generar una contraseña temporal?",
+      html:
+        "La contraseña actual de <strong>" +
+        escapar(usuario.usuario) +
+        "</strong> dejará de funcionar. La persona deberá cambiarla al " +
+        "iniciar sesión.",
+      showCancelButton: true,
+      confirmButtonText: "Generar contraseña",
+      cancelButtonText: "Cancelar",
+      reverseButtons: true,
+      focusCancel: true,
+      buttonsStyling: false,
+      customClass: {
+        popup: "fipca-alerta",
+        confirmButton: "btn-fipca",
+        cancelButton: "btn-fipca btn-fipca--fantasma",
+        actions: "fipca-alerta__acciones",
+      },
+    });
+    if (!confirmacion.isConfirmed) return;
+
+    boton.disabled = true;
+    try {
+      var respuesta = await window.Fipca.pedir(
+        "/api/v1/auth/usuarios/" +
+          encodeURIComponent(usuario.id) +
+          "/restablecer-password",
+        { metodo: "POST", cuerpo: {} }
+      );
+      mostrarPasswordTemporal(usuario, respuesta.password_temporal);
+      await cargarUsuarios();
+    } catch (error) {
+      await window.Fipca.aviso(null, error.message, "error");
+    } finally {
+      boton.disabled = false;
+    }
   }
 
   async function cargarUsuarios() {
@@ -555,6 +643,45 @@ import { inicializarValidacionFormulario } from "/static/js/expresionesRegulares
     });
   }
 
+  if (botonCopiarPassword && campoPasswordTemporal) {
+    botonCopiarPassword.addEventListener("click", async function () {
+      if (!campoPasswordTemporal.value) return;
+
+      try {
+        if (navigator.clipboard && window.isSecureContext) {
+          await navigator.clipboard.writeText(campoPasswordTemporal.value);
+        } else {
+          campoPasswordTemporal.focus();
+          campoPasswordTemporal.select();
+          if (!document.execCommand("copy")) {
+            throw new Error("No se pudo copiar");
+          }
+        }
+        if (estadoPasswordTemporal) {
+          estadoPasswordTemporal.textContent = "Contraseña copiada.";
+        }
+        botonCopiarPassword.textContent = "Copiada";
+        window.setTimeout(function () {
+          botonCopiarPassword.textContent = "Copiar";
+        }, 1800);
+      } catch (error) {
+        if (estadoPasswordTemporal) {
+          estadoPasswordTemporal.textContent =
+            "No se pudo copiar; seleccione el texto manualmente.";
+        }
+        campoPasswordTemporal.focus();
+        campoPasswordTemporal.select();
+      }
+    });
+  }
+
+  if (modalPasswordElemento && campoPasswordTemporal) {
+    modalPasswordElemento.addEventListener("hidden.bs.modal", function () {
+      campoPasswordTemporal.value = "";
+      if (estadoPasswordTemporal) estadoPasswordTemporal.textContent = "";
+    });
+  }
+
   tabla.addEventListener("click", async function (evento) {
     var boton = evento.target.closest("button[data-accion]");
     if (!boton) return;
@@ -563,6 +690,10 @@ import { inicializarValidacionFormulario } from "/static/js/expresionesRegulares
     if (!cuenta) return;
     if (boton.dataset.accion === "editar") {
       abrirEdicion(cuenta);
+      return;
+    }
+    if (boton.dataset.accion === "restablecer") {
+      await restablecerPassword(cuenta, boton);
       return;
     }
 
