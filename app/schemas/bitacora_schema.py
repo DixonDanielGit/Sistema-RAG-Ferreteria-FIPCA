@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date, time
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict
 
@@ -20,3 +21,4 @@ class EventoBitacora(BaseModel):
     accion: str
     ip: str | None = None
     modulo: str | None = None
+    detalle: dict[str, Any] | None = None

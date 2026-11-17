@@ -274,6 +274,52 @@
     return datos;
   };
 
+  /**
+   * Pide la contraseña actual para una operación sensible (step-up).
+   * Devuelve la clave escrita o null si la persona cancela.
+   */
+  Fipca.confirmarPassword = async function (opciones) {
+    opciones = opciones || {};
+    if (!window.Swal) {
+      console.error("SweetAlert2 no esta disponible; no se pudo pedir la confirmacion.");
+      return null;
+    }
+
+    var resultado = await window.Swal.fire({
+      icon: "warning",
+      title: opciones.titulo || "Confirme la operación",
+      text:
+        opciones.texto ||
+        "Ingrese su contraseña actual para continuar con esta operación.",
+      input: "password",
+      inputPlaceholder: "Contraseña actual",
+      inputAttributes: {
+        autocomplete: "current-password",
+        autocapitalize: "off",
+        spellcheck: "false",
+      },
+      showCancelButton: true,
+      confirmButtonText: opciones.boton || "Confirmar",
+      cancelButtonText: "Cancelar",
+      reverseButtons: true,
+      focusCancel: true,
+      buttonsStyling: false,
+      customClass: {
+        popup: "fipca-alerta",
+        confirmButton: "btn-fipca",
+        cancelButton: "btn-fipca btn-fipca--fantasma",
+        actions: "fipca-alerta__acciones",
+      },
+      inputValidator: function (valor) {
+        if (!valor) return "Ingrese su contraseña actual.";
+        return undefined;
+      },
+    });
+
+    if (!resultado.isConfirmed) return null;
+    return resultado.value;
+  };
+
   /** Muestra u oculta el bloque de aviso. */
   Fipca.aviso = function (elemento, mensaje, tipo) {
     if (!mensaje) {

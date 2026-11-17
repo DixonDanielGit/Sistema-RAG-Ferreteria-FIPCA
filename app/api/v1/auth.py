@@ -16,7 +16,17 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Request,
+    Response,
+    UploadFile,
+    status,
+)
 from psycopg2 import Error as ErrorPostgres
 from psycopg2.errors import UniqueViolation
 from starlette.responses import Response as StarletteResponse
@@ -36,6 +46,7 @@ from app.models import usuario as usuario_model
 from app.db.session import BaseDeDatosNoDisponible, consultar_uno
 from app.schemas.usuario_schema import (
     CambioPasswordRequest,
+    ConfirmacionPasswordRequest,
     EstadoCuentaActualizar,
     LoginRequest,
     MensajeRespuesta,
@@ -48,6 +59,7 @@ from app.schemas.usuario_schema import (
     RolActualizar,
     RolCrear,
     RolConfiguracionActualizar,
+    RolEliminarRequest,
     RolSalida,
     TokenRespuesta,
     UsuarioAdminActualizar,
@@ -62,6 +74,131 @@ router = APIRouter(prefix="/auth", tags=["Autenticacion"])
 
 # Mensaje unico para no revelar si el usuario existe (evita enumeracion).
 MENSAJE_CREDENCIALES = "Usuario o contrasena incorrectos"
+
+MENSAJE_CONFIRMACION_AUSENTE = "Confirme la operación con su contraseña actual"
+MENSAJE_CONFIRMACION_INVALIDA = "La contraseña de confirmación no es correcta"
+
+
+def _resumen_cuenta(cuenta: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Instantanea publica de una cuenta para la auditoria (sin secretos)."""
+    if cuenta is None:
+        return None
+    return {
+        "id": cuenta.get("id"),
+        "usuario": cuenta.get("usuario"),
+        "correo": cuenta.get("correo"),
+        "cedula": cuenta.get("cedula"),
+        "rol": cuenta.get("rol"),
+        "activo": cuenta.get("activo"),
+    }
+
+
+def _resumen_rol(rol: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Instantanea de un rol y sus capacidades, sin datos de cuentas."""
+    if rol is None:
+        return None
+    return {
+        "id_rol": rol.get("id_rol"),
+        "nombre": rol.get("nombre"),
+        "descripcion": rol.get("descripcion"),
+        "protegido": rol.get("protegido"),
+        "permisos": list(rol.get("permisos") or []),
+    }
+
+
+def _cuenta_objetivo(id_usuario: int) -> dict[str, Any]:
+    cuenta = usuario_model.buscar_por_id(id_usuario)
+    if cuenta is None:
+        raise HTTPException(status_code=404, detail="Usuario no encontrado")
+    return cuenta
+
+
+def _rol_objetivo(nombre_rol: str) -> None:
+    if usuario_model.id_de_rol(nombre_rol) is None:
+        raise HTTPException(status_code=400, detail="El rol indicado no existe")
+
+
+def _confirmar_identidad(
+    request: Request,
+    actor: dict[str, Any] | None,
+    password_confirmacion: str | None,
+    *,
+    obligatorio: bool,
+    accion: str,
+    objetivo: Any = None,
+) -> None:
+    """Exige la clave actual del actor para una operación sensible.
+
+    Se responde 403 (no 401) para que la interfaz no confunda un fallo de
+    confirmación con una sesión expirada. La clave nunca se registra.
+    """
+    if not obligatorio:
+        return
+    if actor is None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=MENSAJE_CONFIRMACION_AUSENTE,
+        )
+
+    if password_confirmacion is None or password_confirmacion == "":
+        registrar_evento(
+            request,
+            f"confirmacion rechazada: clave ausente ({accion})",
+            id_usuario=actor["id"],
+            detalle={
+                "motivo": "password_confirmacion_ausente",
+                "accion": accion,
+                "objetivo": objetivo,
+            },
+        )
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=MENSAJE_CONFIRMACION_AUSENTE,
+        )
+
+    hash_actual = usuario_model.buscar_hash_password(actor["id"])
+    if not hash_actual or not verify_password(password_confirmacion, hash_actual):
+        registrar_evento(
+            request,
+            f"confirmacion rechazada: clave incorrecta ({accion})",
+            id_usuario=actor["id"],
+            detalle={
+                "motivo": "password_confirmacion_invalida",
+                "accion": accion,
+                "objetivo": objetivo,
+            },
+        )
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=MENSAJE_CONFIRMACION_INVALIDA,
+        )
+
+
+def _exigir_capacidades_asignables(
+    request: Request, actor: dict[str, Any], rol: str
+) -> None:
+    """Impide que un gestor delegue capacidades que él mismo no tiene."""
+    if actor["rol"] == "admin":
+        return
+
+    faltantes = sorted(
+        set(usuario_model.permisos_de_rol(rol)) - set(actor.get("permisos", []))
+    )
+    if faltantes:
+        registrar_evento(
+            request,
+            f"asignacion de rol rechazada: capacidades no delegables ({rol})",
+            id_usuario=actor["id"],
+            detalle={
+                "motivo": "capacidades_no_delegables",
+                "rol": rol,
+                "faltantes": faltantes,
+            },
+        )
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="No puede asignar un rol con capacidades que usted no tiene",
+        )
 
 
 @router.post(
@@ -171,6 +308,22 @@ def register(
             detail="Solo un administrador puede asignar el rol admin",
         )
 
+    _rol_objetivo(datos.rol)
+    if autorizador and autorizador["rol"] != "admin":
+        _exigir_capacidades_asignables(request, autorizador, datos.rol)
+
+    # Dar de alta otra cuenta administradora es una operación sensible: exige
+    # la clave actual de quien la autoriza. La primera cuenta del sistema se
+    # crea sin sesión y, por tanto, sin confirmación posible.
+    _confirmar_identidad(
+        request,
+        autorizador,
+        datos.password_confirmacion,
+        obligatorio=bool(autorizador and datos.rol == "admin"),
+        accion="alta de administrador",
+        objetivo=datos.usuario,
+    )
+
     duplicados = usuario_model.conflictos(datos.usuario, datos.correo, datos.cedula)
     if duplicados:
         registrar_evento(
@@ -210,6 +363,11 @@ def register(
         request,
         f"alta de usuario ({datos.usuario}) con rol {datos.rol}",
         id_usuario=autorizador["id"] if autorizador else creado["id"],
+        detalle={
+            "operacion": "alta_cuenta",
+            "rol": datos.rol,
+            "cuenta": _resumen_cuenta(creado),
+        },
     )
 
     return UsuarioSalida(**creado)
@@ -301,11 +459,49 @@ def actualizar_usuario_admin(
     request: Request,
     administrador: dict[str, Any] = Depends(requiere_permiso("usuarios:gestionar")),
 ) -> UsuarioSalida:
-    if administrador["rol"] != "admin" and datos.rol == "admin":
+    objetivo = _cuenta_objetivo(id_usuario)
+    actor_es_admin = administrador["rol"] == "admin"
+
+    if not actor_es_admin and objetivo["rol"] == "admin":
+        registrar_evento(
+            request,
+            f"edicion rechazada: cuenta admin protegida ({id_usuario})",
+            id_usuario=administrador["id"],
+            detalle={
+                "motivo": "admin_protegido",
+                "objetivo": _resumen_cuenta(objetivo),
+            },
+        )
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Solo un administrador puede modificar una cuenta admin",
+        )
+    if not actor_es_admin and datos.rol == "admin":
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Solo un administrador puede asignar el rol admin",
         )
+
+    _rol_objetivo(datos.rol)
+    if not actor_es_admin:
+        _exigir_capacidades_asignables(request, administrador, datos.rol)
+
+    if id_usuario == administrador["id"] and datos.rol != objetivo["rol"]:
+        registrar_evento(
+            request,
+            f"cambio de rol propio rechazado ({id_usuario})",
+            id_usuario=administrador["id"],
+            detalle={
+                "motivo": "auto_protegido",
+                "rol_actual": objetivo["rol"],
+                "rol_solicitado": datos.rol,
+            },
+        )
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="No puede cambiar su propio rol",
+        )
+
     duplicados = usuario_model.conflictos(
         datos.usuario,
         datos.correo,
@@ -318,6 +514,15 @@ def actualizar_usuario_admin(
             detail=f"Ya existe otra cuenta con ese {', '.join(duplicados)}",
         )
 
+    _confirmar_identidad(
+        request,
+        administrador,
+        datos.password_confirmacion,
+        obligatorio=objetivo["rol"] == "admin" or datos.rol == "admin",
+        accion=f"editar cuenta {id_usuario}",
+        objetivo=id_usuario,
+    )
+
     try:
         resultado = usuario_model.actualizar_usuario_admin(
             id_usuario,
@@ -327,6 +532,8 @@ def actualizar_usuario_admin(
             usuario=datos.usuario,
             correo=datos.correo,
             rol=datos.rol,
+            id_actor=administrador["id"],
+            actor_admin=actor_es_admin,
         )
     except UniqueViolation as exc:
         raise HTTPException(
@@ -338,6 +545,16 @@ def actualizar_usuario_admin(
         raise HTTPException(status_code=404, detail="Usuario no encontrado")
     if resultado == "rol_invalido":
         raise HTTPException(status_code=400, detail="El rol indicado no existe")
+    if resultado == "admin_protegido":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Solo un administrador puede modificar una cuenta admin",
+        )
+    if resultado == "auto_protegido":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="No puede cambiar su propio rol",
+        )
     if resultado == "ultimo_admin":
         raise HTTPException(
             status_code=409,
@@ -351,6 +568,11 @@ def actualizar_usuario_admin(
         request,
         f"datos y rol de usuario {id_usuario} actualizados por administrador",
         id_usuario=administrador["id"],
+        detalle={
+            "operacion": "editar_cuenta",
+            "antes": _resumen_cuenta(objetivo),
+            "despues": _resumen_cuenta(actualizado),
+        },
     )
     return UsuarioSalida(**actualizado)
 
@@ -376,6 +598,33 @@ def restablecer_password_admin(
     no puede restablecer la clave de una cuenta con rol ``admin``: de lo
     contrario podria tomar control de la administracion del sistema.
     """
+    objetivo = _cuenta_objetivo(id_usuario)
+    actor_es_admin = administrador["rol"] == "admin"
+
+    if objetivo["rol"] == "admin":
+        if not actor_es_admin:
+            registrar_evento(
+                request,
+                f"restablecimiento de contrasena rechazado para cuenta admin {id_usuario}",
+                id_usuario=administrador["id"],
+                detalle={
+                    "motivo": "admin_protegido",
+                    "objetivo": _resumen_cuenta(objetivo),
+                },
+            )
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Solo un administrador puede restablecer la contrasena de una cuenta admin",
+            )
+        _confirmar_identidad(
+            request,
+            administrador,
+            datos.password_confirmacion if datos else None,
+            obligatorio=True,
+            accion=f"restablecer contrasena de admin {id_usuario}",
+            objetivo=id_usuario,
+        )
+
     password_temporal = (
         datos.password_temporal if datos and datos.password_temporal else None
     )
@@ -409,6 +658,11 @@ def restablecer_password_admin(
         request,
         f"contrasena temporal asignada al usuario {id_usuario} por administrador",
         id_usuario=administrador["id"],
+        detalle={
+            "operacion": "restablecer_password",
+            "objetivo": _resumen_cuenta(objetivo),
+            "debe_cambiar_clave": True,
+        },
     )
 
     return PasswordTemporalRespuesta(
@@ -434,6 +688,40 @@ async def _normalizar_archivo_imagen(archivo: UploadFile) -> bytes:
         return perfil_service.normalizar_imagen_perfil(contenido)
     except perfil_service.ImagenPerfilInvalida as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+def _autorizar_imagen_cuenta(
+    request: Request,
+    id_usuario: int,
+    administrador: dict[str, Any],
+    password_confirmacion: str | None,
+) -> dict[str, Any]:
+    """Valida el objetivo y, si es admin, exige actor admin y confirmación."""
+    objetivo = _cuenta_objetivo(id_usuario)
+    if objetivo["rol"] == "admin":
+        if administrador["rol"] != "admin":
+            registrar_evento(
+                request,
+                f"cambio de imagen rechazado: cuenta admin protegida ({id_usuario})",
+                id_usuario=administrador["id"],
+                detalle={
+                    "motivo": "admin_protegido",
+                    "objetivo": _resumen_cuenta(objetivo),
+                },
+            )
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Solo un administrador puede modificar la imagen de una cuenta admin",
+            )
+        _confirmar_identidad(
+            request,
+            administrador,
+            password_confirmacion,
+            obligatorio=True,
+            accion=f"imagen de admin {id_usuario}",
+            objetivo=id_usuario,
+        )
+    return objetivo
 
 
 def _respuesta_imagen_usuario(
@@ -469,8 +757,12 @@ async def actualizar_imagen_usuario_admin(
     id_usuario: int,
     request: Request,
     archivo: UploadFile = File(...),
+    password_confirmacion: str | None = Form(default=None),
     administrador: dict[str, Any] = Depends(requiere_permiso("usuarios:gestionar")),
 ) -> MensajeRespuesta:
+    objetivo = _autorizar_imagen_cuenta(
+        request, id_usuario, administrador, password_confirmacion
+    )
     imagen = await _normalizar_archivo_imagen(archivo)
     if not usuario_model.guardar_imagen(id_usuario, imagen):
         raise HTTPException(status_code=404, detail="Usuario no encontrado")
@@ -478,6 +770,7 @@ async def actualizar_imagen_usuario_admin(
         request,
         f"imagen de usuario {id_usuario} actualizada por administrador",
         id_usuario=administrador["id"],
+        detalle={"operacion": "actualizar_imagen", "objetivo": _resumen_cuenta(objetivo)},
     )
     return MensajeRespuesta(mensaje="Imagen de usuario actualizada")
 
@@ -490,14 +783,22 @@ async def actualizar_imagen_usuario_admin(
 def eliminar_imagen_usuario_admin(
     id_usuario: int,
     request: Request,
+    datos: ConfirmacionPasswordRequest | None = None,
     administrador: dict[str, Any] = Depends(requiere_permiso("usuarios:gestionar")),
 ) -> MensajeRespuesta:
+    objetivo = _autorizar_imagen_cuenta(
+        request,
+        id_usuario,
+        administrador,
+        datos.password_confirmacion if datos else None,
+    )
     if not usuario_model.eliminar_imagen(id_usuario):
         raise HTTPException(status_code=404, detail="Usuario no encontrado")
     registrar_evento(
         request,
         f"imagen de usuario {id_usuario} eliminada por administrador",
         id_usuario=administrador["id"],
+        detalle={"operacion": "eliminar_imagen", "objetivo": _resumen_cuenta(objetivo)},
     )
     return MensajeRespuesta(mensaje="Imagen de usuario eliminada")
 
@@ -538,16 +839,75 @@ def cambiar_rol(
     request: Request,
     administrador: dict[str, Any] = Depends(requiere_permiso("usuarios:gestionar")),
 ) -> UsuarioSalida:
-    if administrador["rol"] != "admin" and datos.rol == "admin":
+    objetivo = _cuenta_objetivo(id_usuario)
+    actor_es_admin = administrador["rol"] == "admin"
+
+    if not actor_es_admin and objetivo["rol"] == "admin":
+        registrar_evento(
+            request,
+            f"cambio de rol rechazado: cuenta admin protegida ({id_usuario})",
+            id_usuario=administrador["id"],
+            detalle={"motivo": "admin_protegido", "objetivo": _resumen_cuenta(objetivo)},
+        )
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Solo un administrador puede cambiar el rol de una cuenta admin",
+        )
+    if not actor_es_admin and datos.rol == "admin":
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Solo un administrador puede asignar el rol admin",
         )
-    resultado = usuario_model.actualizar_rol_admin(id_usuario, datos.rol)
+
+    _rol_objetivo(datos.rol)
+    if not actor_es_admin:
+        _exigir_capacidades_asignables(request, administrador, datos.rol)
+
+    if id_usuario == administrador["id"] and datos.rol != objetivo["rol"]:
+        registrar_evento(
+            request,
+            f"cambio de rol propio rechazado ({id_usuario})",
+            id_usuario=administrador["id"],
+            detalle={
+                "motivo": "auto_protegido",
+                "rol_actual": objetivo["rol"],
+                "rol_solicitado": datos.rol,
+            },
+        )
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="No puede cambiar su propio rol",
+        )
+
+    _confirmar_identidad(
+        request,
+        administrador,
+        datos.password_confirmacion,
+        obligatorio=objetivo["rol"] == "admin" or datos.rol == "admin",
+        accion=f"cambiar rol de {id_usuario}",
+        objetivo=id_usuario,
+    )
+
+    resultado = usuario_model.actualizar_rol_admin(
+        id_usuario,
+        datos.rol,
+        id_actor=administrador["id"],
+        actor_admin=actor_es_admin,
+    )
     if resultado == "no_encontrado":
         raise HTTPException(status_code=404, detail="Usuario no encontrado")
     if resultado == "rol_invalido":
         raise HTTPException(status_code=400, detail="El rol indicado no existe")
+    if resultado == "admin_protegido":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Solo un administrador puede cambiar el rol de una cuenta admin",
+        )
+    if resultado == "auto_protegido":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="No puede cambiar su propio rol",
+        )
     if resultado == "ultimo_admin":
         raise HTTPException(
             status_code=409,
@@ -561,6 +921,11 @@ def cambiar_rol(
         request,
         f"rol de usuario {id_usuario} actualizado a {datos.rol}",
         id_usuario=administrador["id"],
+        detalle={
+            "operacion": "cambiar_rol",
+            "antes": _resumen_cuenta(objetivo),
+            "despues": _resumen_cuenta(actualizado),
+        },
     )
     return UsuarioSalida(**actualizado)
 
@@ -577,9 +942,59 @@ def cambiar_estado_usuario(
     request: Request,
     administrador: dict[str, Any] = Depends(requiere_permiso("usuarios:gestionar")),
 ) -> UsuarioSalida:
-    resultado = usuario_model.actualizar_estado_admin(id_usuario, datos.activo)
+    objetivo = _cuenta_objetivo(id_usuario)
+    actor_es_admin = administrador["rol"] == "admin"
+
+    if not actor_es_admin and objetivo["rol"] == "admin":
+        registrar_evento(
+            request,
+            f"cambio de estado rechazado: cuenta admin protegida ({id_usuario})",
+            id_usuario=administrador["id"],
+            detalle={"motivo": "admin_protegido", "objetivo": _resumen_cuenta(objetivo)},
+        )
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Solo un administrador puede cambiar el estado de una cuenta admin",
+        )
+    if id_usuario == administrador["id"] and not datos.activo:
+        registrar_evento(
+            request,
+            f"desactivacion propia rechazada ({id_usuario})",
+            id_usuario=administrador["id"],
+            detalle={"motivo": "auto_protegido", "objetivo": _resumen_cuenta(objetivo)},
+        )
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="No puede desactivar su propia cuenta",
+        )
+
+    _confirmar_identidad(
+        request,
+        administrador,
+        datos.password_confirmacion,
+        obligatorio=objetivo["rol"] == "admin" and not datos.activo,
+        accion=f"desactivar cuenta {id_usuario}",
+        objetivo=id_usuario,
+    )
+
+    resultado = usuario_model.actualizar_estado_admin(
+        id_usuario,
+        datos.activo,
+        id_actor=administrador["id"],
+        actor_admin=actor_es_admin,
+    )
     if resultado == "no_encontrado":
         raise HTTPException(status_code=404, detail="Usuario no encontrado")
+    if resultado == "admin_protegido":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Solo un administrador puede cambiar el estado de una cuenta admin",
+        )
+    if resultado == "auto_protegido":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="No puede desactivar su propia cuenta",
+        )
     if resultado == "ultimo_admin":
         raise HTTPException(
             status_code=409,
@@ -593,6 +1008,11 @@ def cambiar_estado_usuario(
         request,
         f"usuario {id_usuario} {'activado' if datos.activo else 'desactivado'}",
         id_usuario=administrador["id"],
+        detalle={
+            "operacion": "cambiar_estado",
+            "antes": _resumen_cuenta(objetivo),
+            "despues": _resumen_cuenta(actualizado),
+        },
     )
     return UsuarioSalida(**actualizado)
 
@@ -770,23 +1190,33 @@ def crear_rol(
     request: Request,
     administrador: dict[str, Any] = Depends(requiere_admin),
 ) -> RolSalida:
+    _confirmar_identidad(
+        request,
+        administrador,
+        datos.password_confirmacion,
+        obligatorio=True,
+        accion="crear rol",
+        objetivo=datos.nombre,
+    )
     try:
         id_rol = usuario_model.crear_rol(datos.nombre, datos.descripcion, datos.permisos)
     except UniqueViolation as exc:
         raise HTTPException(status_code=409, detail="Ya existe un rol con ese nombre") from exc
 
+    creado = usuario_model.obtener_rol(id_rol)
+    if creado is None:
+        logger.error("No se pudo recuperar el rol recien creado: %s", id_rol)
+        raise HTTPException(status_code=500, detail="No se pudo recuperar el rol creado")
+
     registrar_evento(
         request,
         f"rol {datos.nombre} creado con {len(datos.permisos)} capacidades",
         id_usuario=administrador["id"],
+        detalle={
+            "operacion": "crear_rol",
+            "despues": _resumen_rol(creado),
+        },
     )
-    creado = next(
-        (fila for fila in usuario_model.listar_roles() if fila["id_rol"] == id_rol),
-        None,
-    )
-    if creado is None:
-        logger.error("No se pudo recuperar el rol recien creado: %s", id_rol)
-        raise HTTPException(status_code=500, detail="No se pudo recuperar el rol creado")
     return RolSalida(**creado)
 
 
@@ -801,6 +1231,19 @@ def actualizar_rol(
     request: Request,
     administrador: dict[str, Any] = Depends(requiere_admin),
 ) -> RolSalida:
+    antes = usuario_model.obtener_rol(id_rol)
+    if antes is None:
+        raise HTTPException(status_code=404, detail="Rol no encontrado")
+
+    _confirmar_identidad(
+        request,
+        administrador,
+        datos.password_confirmacion,
+        obligatorio=True,
+        accion=f"actualizar rol {id_rol}",
+        objetivo=id_rol,
+    )
+
     try:
         resultado = usuario_model.actualizar_rol(
             id_rol, datos.nombre, datos.descripcion, datos.permisos
@@ -813,18 +1256,21 @@ def actualizar_rol(
     if resultado == "protegido":
         raise HTTPException(status_code=409, detail="El rol admin esta protegido")
 
+    actualizado = usuario_model.obtener_rol(id_rol)
+    if actualizado is None:
+        logger.error("No se pudo recuperar el rol actualizado: %s", id_rol)
+        raise HTTPException(status_code=500, detail="No se pudo recuperar el rol actualizado")
+
     registrar_evento(
         request,
         f"rol {id_rol} actualizado con {len(datos.permisos)} capacidades",
         id_usuario=administrador["id"],
+        detalle={
+            "operacion": "actualizar_rol",
+            "antes": _resumen_rol(antes),
+            "despues": _resumen_rol(actualizado),
+        },
     )
-    actualizado = next(
-        (fila for fila in usuario_model.listar_roles() if fila["id_rol"] == id_rol),
-        None,
-    )
-    if actualizado is None:
-        logger.error("No se pudo recuperar el rol actualizado: %s", id_rol)
-        raise HTTPException(status_code=500, detail="No se pudo recuperar el rol actualizado")
     return RolSalida(**actualizado)
 
 
@@ -836,8 +1282,22 @@ def actualizar_rol(
 def eliminar_rol(
     id_rol: int,
     request: Request,
+    datos: RolEliminarRequest | None = None,
     administrador: dict[str, Any] = Depends(requiere_admin),
 ) -> MensajeRespuesta:
+    antes = usuario_model.obtener_rol(id_rol)
+    if antes is None:
+        raise HTTPException(status_code=404, detail="Rol no encontrado")
+
+    _confirmar_identidad(
+        request,
+        administrador,
+        datos.password_confirmacion if datos else None,
+        obligatorio=True,
+        accion=f"eliminar rol {id_rol}",
+        objetivo=id_rol,
+    )
+
     resultado = usuario_model.eliminar_rol(id_rol)
     if resultado == "no_encontrado":
         raise HTTPException(status_code=404, detail="Rol no encontrado")
@@ -850,6 +1310,10 @@ def eliminar_rol(
         request,
         f"rol {id_rol} eliminado",
         id_usuario=administrador["id"],
+        detalle={
+            "operacion": "eliminar_rol",
+            "antes": _resumen_rol(antes),
+        },
     )
     return MensajeRespuesta(mensaje="Rol eliminado")
 

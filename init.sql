@@ -680,6 +680,9 @@ CREATE TABLE bitacora (
     accion TEXT NOT NULL CHECK (length(trim(accion)) > 0),
     ip VARCHAR(45),
     modulo VARCHAR(50),
+    -- Estado anterior y posterior de las operaciones sensibles. La aplicacion
+    -- elimina cualquier clave relacionada con secretos antes de insertar.
+    detalle JSONB,
 
     CONSTRAINT fk_bitacora_usuario
         FOREIGN KEY (id_usuario) REFERENCES usuarios(id)
@@ -690,6 +693,9 @@ CREATE TABLE bitacora (
 CREATE INDEX idx_bitacora_fecha ON bitacora (fecha);
 CREATE INDEX idx_bitacora_usuario ON bitacora (id_usuario);
 CREATE INDEX idx_bitacora_modulo ON bitacora (modulo);
+
+COMMENT ON COLUMN bitacora.detalle IS
+    'Metadatos estructurados del evento auditado; nunca contiene contrasenas, hashes ni tokens.';
 
 -- Funcion que garantiza la inmutabilidad de la bitacora.
 CREATE OR REPLACE FUNCTION fn_bitacora_inmutable()

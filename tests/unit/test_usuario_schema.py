@@ -7,12 +7,16 @@ from pydantic import ValidationError
 
 from app.schemas.usuario_schema import (
     CambioPasswordRequest,
+    ConfirmacionPasswordRequest,
+    EstadoCuentaActualizar,
     LoginRequest,
     PerfilActualizar,
     RecuperarPasswordRequest,
     RestablecerPasswordAdminRequest,
     RestablecerPasswordRequest,
     RolActualizar,
+    RolCrear,
+    RolEliminarRequest,
     UsuarioAdminActualizar,
     UsuarioRegistro,
 )
@@ -205,7 +209,6 @@ class TestEsquemasDeRecuperacion:
         datos = RecuperarPasswordRequest(correo=" Ana.Perez@Ferreteria.Test ")
 
         assert datos.correo == "ana.perez@ferreteria.test"
-
     @pytest.mark.parametrize(
         "correo",
         [
@@ -228,3 +231,60 @@ class TestEsquemasDeRecuperacion:
             password="ClaveSegura123",
         )
         assert datos.password == "ClaveSegura123"
+
+
+class TestConfirmacionDeOperacionesSensibles:
+    """La clave de confirmacion es opcional en el esquema y la exige la ruta.
+
+    Estos esquemas no aplican la politica de fortaleza: la clave se compara
+    contra la vigente del actor, por lo que una cuenta heredada puede tener una
+    contrasena que no cumpliria las reglas de una clave nueva.
+    """
+
+    @pytest.mark.parametrize(
+        "esquema, datos",
+        [
+            (UsuarioRegistro, datos_registro()),
+            (UsuarioAdminActualizar, {**datos_perfil(), "rol": "ventas"}),
+            (RolActualizar, {"rol": "ventas"}),
+            (EstadoCuentaActualizar, {"activo": False}),
+            (RestablecerPasswordAdminRequest, {}),
+            (RolCrear, {"nombre": "equipo", "permisos": []}),
+        ],
+    )
+    def test_los_esquemas_aceptan_la_confirmacion_opcional(self, esquema, datos):
+        assert esquema(**datos).password_confirmacion is None
+        assert (
+            esquema(**datos, password_confirmacion="ClaveActual123").password_confirmacion
+            == "ClaveActual123"
+        )
+
+    def test_los_esquemas_rechazan_campos_extra(self):
+        with pytest.raises(ValidationError):
+            UsuarioRegistro(**datos_registro(password_confirmacion="x", rol_admin=True))
+
+    def test_confirmacion_password_request_es_un_cuerpo_minimo(self):
+        assert ConfirmacionPasswordRequest().password_confirmacion is None
+        assert (
+            ConfirmacionPasswordRequest(password_confirmacion="ClaveActual123")
+            .password_confirmacion
+            == "ClaveActual123"
+        )
+        with pytest.raises(ValidationError):
+            ConfirmacionPasswordRequest(password_confirmacion="x", activo=False)
+
+    def test_rol_eliminar_request_solo_admite_la_confirmacion(self):
+        assert RolEliminarRequest().password_confirmacion is None
+        assert (
+            RolEliminarRequest(password_confirmacion="ClaveActual123")
+            .password_confirmacion
+            == "ClaveActual123"
+        )
+        with pytest.raises(ValidationError):
+            RolEliminarRequest(nombre="equipo")
+
+    def test_la_confirmacion_respeta_la_longitud_maxima(self):
+        from app.core.security import LONGITUD_MAXIMA
+
+        with pytest.raises(ValidationError):
+            RolEliminarRequest(password_confirmacion="x" * (LONGITUD_MAXIMA + 1))

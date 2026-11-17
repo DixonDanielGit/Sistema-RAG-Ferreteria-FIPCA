@@ -36,6 +36,15 @@
     return "No identificado";
   }
 
+  function detalleVisible(detalle) {
+    if (detalle === null || detalle === undefined || detalle === "") return "—";
+    try {
+      return JSON.stringify(detalle);
+    } catch (error) {
+      return texto(detalle);
+    }
+  }
+
   function fila(evento) {
     return {
       fecha_hora: fechaHora(evento),
@@ -44,6 +53,7 @@
       accion: texto(evento.accion),
       modulo: texto(evento.modulo),
       ip: texto(evento.ip),
+      detalle: detalleVisible(evento.detalle),
     };
   }
 
@@ -60,6 +70,7 @@
       { data: "accion", render: renderTexto },
       { data: "modulo", render: renderTexto },
       { data: "ip", render: renderTexto },
+      { data: "detalle", render: renderTexto },
     ];
   }
 

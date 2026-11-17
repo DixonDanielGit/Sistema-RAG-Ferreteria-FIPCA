@@ -9,6 +9,10 @@ import { inicializarValidacionFormulario } from "/static/js/expresionesRegulares
 
   var lista = [];
   var roles = [];
+  var pagina = document.querySelector(".cuenta-pagina");
+  var usuarioActualId = pagina ? pagina.dataset.usuarioId || "" : "";
+  var usuarioActualRol = pagina ? pagina.dataset.usuarioRol || "" : "";
+  var rolOriginal = null;
   var conteo = document.getElementById("conteo-usuarios");
   var tablaDatos;
   var formulario = document.getElementById("form-usuario");
@@ -102,6 +106,7 @@ import { inicializarValidacionFormulario } from "/static/js/expresionesRegulares
   }
 
   function plantillaAcciones(usuario) {
+    var esPropio = String(usuario.id) === String(usuarioActualId);
     var accionEstado = usuario.activo ? "desactivar" : "activar";
     var textoEstado = usuario.activo ? "Desactivar" : "Activar";
     var tituloEditar = "Editar cuenta de " + escapar(usuario.usuario);
@@ -112,7 +117,7 @@ import { inicializarValidacionFormulario } from "/static/js/expresionesRegulares
     var iconoEstado = usuario.activo
       ? '<path d="M5 12h14"></path>'
       : '<path d="M12 5v14"></path><path d="M5 12h14"></path>';
-    return [
+    var botones = [
       '<div class="cuenta-tabla__acciones">',
       '<button class="btn-fipca btn-fipca--fantasma" type="button" ',
       'data-accion="editar" data-id="' + usuario.id + '" ',
@@ -123,26 +128,36 @@ import { inicializarValidacionFormulario } from "/static/js/expresionesRegulares
       '<path d="M12 20h9"></path>',
       '<path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"></path>',
       "</svg></button>",
-      '<button class="btn-fipca btn-fipca--fantasma" type="button" ',
-      'data-accion="restablecer" data-id="' + usuario.id + '" ',
-      'aria-label="' + tituloRestablecer + '" title="' + tituloRestablecer + '">',
-      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" ',
-      'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" ',
-      'aria-hidden="true" focusable="false">',
-      '<circle cx="8" cy="15" r="4"></circle>',
-      '<path d="m10.8 12.2 5.7-5.7"></path>',
-      '<path d="m16 7 1.5 1.5"></path>',
-      '<path d="m13.5 9.5 1.5 1.5"></path>',
-      "</svg></button>",
-      '<button class="btn-fipca btn-fipca--fantasma" type="button" ',
-      'data-accion="' + accionEstado + '" data-id="' + usuario.id + '" ',
-      'aria-label="' + tituloEstado + '" title="' + tituloEstado + '">',
-      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" ',
-      'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" ',
-      'aria-hidden="true" focusable="false">',
-      iconoEstado,
-      "</svg></button></div>",
-    ].join("");
+    ];
+
+    /* Las acciones destructivas sobre la propia cuenta no se ofrecen: el
+       servidor también las rechaza para que no dependa de la interfaz. */
+    if (!esPropio) {
+      botones.push(
+        '<button class="btn-fipca btn-fipca--fantasma" type="button" ',
+        'data-accion="restablecer" data-id="' + usuario.id + '" ',
+        'aria-label="' + tituloRestablecer + '" title="' + tituloRestablecer + '">',
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" ',
+        'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" ',
+        'aria-hidden="true" focusable="false">',
+        '<circle cx="8" cy="15" r="4"></circle>',
+        '<path d="m10.8 12.2 5.7-5.7"></path>',
+        '<path d="m16 7 1.5 1.5"></path>',
+        '<path d="m13.5 9.5 1.5 1.5"></path>',
+        "</svg></button>",
+        '<button class="btn-fipca btn-fipca--fantasma" type="button" ',
+        'data-accion="' + accionEstado + '" data-id="' + usuario.id + '" ',
+        'aria-label="' + tituloEstado + '" title="' + tituloEstado + '">',
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" ',
+        'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" ',
+        'aria-hidden="true" focusable="false">',
+        iconoEstado,
+        "</svg></button>"
+      );
+    }
+
+    botones.push("</div>");
+    return botones.join("");
   }
 
   function columnas() {
@@ -295,6 +310,7 @@ import { inicializarValidacionFormulario } from "/static/js/expresionesRegulares
   function configurarModo(edicion, usuario) {
     if (!formulario) return;
 
+    rolOriginal = edicion && usuario ? usuario.rol : null;
     liberarVistaPrevia();
     formulario.reset();
     delete formulario.dataset.id;
@@ -325,6 +341,19 @@ import { inicializarValidacionFormulario } from "/static/js/expresionesRegulares
           }
         }
       );
+    }
+
+    var selectorRol = formulario.elements.rol;
+    if (selectorRol) {
+      var esPropio =
+        Boolean(edicion && usuario) &&
+        String(usuario.id) === String(usuarioActualId);
+      selectorRol.disabled = esPropio;
+      if (esPropio) {
+        selectorRol.title = "No puede cambiar su propio rol.";
+      } else {
+        selectorRol.removeAttribute("title");
+      }
     }
 
     if (campoPassword) campoPassword.hidden = edicion;
@@ -372,6 +401,8 @@ import { inicializarValidacionFormulario } from "/static/js/expresionesRegulares
   }
 
   async function restablecerPassword(usuario, boton) {
+    if (String(usuario.id) === String(usuarioActualId)) return;
+
     var confirmacion = await window.Swal.fire({
       icon: "warning",
       title: "¿Generar una contraseña temporal?",
@@ -395,13 +426,28 @@ import { inicializarValidacionFormulario } from "/static/js/expresionesRegulares
     });
     if (!confirmacion.isConfirmed) return;
 
+    var passwordConfirmacion = null;
+    if (usuario.rol === "admin") {
+      passwordConfirmacion = await window.Fipca.confirmarPassword({
+        titulo: "Confirme la operación",
+        texto:
+          "Va a restablecer la contraseña de una cuenta administradora. Ingrese su contraseña actual para continuar.",
+        boton: "Restablecer",
+      });
+      if (!passwordConfirmacion) return;
+    }
+
     boton.disabled = true;
     try {
+      var cuerpo = {};
+      if (passwordConfirmacion) {
+        cuerpo.password_confirmacion = passwordConfirmacion;
+      }
       var respuesta = await window.Fipca.pedir(
         "/api/v1/auth/usuarios/" +
           encodeURIComponent(usuario.id) +
           "/restablecer-password",
-        { metodo: "POST", cuerpo: {} }
+        { metodo: "POST", cuerpo: cuerpo }
       );
       mostrarPasswordTemporal(usuario, respuesta.password_temporal);
       await cargarUsuarios();
@@ -463,6 +509,22 @@ import { inicializarValidacionFormulario } from "/static/js/expresionesRegulares
         return;
       }
 
+      var rolSeleccionado = formulario.elements.rol.value;
+      var requiereConfirmacion =
+        rolSeleccionado === "admin" ||
+        (Boolean(id) && rolOriginal === "admin");
+      var passwordConfirmacion = null;
+      if (requiereConfirmacion) {
+        passwordConfirmacion = await window.Fipca.confirmarPassword({
+          titulo: "Confirme la operación",
+          texto: id
+            ? "Va a modificar una cuenta administradora. Ingrese su contraseña actual para continuar."
+            : "Va a crear una cuenta administradora. Ingrese su contraseña actual para continuar.",
+          boton: "Continuar",
+        });
+        if (!passwordConfirmacion) return;
+      }
+
       var boton = formulario.querySelector('button[type="submit"]');
       var giro = boton ? boton.querySelector(".spinner-border") : null;
 
@@ -472,9 +534,12 @@ import { inicializarValidacionFormulario } from "/static/js/expresionesRegulares
         apellido: formulario.elements.apellido.value.trim(),
         usuario: formulario.elements.usuario.value.trim(),
         correo: formulario.elements.correo.value.trim(),
-        rol: formulario.elements.rol.value,
+        rol: rolSeleccionado,
       };
       if (!id) datos.password = password;
+      if (passwordConfirmacion) {
+        datos.password_confirmacion = passwordConfirmacion;
+      }
 
       if (boton && giro) {
         window.Fipca.cargando(
@@ -507,6 +572,9 @@ import { inicializarValidacionFormulario } from "/static/js/expresionesRegulares
         if (archivoImagenSeleccionado) {
           var datosImagen = new FormData();
           datosImagen.append("archivo", archivoImagenSeleccionado);
+          if (passwordConfirmacion) {
+            datosImagen.append("password_confirmacion", passwordConfirmacion);
+          }
           try {
             await window.Fipca.pedir(rutaImagen, {
               metodo: "POST",
@@ -525,7 +593,9 @@ import { inicializarValidacionFormulario } from "/static/js/expresionesRegulares
           try {
             await window.Fipca.pedir(rutaImagen, {
               metodo: "DELETE",
-              cuerpo: {},
+              cuerpo: passwordConfirmacion
+                ? { password_confirmacion: passwordConfirmacion }
+                : {},
             });
           } catch (errorImagen) {
             throw new Error(
@@ -698,6 +768,7 @@ import { inicializarValidacionFormulario } from "/static/js/expresionesRegulares
     }
 
     var activar = boton.dataset.accion === "activar";
+    if (!activar && String(cuenta.id) === String(usuarioActualId)) return;
     if (!activar) {
       var confirmacion = await window.Swal.fire({
         icon: "warning",
@@ -719,11 +790,26 @@ import { inicializarValidacionFormulario } from "/static/js/expresionesRegulares
       if (!confirmacion.isConfirmed) return;
     }
 
+    var passwordConfirmacion = null;
+    if (!activar && cuenta.rol === "admin") {
+      passwordConfirmacion = await window.Fipca.confirmarPassword({
+        titulo: "Confirme la operación",
+        texto:
+          "Va a desactivar una cuenta administradora. Ingrese su contraseña actual para continuar.",
+        boton: "Desactivar cuenta",
+      });
+      if (!passwordConfirmacion) return;
+    }
+
     boton.disabled = true;
     try {
+      var cuerpo = { activo: activar };
+      if (passwordConfirmacion) {
+        cuerpo.password_confirmacion = passwordConfirmacion;
+      }
       await window.Fipca.pedir(
         "/api/v1/auth/usuarios/" + encodeURIComponent(cuenta.id) + "/estado",
-        { metodo: "PATCH", cuerpo: { activo: activar } }
+        { metodo: "PATCH", cuerpo: cuerpo }
       );
       await window.Fipca.aviso(
         null,

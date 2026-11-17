@@ -14,12 +14,21 @@ def _nombre_rol():
     return f"equipo_{uuid4().hex[:10]}"
 
 
-def _datos_rol(nombre, permisos=()):
+# Clave por defecto de las cuentas que crea la fixture ``crear_cuenta``.
+CLAVE_ADMIN = "ClaveSegura123"
+
+
+def _datos_rol(nombre, permisos=(), password=CLAVE_ADMIN):
     return {
         "nombre": nombre,
         "descripcion": "Rol de prueba",
         "permisos": list(permisos),
+        "password_confirmacion": password,
     }
+
+
+def _eliminar(password=CLAVE_ADMIN):
+    return {"password_confirmacion": password}
 
 
 class TestGestionDeRoles:
@@ -140,8 +149,10 @@ class TestGestionDeRoles:
             "catalogos:eliminar",
         }
 
-        eliminado = cliente.delete(
+        eliminado = cliente.request(
+            "DELETE",
             f"/api/v1/auth/roles/{rol['id_rol']}",
+            json=_eliminar(),
             headers=headers,
         )
         assert eliminado.status_code == 200
@@ -252,12 +263,16 @@ class TestGestionDeRoles:
             json=_datos_rol("root", ["usuarios:gestionar"]),
             headers=headers,
         ).status_code == 409
-        assert cliente.delete(
+        assert cliente.request(
+            "DELETE",
             f"/api/v1/auth/roles/{rol_admin['id_rol']}",
+            json=_eliminar(),
             headers=headers,
         ).status_code == 409
-        assert cliente.delete(
+        assert cliente.request(
+            "DELETE",
             f"/api/v1/auth/roles/{rol_ventas['id_rol']}",
+            json=_eliminar(),
             headers=headers,
         ).status_code == 409
 

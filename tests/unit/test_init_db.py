@@ -186,7 +186,19 @@ def test_migracion_15_0_coincide_con_init_sql():
 
 
 def test_bitacora_permite_filtrar_por_ip_y_modulo(usuarios):
-    assert {"ip", "modulo"} <= _columnas(usuarios, "bitacora")
+    assert {"ip", "modulo", "detalle"} <= _columnas(usuarios, "bitacora")
+
+
+def test_migracion_16_0_agrega_el_detalle_de_auditoria():
+    raiz = Path(__file__).resolve().parents[2]
+    esquema = (raiz / "init.sql").read_text(encoding="utf-8").lower()
+    migracion = (raiz / "scripts" / "migracion_16_0.sql").read_text(
+        encoding="utf-8"
+    ).lower()
+
+    assert "detalle jsonb" in esquema
+    assert "add column if not exists detalle jsonb" in migracion
+    assert "grant select, insert on bitacora" in migracion
 
 
 def test_roles_admin_y_ventas_sembrados(usuarios):

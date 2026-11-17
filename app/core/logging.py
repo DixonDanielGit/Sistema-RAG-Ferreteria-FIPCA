@@ -15,8 +15,11 @@ sigue su curso.
 
 from __future__ import annotations
 
+import json
 import logging
 import re
+import unicodedata
+from typing import Any
 
 from fastapi import Request
 from starlette.middleware.base import BaseHTTPMiddleware
@@ -38,6 +41,21 @@ MODULOS = {
 RUTAS_EXCLUIDAS = {"/", "/salud", "/favicon.ico", "/docs", "/redoc", "/openapi.json"}
 
 _PATRON_IPS = re.compile(r"^[0-9a-fA-F:.]{3,45}$")
+
+# Claves cuyo contenido nunca debe llegar a la bitacora. Se comparan sin
+# acentos ni mayusculas para cubrir password, contraseña, hash, token, etc.
+_MARCAS_SECRETAS = (
+    "password",
+    "contrasena",
+    "hash",
+    "token",
+    "secret",
+    "clave",
+)
+_PROFUNDIDAD_MAXIMA_DETALLE = 5
+_ELEMENTOS_MAXIMOS_DETALLE = 50
+_TEXTO_MAXIMO_DETALLE = 500
+_DETALLE_MAXIMO_BYTES = 8000
 
 
 def configurar_logging(nivel: int = logging.INFO) -> None:
@@ -80,9 +98,96 @@ def ip_de_peticion(request: Request) -> str:
     return cliente.host if cliente and cliente.host else "desconocida"
 
 
-def registrar_evento(request: Request, accion: str, id_usuario: int | None = None) -> None:
-    """Marca un evento para que el middleware lo escriba al terminar la peticion."""
-    request.state.auditoria = {"accion": accion, "id_usuario": id_usuario}
+def _normalizar_clave(clave: str) -> str:
+    """Minusculas y sin acentos, para detectar nombres de campos sensibles."""
+    return (
+        unicodedata.normalize("NFKD", clave)
+        .encode("ascii", "ignore")
+        .decode("ascii")
+        .lower()
+    )
+
+
+def _es_clave_secreta(clave: str) -> bool:
+    normalizada = _normalizar_clave(clave)
+    return any(marca in normalizada for marca in _MARCAS_SECRETAS)
+
+
+def sanear_detalle(valor: Any, *, profundidad: int = 0) -> Any:
+    """Copia un detalle de auditoria sin secretos y con tamano acotado.
+
+    Se aplica antes de guardar en ``bitacora.detalle``: cualquier campo cuyo
+    nombre sugiera contrasena, hash o token se reemplaza por ``[redactado]``.
+    Los valores se convierten a tipos JSON y se recortan para no inflar la
+    bitacora con objetos enormes.
+    """
+    if profundidad > _PROFUNDIDAD_MAXIMA_DETALLE:
+        return "[truncado]"
+
+    if isinstance(valor, dict):
+        limpio: dict[str, Any] = {}
+        for indice, (clave, item) in enumerate(valor.items()):
+            if indice >= _ELEMENTOS_MAXIMOS_DETALLE:
+                break
+            nombre = str(clave)[:80]
+            limpio[nombre] = (
+                "[redactado]"
+                if _es_clave_secreta(nombre)
+                else sanear_detalle(item, profundidad=profundidad + 1)
+            )
+        return limpio
+
+    if isinstance(valor, (list, tuple, set)):
+        return [
+            sanear_detalle(item, profundidad=profundidad + 1)
+            for item in list(valor)[:_ELEMENTOS_MAXIMOS_DETALLE]
+        ]
+
+    if valor is None or isinstance(valor, (bool, int, float)):
+        return valor
+
+    return str(valor)[:_TEXTO_MAXIMO_DETALLE]
+
+
+def _detalle_para_bitacora(detalle: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Sanea y comprueba que el detalle se pueda serializar como JSON."""
+    if not detalle:
+        return None
+
+    limpio = sanear_detalle(detalle)
+    if not isinstance(limpio, dict):
+        return None
+
+    try:
+        serializado = json.dumps(limpio, ensure_ascii=False, default=str)
+    except (TypeError, ValueError):
+        return None
+
+    if len(serializado.encode("utf-8")) > _DETALLE_MAXIMO_BYTES:
+        # Un detalle desmedido no debe romper la auditoria: se conserva un
+        # resumen textual, ya saneado, con el tamano acotado.
+        return {"resumen": serializado[:_TEXTO_MAXIMO_DETALLE]}
+    return limpio
+
+
+def registrar_evento(
+    request: Request,
+    accion: str,
+    id_usuario: int | None = None,
+    *,
+    detalle: dict[str, Any] | None = None,
+) -> None:
+    """Marca un evento para que el middleware lo escriba al terminar la peticion.
+
+    ``detalle`` viaja como JSONB a la bitacora. Nunca incluya contrasenas,
+    hashes ni tokens: ademas de la responsabilidad del llamador, esta funcion
+    aplica :func:`sanear_detalle` como ultima barrera.
+    """
+    request.state.auditoria = {
+        "accion": accion,
+        "id_usuario": id_usuario,
+        "detalle": _detalle_para_bitacora(detalle),
+    }
 
 
 class AuditoriaMiddleware(BaseHTTPMiddleware):
@@ -104,6 +209,7 @@ class AuditoriaMiddleware(BaseHTTPMiddleware):
                     id_usuario=getattr(request.state, "usuario_auditado", None),
                     accion=f"error no controlado en {request.method} {request.url.path}",
                     modulo=modulo,
+                    detalle=None,
                 )
             raise
 
@@ -116,6 +222,7 @@ class AuditoriaMiddleware(BaseHTTPMiddleware):
                     id_usuario=evento.get("id_usuario"),
                     accion=evento.get("accion", ""),
                     modulo=modulo,
+                    detalle=evento.get("detalle"),
                 )
             elif respuesta.status_code >= 400:
                 self._escribir(
@@ -126,13 +233,19 @@ class AuditoriaMiddleware(BaseHTTPMiddleware):
                         f"{respuesta.status_code}"
                     ),
                     modulo=modulo,
+                    detalle=None,
                 )
 
         return respuesta
 
     @staticmethod
     def _escribir(
-        request: Request, *, id_usuario: int | None, accion: str, modulo: str
+        request: Request,
+        *,
+        id_usuario: int | None,
+        accion: str,
+        modulo: str,
+        detalle: dict[str, Any] | None,
     ) -> None:
         if not accion.strip():
             return
@@ -147,6 +260,7 @@ class AuditoriaMiddleware(BaseHTTPMiddleware):
                 accion=accion,
                 ip=ip_de_peticion(request),
                 modulo=modulo,
+                detalle=detalle,
             )
         except Exception as exc:  # noqa: BLE001 - la auditoria no debe romper la API
             logger.error("No se pudo escribir en la bitacora: %s", exc)

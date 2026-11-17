@@ -45,23 +45,27 @@ class TestAdministracionUsuarios:
         respuesta = cliente.get("/api/v1/auth/usuarios", headers=_token(cuenta, token_de))
         assert respuesta.status_code == 403
 
-    def test_no_se_puede_quitar_el_ultimo_rol_admin(self, cliente, crear_cuenta, token_de):
+    def test_nadie_puede_cambiar_su_propio_rol(self, cliente, crear_cuenta, token_de):
         cuenta = crear_cuenta()
         respuesta = cliente.patch(
             f"/api/v1/auth/usuarios/{cuenta['id']}/rol",
-            json={"rol": "ventas"},
+            json={"rol": "ventas", "password_confirmacion": cuenta["password"]},
             headers=_token(cuenta, token_de),
         )
-        assert respuesta.status_code == 409
+        assert respuesta.status_code == 403
+        assert "propio rol" in respuesta.json()["detail"]
 
-    def test_no_se_puede_desactivar_el_ultimo_admin(self, cliente, crear_cuenta, token_de):
+    def test_nadie_puede_desactivar_su_propia_cuenta(
+        self, cliente, crear_cuenta, token_de
+    ):
         cuenta = crear_cuenta()
         respuesta = cliente.patch(
             f"/api/v1/auth/usuarios/{cuenta['id']}/estado",
-            json={"activo": False},
+            json={"activo": False, "password_confirmacion": cuenta["password"]},
             headers=_token(cuenta, token_de),
         )
-        assert respuesta.status_code == 409
+        assert respuesta.status_code == 403
+        assert "propia cuenta" in respuesta.json()["detail"]
 
     def test_admin_puede_cambiar_rol_y_estado_de_otra_cuenta(
         self, cliente, crear_cuenta, token_de
@@ -72,7 +76,7 @@ class TestAdministracionUsuarios:
 
         cambio_rol = cliente.patch(
             f"/api/v1/auth/usuarios/{ventas['id']}/rol",
-            json={"rol": "admin"},
+            json={"rol": "admin", "password_confirmacion": admin["password"]},
             headers=headers,
         )
         assert cambio_rol.status_code == 200
@@ -80,7 +84,7 @@ class TestAdministracionUsuarios:
 
         desactivar = cliente.patch(
             f"/api/v1/auth/usuarios/{ventas['id']}/estado",
-            json={"activo": False},
+            json={"activo": False, "password_confirmacion": admin["password"]},
             headers=headers,
         )
         assert desactivar.status_code == 200
@@ -98,6 +102,7 @@ class TestAdministracionUsuarios:
                 usuario="vendedor.actualizado",
                 correo="vendedor.actualizado@ferreteria.test",
                 rol="admin",
+                password_confirmacion=admin["password"],
             ),
             headers=_token(admin, token_de),
         )
@@ -172,16 +177,17 @@ class TestAdministracionUsuarios:
         )
         assert respuesta.status_code == 403
 
-    def test_admin_no_puede_quitarse_el_ultimo_rol_al_editar(
+    def test_admin_no_puede_cambiarse_el_rol_al_editar_su_cuenta(
         self, cliente, crear_cuenta, token_de
     ):
         admin = crear_cuenta()
         respuesta = cliente.put(
             f"/api/v1/auth/usuarios/{admin['id']}",
-            json=_perfil(rol="ventas"),
+            json=_perfil(rol="ventas", password_confirmacion=admin["password"]),
             headers=_token(admin, token_de),
         )
-        assert respuesta.status_code == 409
+        assert respuesta.status_code == 403
+        assert "propio rol" in respuesta.json()["detail"]
 
     def test_estado_no_permite_eliminar_una_cuenta(
         self, cliente, crear_cuenta, token_de

@@ -9,6 +9,8 @@ from __future__ import annotations
 from datetime import date
 from typing import Any
 
+from psycopg2.extras import Json
+
 from app.db.session import consultar_todos, ejecutar
 
 
@@ -18,11 +20,13 @@ def registrar(
     accion: str,
     ip: str | None = None,
     modulo: str | None = None,
+    detalle: dict[str, Any] | None = None,
 ) -> None:
     """Anade un evento a la bitacora.
 
     ``id_usuario`` admite None para auditar intentos de login fallidos con
-    usuarios inexistentes (ver init.sql).
+    usuarios inexistentes (ver init.sql). ``detalle`` se guarda como JSONB y
+    debe llegar ya saneado por :mod:`app.core.logging`.
     """
     accion_limpia = (accion or "").strip()
     if not accion_limpia:
@@ -30,14 +34,15 @@ def registrar(
 
     ejecutar(
         """
-        INSERT INTO bitacora (id_usuario, accion, ip, modulo)
-        VALUES (%s, %s, %s, %s)
+        INSERT INTO bitacora (id_usuario, accion, ip, modulo, detalle)
+        VALUES (%s, %s, %s, %s, %s)
         """,
         (
             id_usuario,
             accion_limpia[:1000],
             ip[:45] if ip else None,
             modulo[:50] if modulo else None,
+            Json(detalle) if detalle is not None else None,
         ),
     )
 
@@ -82,7 +87,7 @@ def listar(
     return consultar_todos(
         f"""
         SELECT b.id_bitacora, b.id_usuario, b.fecha, b.hora,
-               b.accion, b.ip, b.modulo,
+               b.accion, b.ip, b.modulo, b.detalle,
                u.usuario AS nombre_usuario
         FROM bitacora b
         LEFT JOIN usuarios u ON u.id = b.id_usuario

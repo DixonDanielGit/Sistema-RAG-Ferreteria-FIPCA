@@ -336,9 +336,18 @@
     });
     if (!confirmacion.isConfirmed) return;
 
+    var passwordConfirmacion = await window.Fipca.confirmarPassword({
+      titulo: "Confirme la eliminación",
+      texto:
+        "Eliminar un rol es una operación permanente. Ingrese su contraseña actual para continuar.",
+      boton: "Eliminar rol",
+    });
+    if (!passwordConfirmacion) return;
+
     try {
       await window.Fipca.pedir("/api/v1/auth/roles/" + rol.id_rol, {
         metodo: "DELETE",
+        cuerpo: { password_confirmacion: passwordConfirmacion },
       });
       await window.Fipca.aviso(null, "El rol se eliminó correctamente.", "exito");
       await cargarRoles();
@@ -414,10 +423,18 @@
     if (guardando) return;
     if (!formulario.reportValidity()) return;
 
+    var id = campoId.value;
+    var passwordConfirmacion = await window.Fipca.confirmarPassword({
+      titulo: id ? "Confirme la actualización del rol" : "Confirme la creación del rol",
+      texto:
+        "Modificar roles y capacidades es una operación crítica. Ingrese su contraseña actual para continuar.",
+      boton: id ? "Guardar cambios" : "Crear rol",
+    });
+    if (!passwordConfirmacion) return;
+
     guardando = true;
     botonGuardar.disabled = true;
     botonGuardar.querySelector(".spinner-border").hidden = false;
-    var id = campoId.value;
     var datos = {
       nombre: campoNombre.value.trim(),
       descripcion: campoDescripcion.value.trim(),
@@ -426,6 +443,7 @@
       ).map(function (entrada) {
         return entrada.value;
       }),
+      password_confirmacion: passwordConfirmacion,
     };
 
     try {

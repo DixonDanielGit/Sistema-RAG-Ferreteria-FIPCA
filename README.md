@@ -394,6 +394,7 @@ venv\Scripts\python.exe scripts\aplicar_migracion.py 12_0
 venv\Scripts\python.exe scripts\aplicar_migracion.py 13_0
 venv\Scripts\python.exe scripts\aplicar_migracion.py 14_0
 venv\Scripts\python.exe scripts\aplicar_migracion.py 15_0
+venv\Scripts\python.exe scripts\aplicar_migracion.py 16_0
 ```
 
 > Las migraciones `4_0` y `7_0` conservan columnas heredadas de un diseño
@@ -443,6 +444,12 @@ SMTP: cuando un administrador restablece una contraseña entrega una clave
 temporal y la persona debe cambiarla al entrar. Se ejecuta en
 `ferreteria_usuarios`, conserva todas las cuentas, reafirma los mismos permisos
 del rol `app_ferreteria` y puede repetirse sin riesgo.
+
+La migración `16_0` agrega `bitacora.detalle` (JSONB) para conservar el estado
+anterior y posterior de las operaciones sensibles sobre cuentas y roles. La
+aplicación elimina contraseñas, hashes y tokens antes de escribir; la bitácora
+sigue siendo inmutable y solo admite `SELECT` e `INSERT`. Se ejecuta en
+`ferreteria_usuarios` y puede repetirse sin riesgo.
 
 #### Ver qué está cargando realmente la API
 

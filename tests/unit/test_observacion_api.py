@@ -16,7 +16,7 @@ def cliente_con_sesion(monkeypatch):
     monkeypatch.setattr(
         rutas_inventario,
         "registrar_evento",
-        lambda _request, accion, *, id_usuario: eventos.append(
+        lambda _request, accion, *, id_usuario, detalle=None: eventos.append(
             (accion, id_usuario)
         ),
     )

@@ -69,6 +69,10 @@ class UsuarioRegistro(BaseModel):
     correo: str = Field(min_length=5, max_length=255)
     password: str = Field(min_length=8, max_length=LONGITUD_MAXIMA)
     rol: str = Field(default="ventas", max_length=50)
+    # Clave actual de quien autoriza. Solo se exige al crear otra cuenta admin.
+    password_confirmacion: str | None = Field(
+        default=None, max_length=LONGITUD_MAXIMA
+    )
 
     @field_validator("cedula")
     @classmethod
@@ -199,6 +203,9 @@ class RolActualizar(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     rol: str = Field(min_length=1, max_length=50)
+    password_confirmacion: str | None = Field(
+        default=None, max_length=LONGITUD_MAXIMA
+    )
 
     @field_validator("rol")
     @classmethod
@@ -210,6 +217,9 @@ class UsuarioAdminActualizar(PerfilActualizar):
     """Campos editables por administración sin permitir modificar el estado."""
 
     rol: str = Field(min_length=1, max_length=50)
+    password_confirmacion: str | None = Field(
+        default=None, max_length=LONGITUD_MAXIMA
+    )
 
     @field_validator("rol")
     @classmethod
@@ -221,6 +231,20 @@ class EstadoCuentaActualizar(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     activo: bool
+    # Obligatoria cuando la operación desactiva una cuenta administradora.
+    password_confirmacion: str | None = Field(
+        default=None, max_length=LONGITUD_MAXIMA
+    )
+
+
+class ConfirmacionPasswordRequest(BaseModel):
+    """Cuerpo mínimo para acciones críticas sin otros datos."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    password_confirmacion: str | None = Field(
+        default=None, max_length=LONGITUD_MAXIMA
+    )
 
 
 class TokenRespuesta(BaseModel):
@@ -322,6 +346,10 @@ class RestablecerPasswordAdminRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     password_temporal: str | None = None
+    # Obligatoria cuando la cuenta destino tiene rol admin.
+    password_confirmacion: str | None = Field(
+        default=None, max_length=LONGITUD_MAXIMA
+    )
 
     @field_validator("password_temporal")
     @classmethod
@@ -371,6 +399,10 @@ class RolCrear(BaseModel):
     nombre: str = Field(min_length=2, max_length=50)
     descripcion: str = Field(default="", max_length=255)
     permisos: list[str] = Field(default_factory=list, max_length=20)
+    # Crear o modificar perfiles exige confirmar la clave del administrador.
+    password_confirmacion: str | None = Field(
+        default=None, max_length=LONGITUD_MAXIMA
+    )
 
     @field_validator("nombre")
     @classmethod
@@ -389,4 +421,10 @@ class RolCrear(BaseModel):
 
 
 class RolConfiguracionActualizar(RolCrear):
+    pass
+
+
+class RolEliminarRequest(ConfirmacionPasswordRequest):
+    """Eliminar un rol también exige la clave del administrador."""
+
     pass

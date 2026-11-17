@@ -292,9 +292,21 @@ class TestRegistro:
     def test_no_permite_duplicados(self, cliente, crear_cuenta, token_de, cambio, campo):
         admin = crear_cuenta(usuario="jefe", rol="admin")
         cabecera = {"Authorization": f"Bearer {token_de(admin)}"}
-        assert cliente.post(REGISTRO, json=datos_registro(), headers=cabecera).status_code == 201
+        assert (
+            cliente.post(
+                REGISTRO,
+                json=datos_registro(password_confirmacion=admin["password"]),
+                headers=cabecera,
+            ).status_code
+            == 201
+        )
 
-        payload = datos_registro(usuario="otro", correo="otro@ferreteria.test", cedula="V-87654321")
+        payload = datos_registro(
+            usuario="otro",
+            correo="otro@ferreteria.test",
+            cedula="V-87654321",
+            password_confirmacion=admin["password"],
+        )
         payload.update(cambio)
 
         respuesta = cliente.post(REGISTRO, json=payload, headers=cabecera)

@@ -292,8 +292,15 @@ def actualizar_usuario_admin(
     usuario: str,
     correo: str,
     rol: str,
+    id_actor: int | None = None,
+    actor_admin: bool = True,
 ) -> str:
-    """Actualiza datos de cuenta y rol de forma atomica, protegiendo al ultimo admin."""
+    """Actualiza datos de cuenta y rol de forma atomica.
+
+    Protege tres reglas dentro de la misma transaccion: una cuenta admin solo
+    puede ser modificada por otro admin, nadie cambia su propio rol y el ultimo
+    administrador activo conserva su rol.
+    """
     with cursor_usuarios() as cur:
         cur.execute("SELECT pg_advisory_xact_lock(917, 5)")
         cur.execute(
@@ -309,6 +316,11 @@ def actualizar_usuario_admin(
         actual = cur.fetchone()
         if actual is None:
             return "no_encontrado"
+
+        if actual["rol"] == "admin" and not actor_admin:
+            return "admin_protegido"
+        if id_actor is not None and id_actor == id_usuario and rol != actual["rol"]:
+            return "auto_protegido"
 
         cur.execute("SELECT id_rol FROM rol WHERE LOWER(nombre) = LOWER(%s)", (rol,))
         destino = cur.fetchone()
@@ -363,8 +375,18 @@ def eliminar_imagen(id_usuario: int) -> bool:
     return fila is not None
 
 
-def actualizar_rol_admin(id_usuario: int, rol: str) -> str:
-    """Cambia el rol sin permitir retirar el ultimo administrador activo."""
+def actualizar_rol_admin(
+    id_usuario: int,
+    rol: str,
+    *,
+    id_actor: int | None = None,
+    actor_admin: bool = True,
+) -> str:
+    """Cambia el rol sin permitir retirar el ultimo administrador activo.
+
+    Un actor sin rol admin no puede tocar cuentas admin y ninguna cuenta puede
+    cambiar su propio rol, aunque sea administradora.
+    """
     with cursor_usuarios() as cur:
         cur.execute("SELECT pg_advisory_xact_lock(917, 5)")
         cur.execute(
@@ -380,6 +402,11 @@ def actualizar_rol_admin(id_usuario: int, rol: str) -> str:
         actual = cur.fetchone()
         if actual is None:
             return "no_encontrado"
+
+        if actual["rol"] == "admin" and not actor_admin:
+            return "admin_protegido"
+        if id_actor is not None and id_actor == id_usuario and rol != actual["rol"]:
+            return "auto_protegido"
 
         cur.execute("SELECT id_rol FROM rol WHERE LOWER(nombre) = LOWER(%s)", (rol,))
         destino = cur.fetchone()
@@ -405,8 +432,18 @@ def actualizar_rol_admin(id_usuario: int, rol: str) -> str:
     return "actualizado"
 
 
-def actualizar_estado_admin(id_usuario: int, activo: bool) -> str:
-    """Activa/desactiva una cuenta y protege al ultimo administrador activo."""
+def actualizar_estado_admin(
+    id_usuario: int,
+    activo: bool,
+    *,
+    id_actor: int | None = None,
+    actor_admin: bool = True,
+) -> str:
+    """Activa/desactiva una cuenta y protege al ultimo administrador activo.
+
+    Un actor sin rol admin no puede cambiar el estado de una cuenta admin y
+    nadie puede desactivar su propia cuenta.
+    """
     with cursor_usuarios() as cur:
         cur.execute("SELECT pg_advisory_xact_lock(917, 5)")
         cur.execute(
@@ -422,6 +459,11 @@ def actualizar_estado_admin(id_usuario: int, activo: bool) -> str:
         actual = cur.fetchone()
         if actual is None:
             return "no_encontrado"
+
+        if actual["rol"] == "admin" and not actor_admin:
+            return "admin_protegido"
+        if id_actor is not None and id_actor == id_usuario and not activo:
+            return "auto_protegido"
 
         if not activo and actual["activo"] and actual["rol"] == "admin":
             cur.execute(
@@ -537,3 +579,41 @@ def eliminar_rol(id_rol: int) -> str:
 def id_de_rol(nombre: str) -> int | None:
     fila = consultar_uno("SELECT id_rol FROM rol WHERE LOWER(nombre) = LOWER(%s)", (nombre,))
     return int(fila["id_rol"]) if fila else None
+
+
+def permisos_de_rol(nombre: str) -> list[str]:
+    """Capacidades vigentes de un rol; lista vacia si el rol no existe."""
+    filas = consultar_todos(
+        """
+        SELECT p.clave
+          FROM rol r
+          JOIN rol_permiso rp ON rp.id_rol = r.id_rol
+          JOIN permiso p ON p.id_permiso = rp.id_permiso
+         WHERE LOWER(r.nombre) = LOWER(%s)
+         ORDER BY p.orden, p.clave
+        """,
+        (nombre,),
+    )
+    return [str(fila["clave"]) for fila in filas]
+
+
+def obtener_rol(id_rol: int) -> dict[str, Any] | None:
+    """Datos completos de un rol para mostrarlo o auditarlo."""
+    return consultar_uno(
+        """
+        SELECT r.id_rol, r.nombre, r.descripcion, r.protegido,
+               COUNT(u.id)::integer AS usuarios_asignados,
+               ARRAY(
+                   SELECT p.clave
+                     FROM rol_permiso rp
+                     JOIN permiso p ON p.id_permiso = rp.id_permiso
+                    WHERE rp.id_rol = r.id_rol
+                    ORDER BY p.orden, p.clave
+               ) AS permisos
+          FROM rol r
+          LEFT JOIN usuarios u ON u.id_rol = r.id_rol
+         WHERE r.id_rol = %s
+         GROUP BY r.id_rol
+        """,
+        (id_rol,),
+    )

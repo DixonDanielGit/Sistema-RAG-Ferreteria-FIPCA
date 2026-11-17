@@ -3,7 +3,11 @@ estilos_extra %}
 <link rel="stylesheet" href="/static/vendor/datatables.dataTables.min.css" />
 {% endblock %} {% block navegacion %} {% set activo = 'usuarios' %} {% include
 "_navbar.html" %} {% endblock %} {% block contenido %}
-<div class="cuenta-pagina">
+<div
+  class="cuenta-pagina"
+  data-usuario-id="{{ usuario.id }}"
+  data-usuario-rol="{{ usuario.rol }}"
+>
   <header class="cuenta-cabecera cuenta-cabecera--acciones">
     <div>
       <h1>Usuarios</h1>
