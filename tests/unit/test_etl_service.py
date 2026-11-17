@@ -1111,6 +1111,263 @@ def test_pdf_las_compuertas_nuevas_solo_se_activan_con_su_formato(
     assert compuerta("\n".join([texto_activador] * 5)) is True
 
 
+@pytest.mark.parametrize(
+    ("texto", "formato"),
+    [
+        ("PRESENTACION PRECIO\n", "tabla_inferida"),
+        (
+            "Codigo del articulo\nNombre del articulo\nPrecio sin IVA\n" * 3,
+            "bloques_etiquetados",
+        ),
+        ("PRECIO = 1.00\n" * 5, "bloques_precio"),
+        (
+            "Desc. PP\n" * 5 + "Codigo: 6300-0108\n" * 10,
+            "bloques_codigo_etiqueta",
+        ),
+        ("MEDIDAS: 1/8\n" * 5 + "0.60$\n" * 10, "tarjetas"),
+        ("CUARTO GALON CODIGO\n" * 3, "filas_redevenca"),
+        (
+            "REF  MARTILLO  2.50\n" * 3 + "X  1.00\n" * 20,
+            "filas_codigo",
+        ),
+    ],
+)
+def test_pdf_detecta_un_formato_inferido_por_su_firma(texto, formato):
+    assert formato in etl_service._detectar_formatos_inferidos_pdf(texto)
+
+
+def test_pdf_lector_inferido_lee_tabla_sin_columna_nombre():
+    pagina = _pagina_de_palabras(
+        [
+            [("CODIGO", 10), ("PRESENTACION", 100), ("PRECIO", 300)],
+            [
+                ("110022", 10), ("Sika", 100), ("1", 130),
+                ("Litro", 145), ("1Kg", 175), ("10.79", 300),
+            ],
+        ]
+    )
+
+    fichas, _seccion = etl_service._fichas_tabla_inferida_pagina(pagina)
+
+    assert fichas == [
+        {"codigo": "110022", "nombre": "Sika 1 Litro 1Kg", "precio": "10.79"}
+    ]
+
+
+def test_pdf_lector_inferido_lee_bloques_con_etiquetas():
+    pagina = _pagina_de_palabras(
+        [
+            [("Codigo", 10), ("del", 55), ("articulo", 80)],
+            [("GV-SH00AS", 10)],
+            [("Nombre", 10), ("del", 55), ("articulo", 80)],
+            [
+                ("Juego", 10), ("de", 45), ("accesorio", 65),
+                ("para", 105), ("bano", 130),
+            ],
+            [("Precio", 10), ("sin", 55), ("IVA", 75)],
+            [("$", 10), ("18.58", 20)],
+        ]
+    )
+
+    fichas = etl_service._fichas_bloques_etiquetados_pagina(pagina)
+
+    assert fichas == [
+        {
+            "codigo": "GV-SH00AS",
+            "nombre": "Juego de accesorio para bano",
+            "precio": "18.58",
+        }
+    ]
+
+
+def test_pdf_lector_inferido_lee_bloques_con_precio_igual():
+    pagina = _pagina_de_palabras(
+        [
+            [("001", 10), ("002", 32)],
+            [("ABRAZADERA", 10), ("GALVANIZADA", 75)],
+            [("PRECIO", 10), ("=", 45), ("0.40", 55)],
+        ]
+    )
+
+    fichas = etl_service._fichas_precio_igual_pagina(pagina)
+
+    assert fichas == [
+        {
+            "codigo": "001-002",
+            "nombre": "ABRAZADERA GALVANIZADA",
+            "precio": "0.40",
+        }
+    ]
+
+
+def test_pdf_lector_inferido_lee_codigo_etiqueta_y_precio():
+    pagina = _pagina_de_palabras(
+        [
+            [("Codigo:", 10), ("6300-0108", 60)],
+            [("10", 10), ("TORNILLOS", 25), ("AVELLANA", 90)],
+            [("$", 10), ("2.09", 20)],
+        ]
+    )
+
+    fichas = etl_service._fichas_codigo_etiqueta_pagina(pagina)
+
+    assert fichas == [
+        {
+            "codigo": "6300-0108",
+            "nombre": "10 TORNILLOS AVELLANA",
+            "precio": "2.09",
+        }
+    ]
+
+
+def test_pdf_lector_inferido_lee_tarjetas_con_medidas():
+    pagina = _pagina_de_palabras(
+        [
+            [("41-FSM-02", 10)],
+            [
+                ("COPA", 10), ("ESTANDAR", 40), ("FLARE", 100),
+                ('1/8"', 145),
+            ],
+            [("MEDIDAS:", 10)],
+            [("1/8", 10)],
+            [("0.60$", 10)],
+        ]
+    )
+
+    fichas = etl_service._fichas_tarjetas_pagina(pagina)
+
+    assert fichas == [
+        {
+            "codigo": "41-FSM-02",
+            "nombre": 'COPA ESTANDAR FLARE 1/8" 1/8',
+            "precio": "0.60$",
+        }
+    ]
+
+
+def test_pdf_lector_inferido_lee_filas_redevenca():
+    pagina = _pagina_de_palabras(
+        [
+            [("111-100", 10), ("ESMALTE", 60), ("8,80", 200)],
+            [("111-101", 10), ("BARNIZ", 60), ("9,19", 200)],
+        ]
+    )
+
+    fichas = etl_service._fichas_redevenca_pagina(pagina)
+
+    assert fichas == [
+        {"codigo": "111-100", "nombre": "ESMALTE", "precio": "8,80"},
+        {"codigo": "111-101", "nombre": "BARNIZ", "precio": "9,19"},
+    ]
+
+
+def test_pdf_lector_inferido_lee_filas_con_codigo_nombre_y_precio():
+    pagina = _pagina_de_palabras(
+        [
+            [
+                ("30-203G", 10), ("ESMALTE", 70),
+                ("SINTETICO", 130), ("26.85", 300),
+            ],
+        ]
+    )
+
+    fichas = etl_service._fichas_filas_codigo_pagina(pagina)
+
+    assert fichas == [
+        {
+            "codigo": "30-203G",
+            "nombre": "ESMALTE SINTETICO",
+            "precio": "26.85",
+        }
+    ]
+
+
+def _pagina_con_bloques_precio_igual(cantidad: int):
+    filas = []
+    for indice in range(cantidad):
+        filas.extend(
+            [
+                [(f"{indice:03d}", 10), ("001", 40)],
+                [(f"PRODUCTO {indice} INDUSTRIAL", 10)],
+                [("PRECIO", 10), ("=", 45), (f"{indice + 1}.00", 55)],
+            ]
+        )
+    return _pagina_de_palabras(filas)
+
+
+def test_pdf_inferido_se_conecta_cuando_el_estandar_no_encuentra_nada(monkeypatch):
+    pagina = _pagina_con_bloques_precio_igual(5)
+    texto = "\n".join(["PRECIO = 1.00"] * 5)
+    monkeypatch.setattr(
+        etl_service,
+        "_cargar_pdf_en_paginas_planas",
+        lambda _contenido: (texto, [pagina]),
+    )
+
+    productos, errores, detalles = etl_service._extraer_pdf(b"pdf inferido")
+
+    assert errores == 0
+    assert len(productos) == 5
+    assert [producto["codigo"] for producto in productos] == [
+        "000-001", "001-001", "002-001", "003-001", "004-001"
+    ]
+    assert any("lector inferido" in detalle for detalle in detalles)
+
+
+def test_pdf_inferido_no_reemplaza_un_estandar_valido():
+    productos_estandar = [
+        {
+            "codigo": f"SKU-{indice}",
+            "nombre": f"MARTILLO INDUSTRIAL {indice}",
+            "precio": Decimal("1.00"),
+        }
+        for indice in range(10)
+    ]
+    pagina = _pagina_con_bloques_precio_igual(5)
+    texto = "\n".join(["PRECIO = 1.00"] * 5)
+
+    resultado, errores, _detalles = etl_service._aplicar_lector_inferido_pdf(
+        b"pdf", texto, [pagina], productos_estandar, 0, []
+    )
+
+    assert resultado is productos_estandar
+    assert errores == 0
+
+
+def test_pdf_rechaza_catalogo_promocional_sin_precios():
+    productos = [
+        {"codigo": "2DA.", "nombre": "capa", "precio": Decimal("1200.00")},
+        {"codigo": "MOD.750", "nombre": "Mod.1100", "precio": Decimal("2.00")},
+        {"codigo": "220/440", "nombre": "V", "precio": Decimal("220.00")},
+        {"codigo": "39000", "nombre": "2.38 M", "precio": Decimal("125.00")},
+    ]
+
+    with pytest.raises(
+        etl_service.CabeceraIngestaAusente, match="no muestra precios"
+    ):
+        etl_service._aplicar_lector_inferido_pdf(
+            b"pdf", "TANQUE MOD. 1200 2.38 M", [], productos, 0, []
+        )
+
+
+def test_pdf_no_considera_el_costo_de_instalacion_como_precio():
+    texto = "El valor del producto excluye el costo de instalacion y remocion."
+
+    assert not etl_service._texto_tiene_indicadores_precio_pdf(texto)
+
+
+def test_pdf_codigo_sintetico_es_determinista():
+    primero = etl_service._codigo_sintetico_pdf("semilla", "TEE RAPIDAS 16", 3)
+    segundo = etl_service._codigo_sintetico_pdf("semilla", "TEE RAPIDAS 16", 3)
+    otro = etl_service._codigo_sintetico_pdf("otra", "TEE RAPIDAS 16", 3)
+
+    assert primero == segundo
+    assert primero != otro
+    assert primero.startswith("SN-")
+    assert len(primero) <= 50
+
+
+
 def test_excel_pregunta_por_todas_las_hojas_con_precios_ambiguos():
     libro = Workbook()
     primera = libro.active

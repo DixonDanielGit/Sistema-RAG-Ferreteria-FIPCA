@@ -2436,6 +2436,1188 @@ def _extraer_pdf_tabla(texto: str) -> tuple[list[dict[str, Any]], int, list[str]
     return productos, len(errores), errores[:MAX_ERRORES_DETALLE]
 
 
+# --- Lectores inferidos para catalogos sin columnas etiquetadas --------------
+#
+# Algunos proveedores publican listas con el precio visible pero sin una
+# cabecera "codigo / nombre / precio" reconocible: la presentacion ocupa el
+# lugar del nombre, el codigo falta o las columnas solo traen medidas. Las
+# estrategias genericas toman entonces fechas, telefonos o normas como
+# productos. Estos lectores se activan solo cuando el texto delata su formato,
+# y sus resultados se desechan si no son creibles o si el lector estandar ya
+# obtuvo una cantidad equivalente de fichas validas.
+
+PATRON_PRECIO_INFERIDO_PDF = re.compile(r"^\$?\s*\d[\d.,]*\s*\$?$")
+PATRON_CODIGO_TARJETA_PDF = re.compile(
+    r"^(?=[A-Z0-9.*/_-]*\d)(?=[A-Z0-9.*/_-]*[-*])[A-Z0-9][A-Z0-9.*/_-]{3,}$",
+    re.IGNORECASE,
+)
+PATRON_FAMILIA_TARJETA_PDF = re.compile(
+    r"^[A-Z0-9]{1,6}-[A-Z0-9]{1,6}$", re.IGNORECASE
+)
+PATRON_CODIGO_ETIQUETA_PDF = re.compile(
+    r"^C[oó]digo\s*:?\s*([A-Z0-9][A-Z0-9._/-]*)$", re.IGNORECASE
+)
+PATRON_CODIGO_ARTICULO_PDF = re.compile(r"^C[oó]digo$", re.IGNORECASE)
+PATRON_PRECIO_ETIQUETA_PDF = re.compile(r"^\$\s*([\d.,]+)$")
+PATRON_PRECIO_IGUAL_PDF = re.compile(r"^PRECIO\s*=\s*([\d.,]+)$", re.IGNORECASE)
+PATRON_CODIGO_SSRG_PDF = re.compile(r"^(\d{3})\s+(\d{3})$")
+PATRON_CODIGO_REDEVENCA_PDF = re.compile(r"^(\d{3}-\d{3})\b")
+
+PALABRAS_NO_SECCION_PDF = (
+    "presion", "trabajo", "rde", "empaque", "precio", "rendimiento",
+    "presentacion", "medida", "disponible", "marca", "cantidad", "unidad",
+    "color", "ventaja", "dato", "norma", "componente", "garantia",
+    "observacion", "lista", "catalogo", "indice", "contenido", "pagina",
+    "fecha", "telefono", "rif", "direccion", "nota", "descuento",
+    "minima", "minimo", "bcv", "dct", "dcto", "metros", "mts", "unt",
+)
+
+PALABRAS_CABECERA_PDF = frozenset(
+    {
+        "minima", "min", "max", "bcv", "dct", "dcto", "descuento", "empaque",
+        "rde", "presion", "trabajo", "a", "c", "unt", "unid", "unidad",
+        "cantidad", "medida", "articulo", "codigo", "descripcion", "nombre",
+        "presentacion", "rendimiento", "precio", "diametro", "modelo",
+        "tamano", "capacidad", "color", "de", "del", "la", "el", "por",
+        "con", "sin", "iva", "total", "galon", "cuarto", "c4", "mm", "cm",
+        "metros", "mts", "m2", "m3", "pza", "pzas", "pieza", "piezas",
+    }
+)
+
+PALABRAS_PRESENTACION_PDF = frozenset(
+    {
+        "litro", "litros", "galon", "galones", "paila", "pailas", "garrafa",
+        "garrafas", "saco", "sacos", "tambor", "tambores", "rollo", "rollos",
+        "caja", "cajas", "paquete", "paquetes", "blister", "display", "granel",
+        "kilo", "kilos", "kg", "unidad", "unidades",
+    }
+)
+
+
+def _es_precio_inferido_pdf(valor: str) -> bool:
+    return PATRON_PRECIO_INFERIDO_PDF.fullmatch(valor.strip()) is not None
+
+
+def _es_precio_tabla_pdf(valor: str) -> bool:
+    """Precio de una tabla inferida.
+
+    Los enteros largos y las normas (``399.090``) suelen caer en la banda del
+    precio; los precios reales traen separador decimal o ``$``.
+    """
+    texto = valor.strip()
+    if not _es_precio_inferido_pdf(texto):
+        return False
+    if "$" in texto:
+        return True
+    if re.fullmatch(r"\d+", texto):
+        return len(texto) <= 3
+    if re.fullmatch(r"\d{1,3}\.\d{3}", texto):
+        return False
+    return True
+
+
+def _codigo_inferido_verosimil_pdf(valor: str) -> bool:
+    return _codigo_fila_inferido_verosimil_pdf(valor.strip())
+
+
+def _codigo_fila_inferido_verosimil_pdf(valor: str) -> bool:
+    texto = " ".join(valor.split())
+    if not (2 <= len(texto) <= 30):
+        return False
+    if not any(ch.isdigit() for ch in texto):
+        return False
+    if not re.fullmatch(r"[A-Z0-9][A-Z0-9 ._/-]*", texto, re.IGNORECASE):
+        return False
+    if re.fullmatch(r"\d+[.,]\d+", texto):
+        return False
+    return True
+
+
+def _nombre_inferido_verosimil_pdf(valor: str) -> bool:
+    texto = " ".join(valor.split())
+    if len(texto) < 3 or len(texto) > 180:
+        return False
+    if sum(c.isalpha() for c in texto) < 3:
+        return False
+    if _es_precio_inferido_pdf(texto) or re.fullmatch(r"[\d.,\s$%]+", texto):
+        return False
+    clave = _clave(texto)
+    if not clave or clave in ETIQUETAS_PDF:
+        return False
+    if clave.startswith(
+        ("disponible", "disponibilidad", "precio", "codigo", "marca", "medida",
+         "unidad", "cantidad", "pvp", "referencia", "imagen")
+    ):
+        return False
+    if re.fullmatch(
+        r"\d+(?:[.,]\d+)?\s*(?:V|W|A|HP|PCS|PZA|RPM|MM|CM|M|MTS|KG|KGS|GR|GRS|L|LT|LTS|PUL)",
+        texto,
+        re.IGNORECASE,
+    ):
+        return False
+    if re.search(
+        r"\b(?:catalogo|catálogo|origen|empaque|precio|marca|lista de precio)\b",
+        texto,
+        re.IGNORECASE,
+    ):
+        return False
+    if re.search(
+        r"incluye\s+iva|gaceta\s+oficial|flete\s+y|manejo|precios?\s+ya\s+incluyen",
+        texto,
+        re.IGNORECASE,
+    ):
+        return False
+    if len(re.findall(r"\d+[.,]\d{2}", texto)) >= 2:
+        return False
+    return True
+
+
+def _es_titulo_seccion_inferido_pdf(texto: str) -> bool:
+    t = " ".join(texto.split())
+    if not (2 <= len(t) <= 60):
+        return False
+    if t.endswith((".", ",", ";", ":")):
+        return False
+    if sum(c.isalpha() for c in t) < 2:
+        return False
+    if len(t.split()) > 9:
+        return False
+    clave = _clave(t)
+    if not clave or clave in ETIQUETAS_PDF:
+        return False
+    if any(clave.startswith(p) for p in PALABRAS_NO_SECCION_PDF):
+        return False
+    if re.search(r"\b(?:19|20)\d{2}\b", t):
+        return False
+    if t.isupper() and len(t) > 30:
+        return False
+    if not (t[0].isupper() or t[0] in "-•"):
+        return False
+    if len(t) > 25 and re.search(
+        r"\b(?:con|que|para|como|usado|es|son|del|de la|en el|y el)\b", t.lower()
+    ):
+        return False
+    return True
+
+
+def _renglones_visuales_inferidos_pdf(
+    pagina: _PaginaPlana,
+) -> list[tuple[float, list[dict[str, Any]]]]:
+    grupos: list[tuple[float, list[dict[str, Any]]]] = []
+    for palabra in sorted(pagina.palabras, key=lambda p: (p["top"], p["x0"])):
+        if grupos and abs(grupos[-1][0] - float(palabra["top"])) <= 2:
+            grupos[-1][1].append(palabra)
+        else:
+            grupos.append((float(palabra["top"]), [palabra]))
+    return [(top, sorted(ws, key=lambda p: p["x0"])) for top, ws in grupos]
+
+
+def _texto_linea_inferida_pdf(tokens: Iterable[dict[str, Any]]) -> str:
+    return " ".join(str(t["text"]) for t in tokens)
+
+
+def _tipo_columna_inferida_pdf(token: str) -> str | None:
+    k = _clave(token)
+    if not k:
+        return None
+    if k in SINONIMOS["codigo"] or k.startswith(("codigo", "sku", "referencia")):
+        return "codigo"
+    if k in SINONIMOS["precio"] or k.startswith(("precio", "pvp", "bsf")):
+        return "precio"
+    if k in SINONIMOS["nombre"] or k.startswith(
+        ("nombre", "producto", "articulo", "descripcion")
+    ):
+        return "nombre"
+    if k.startswith(
+        ("presentacion", "medida", "diametro", "modelo", "tamano", "capacidad", "color")
+    ):
+        return "medida"
+    return None
+
+
+def _bandas_cabecera_pdf(
+    tokens: list[dict[str, Any]],
+) -> tuple[list[float], dict[str, list[int]]]:
+    """Agrupa etiquetas de cabecera por columna y devuelve sus bandas."""
+    anclas: list[float] = []
+    for token in sorted(tokens, key=lambda t: float(t["x0"])):
+        x = float(token["x0"])
+        if not anclas or x - anclas[-1] > 8:
+            anclas.append(x)
+    bandas: dict[str, list[int]] = {}
+    for token in tokens:
+        tipo = _tipo_columna_inferida_pdf(str(token["text"]))
+        if tipo is None:
+            continue
+        x = float(token["x0"])
+        banda = 0
+        for indice in range(1, len(anclas)):
+            if x >= (anclas[indice - 1] + anclas[indice]) / 2:
+                banda = indice
+        bandas.setdefault(tipo, []).append(banda)
+    return anclas, bandas
+
+
+def _banda_de_anclas_pdf(x: float, anclas: list[float]) -> int:
+    banda = 0
+    for indice in range(1, len(anclas)):
+        if x >= (anclas[indice - 1] + anclas[indice]) / 2:
+            banda = indice
+    return banda
+
+
+def _linea_etiquetas_cabecera_pdf(tokens: list[dict[str, Any]]) -> bool:
+    if not tokens:
+        return False
+    for token in tokens:
+        texto = str(token["text"])
+        clave = _clave(texto)
+        if _tipo_columna_inferida_pdf(texto) is not None:
+            continue
+        if clave in PALABRAS_CABECERA_PDF:
+            continue
+        if re.fullmatch(r"\d{1,3}(?:[.,]\d+)?\s*%?|\$|%|[A-Z]", texto):
+            continue
+        return False
+    return True
+
+
+def _cabecera_inferida_pdf(
+    lineas: list[tuple[float, list[dict[str, Any]]]], i: int
+) -> tuple[int, list[float], dict[str, list[int]]] | None:
+    """Reconstruye una cabecera que puede venir partida en dos renglones."""
+    tokens: list[dict[str, Any]] = list(lineas[i][1])
+    if not _linea_etiquetas_cabecera_pdf(tokens):
+        return None
+    fin = i
+    tipos = {_tipo_columna_inferida_pdf(str(t["text"])) for t in tokens}
+    for extra in (i + 1, i + 2):
+        if "precio" in tipos and ({"codigo", "nombre", "medida"} & tipos):
+            break
+        if extra >= len(lineas):
+            break
+        siguientes = lineas[extra][1]
+        if not _linea_etiquetas_cabecera_pdf(siguientes):
+            break
+        tokens.extend(siguientes)
+        tipos = {_tipo_columna_inferida_pdf(str(t["text"])) for t in tokens}
+        fin = extra
+    if "precio" not in tipos or not ({"codigo", "nombre", "medida"} & tipos):
+        return None
+    anclas, bandas = _bandas_cabecera_pdf(tokens)
+    if not bandas.get("precio"):
+        return None
+    return fin, anclas, bandas
+
+
+def _fichas_tabla_inferida_pagina(
+    pagina: _PaginaPlana, seccion_inicial: str | None = None
+) -> tuple[list[dict[str, Any]], str | None]:
+    lineas = _renglones_visuales_inferidos_pdf(pagina)
+    fichas: list[dict[str, Any]] = []
+    seccion = seccion_inicial
+    for _top, tokens in lineas[:6]:
+        if re.match(
+            r"^(?:LISTA\s+DE\s+PRECIOS?|CAT[AÁ]LOGO)\b",
+            _texto_linea_inferida_pdf(tokens),
+            re.IGNORECASE,
+        ):
+            seccion = None
+            break
+    i = 0
+    while i < len(lineas):
+        _top, tokens = lineas[i]
+        cabecera = _cabecera_inferida_pdf(lineas, i)
+        if cabecera is None:
+            texto = _texto_linea_inferida_pdf(tokens)
+            if _es_titulo_seccion_inferido_pdf(texto):
+                seccion = texto.lstrip("-• ").strip()
+            i += 1
+            continue
+
+        fin_cabecera, anclas, bandas = cabecera
+        i = fin_cabecera
+        banda_codigo = (bandas.get("codigo") or [None])[0]
+        banda_nombre = (bandas.get("nombre") or [None])[0]
+        bandas_medida = bandas.get("medida") or []
+        primera_banda_precio = (bandas.get("precio") or [None])[-1]
+        bandas_precio = (
+            list(range(primera_banda_precio, len(anclas)))
+            if primera_banda_precio is not None
+            else []
+        )
+
+        actual: dict[str, Any] | None = None
+        ultimo_top: float | None = None
+        k = i + 1
+        while k < len(lineas):
+            top2, toks2 = lineas[k]
+            etiquetas2 = {_tipo_columna_inferida_pdf(str(t["text"])) for t in toks2}
+            if "precio" in etiquetas2 and ({"codigo", "nombre", "medida"} & etiquetas2):
+                break
+            if _linea_etiquetas_cabecera_pdf(toks2):
+                k += 1
+                continue
+            texto2 = _texto_linea_inferida_pdf(toks2)
+            if _es_titulo_seccion_inferido_pdf(texto2) and not any(
+                _es_precio_inferido_pdf(str(t["text"])) for t in toks2
+            ):
+                break
+            columnas: dict[int, list[str]] = {}
+            for t in toks2:
+                columnas.setdefault(
+                    _banda_de_anclas_pdf(float(t["x0"]), anclas), []
+                ).append(str(t["text"]))
+            precios = [
+                v
+                for banda in bandas_precio
+                for v in columnas.get(banda, [])
+                if _es_precio_tabla_pdf(v)
+            ]
+            codigos = (
+                [v for v in columnas.get(banda_codigo, []) if _codigo_inferido_verosimil_pdf(v)]
+                if banda_codigo is not None
+                else []
+            )
+            nombre_partes: list[str] = []
+            if banda_nombre is not None:
+                nombre_partes.extend(columnas.get(banda_nombre, []))
+            for banda in bandas_medida:
+                nombre_partes.extend(columnas.get(banda, []))
+
+            inicia = bool(codigos) or bool(
+                banda_codigo is None
+                and banda_nombre is not None
+                and nombre_partes
+                and precios
+            )
+            if inicia:
+                if actual:
+                    fichas.append(actual)
+                actual = {
+                    "codigo": codigos[0] if codigos else "",
+                    "nombre": nombre_partes,
+                    "precio": [],
+                    "seccion": seccion,
+                }
+            elif (
+                actual is not None
+                and actual["precio"]
+                and banda_codigo is None
+                and len(nombre_partes) >= 2
+                and not precios
+            ):
+                fichas.append(actual)
+                actual = {
+                    "codigo": "",
+                    "nombre": nombre_partes,
+                    "precio": [],
+                    "seccion": seccion,
+                }
+            if actual is None:
+                k += 1
+                continue
+            if ultimo_top is not None and abs(top2 - ultimo_top) > 30:
+                k += 1
+                continue
+            for banda, valores in columnas.items():
+                if banda == banda_nombre or banda in bandas_medida:
+                    if not inicia and not _es_etiqueta_texto_inferido_pdf(
+                        " ".join(valores)
+                    ):
+                        actual["nombre"].extend(valores)
+            actual["precio"].extend(precios)
+            ultimo_top = top2
+            k += 1
+        if actual:
+            fichas.append(actual)
+        i = k
+
+    resultado: list[dict[str, Any]] = []
+    for ficha in fichas:
+        nombre = " ".join(ficha["nombre"])
+        seccion_ficha = ficha.get("seccion") or ""
+        if seccion_ficha and _clave(seccion_ficha) not in _clave(nombre):
+            nombre = f"{seccion_ficha} {nombre}"
+        nombre = " ".join(nombre.split())[:255]
+        precios = [p for p in ficha["precio"] if _es_precio_tabla_pdf(p)]
+        if not precios or not _nombre_inferido_verosimil_pdf(nombre):
+            continue
+        resultado.append(
+            {
+                "codigo": ficha["codigo"],
+                "nombre": nombre,
+                "precio": precios[-1],
+            }
+        )
+    return resultado, seccion
+
+
+# --- Bloques con etiquetas "Codigo del articulo" / "Precio sin IVA" --------
+
+
+def _fichas_bloques_etiquetados_pagina(
+    pagina: _PaginaPlana,
+) -> list[dict[str, Any]]:
+    fichas: list[dict[str, Any]] = []
+    for columna in _columnas_por_etiqueta_inferida_pdf(
+        pagina.palabras, PATRON_CODIGO_ARTICULO_PDF
+    ):
+        actual: dict[str, Any] | None = None
+        fase = ""
+        for texto in _renglones_de_columna_pdf(columna):
+            k = _clave(texto)
+            if k.startswith("codigodelarticulo") or k == "codigo":
+                if actual:
+                    _cerrar_bloque_etiquetado_pdf(actual, fichas)
+                actual = {"codigos": [], "nombre": [], "precio": None}
+                fase = "codigo"
+                continue
+            if actual is None:
+                continue
+            if k.startswith("nombredelarticulo") or k == "nombre":
+                fase = "nombre"
+                continue
+            if k.startswith(("cantporbulto", "cantporcaja", "cantidadpor")):
+                fase = "ignorar"
+                continue
+            if k.startswith("preciosiniva") or k.startswith("precio"):
+                fase = "precio"
+                continue
+            if k.startswith(("disponibilidad", "unid", "marca")):
+                fase = "ignorar"
+                continue
+            if fase == "codigo":
+                for token in texto.split():
+                    if _es_codigo_pdf(token):
+                        actual["codigos"].append(token)
+            elif fase == "nombre":
+                if not _es_ruido_inferido_pdf(texto):
+                    actual["nombre"].append(texto)
+            elif fase == "precio":
+                precio = PATRON_PRECIO_ETIQUETA_PDF.match(texto) or re.match(
+                    r"^\$\s*([\d.,]+)", texto
+                )
+                if precio:
+                    actual["precio"] = precio.group(1)
+        if actual:
+            _cerrar_bloque_etiquetado_pdf(actual, fichas)
+    return fichas
+
+
+def _cerrar_bloque_etiquetado_pdf(
+    actual: dict[str, Any], fichas: list[dict[str, Any]]
+) -> None:
+    codigos = actual.get("codigos") or []
+    nombre = " ".join(actual.get("nombre") or []).strip()
+    precio = actual.get("precio")
+    if not codigos or not precio or not _nombre_inferido_verosimil_pdf(nombre):
+        return
+    alfanumericos = [c for c in codigos if any(ch.isalpha() for ch in c)]
+    codigo = (alfanumericos or codigos)[0]
+    if not _codigo_inferido_verosimil_pdf(codigo):
+        return
+    fichas.append({"codigo": codigo, "nombre": nombre[:255], "precio": precio})
+
+
+def _es_ruido_inferido_pdf(texto: str) -> bool:
+    k = _clave(texto)
+    return bool(k) and (
+        k in ETIQUETAS_PDF
+        or k.startswith(
+            ("disponible", "cantidad", "marca", "unid", "precio", "codigo")
+        )
+    )
+
+
+def _es_etiqueta_texto_inferido_pdf(texto: str) -> bool:
+    k = _clave(texto)
+    if not k:
+        return True
+    return k in ETIQUETAS_PDF or k.startswith(
+        ("disponible", "cantidad", "marca", "unid", "precio", "codigo",
+         "presentacion", "rendimiento", "empaque", "presion", "medida")
+    )
+
+
+def _columnas_por_etiqueta_inferida_pdf(
+    palabras: list[dict[str, Any]], patron: re.Pattern[str]
+) -> list[list[tuple[float, float, str]]]:
+    """Columnas delimitadas por la x de la etiqueta que abre cada una."""
+    anclas = sorted(
+        {
+            round(float(palabra["x0"]), 1)
+            for palabra in palabras
+            if patron.match(str(palabra["text"]))
+        }
+    )
+    agrupadas: list[float] = []
+    for x in anclas:
+        if not agrupadas or x - agrupadas[-1] > 8:
+            agrupadas.append(x)
+    if not agrupadas:
+        return []
+    cortes = [ancla - 4.0 for ancla in agrupadas[1:]]
+    columnas: dict[int, list[tuple[float, float, str]]] = {}
+    for palabra in palabras:
+        x = float(palabra["x0"])
+        banda = 0
+        for indice, corte in enumerate(cortes):
+            if x >= corte:
+                banda = indice + 1
+        columnas.setdefault(banda, []).append(
+            (float(palabra["top"]), x, str(palabra["text"]))
+        )
+    return [
+        sorted(columnas[banda], key=lambda parte: (parte[0], parte[1]))
+        for banda in sorted(columnas)
+    ]
+
+
+# --- Filas codigo + nombre + precio (GLOBAL) --------------------------------
+
+
+def _fichas_filas_codigo_pagina(pagina: _PaginaPlana) -> list[dict[str, Any]]:
+    fichas: list[dict[str, Any]] = []
+    for linea in (pagina.texto or "").splitlines():
+        tokens = linea.split()
+        if len(tokens) < 3 or not _es_precio_inferido_pdf(tokens[-1]):
+            continue
+        precio = tokens[-1]
+        resto = tokens[:-1]
+        corte = _inicio_nombre_fila_pdf(resto)
+        if corte is None or corte == 0:
+            continue
+        codigo = " ".join(resto[:corte])
+        nombre = " ".join(resto[corte:])
+        if not _codigo_fila_inferido_verosimil_pdf(codigo):
+            continue
+        if not _nombre_inferido_verosimil_pdf(nombre):
+            continue
+        fichas.append({"codigo": codigo, "nombre": nombre, "precio": precio})
+    return fichas
+
+
+def _inicio_nombre_fila_pdf(tokens: list[str]) -> int | None:
+    if not any(ch.isdigit() for ch in " ".join(tokens)):
+        return None
+    unidades = {
+        "mm", "cm", "mts", "m", "kg", "kgs", "gr", "grs", "lt", "lts", "l",
+        "v", "w", "a", "hp", "pcs", "pza", "rpm", "pul", "gal", "gl",
+    }
+    for indice, token in enumerate(tokens):
+        letras = sum(ch.isalpha() for ch in token)
+        if letras >= 3 and token.casefold() not in unidades:
+            return indice
+    return None
+
+
+# --- Bloques con "PRECIO = x.xx" (SSRG) -------------------------------------
+
+
+def _fichas_precio_igual_pagina(pagina: _PaginaPlana) -> list[dict[str, Any]]:
+    fichas: list[dict[str, Any]] = []
+    for columna in _columnas_de_palabras_pdf(
+        pagina.palabras, re.compile(r"^PRECIO$", re.IGNORECASE)
+    ):
+        actual: dict[str, Any] | None = None
+        for texto in _renglones_de_columna_pdf(columna):
+            codigo = PATRON_CODIGO_SSRG_PDF.match(texto.strip())
+            if codigo:
+                if actual:
+                    fichas.append(actual)
+                actual = {
+                    "codigo": f"{codigo.group(1)}-{codigo.group(2)}",
+                    "nombre": [],
+                    "precio": None,
+                }
+                continue
+            if actual is None:
+                continue
+            precio = PATRON_PRECIO_IGUAL_PDF.match(texto.strip())
+            if precio:
+                actual["precio"] = precio.group(1)
+                continue
+            if actual["precio"] is None and not _es_ruido_inferido_pdf(texto):
+                actual["nombre"].append(texto)
+        if actual:
+            fichas.append(actual)
+    resultado: list[dict[str, Any]] = []
+    for ficha in fichas:
+        nombre = " ".join(ficha["nombre"]).strip()
+        if ficha["precio"] and _nombre_inferido_verosimil_pdf(nombre):
+            resultado.append(
+                {
+                    "codigo": ficha["codigo"],
+                    "nombre": nombre[:255],
+                    "precio": ficha["precio"],
+                }
+            )
+    return resultado
+
+
+# --- Columnas con "Codigo: 0000-0000" y "$x.xx" (LEFRE) ---------------------
+
+
+def _fichas_codigo_etiqueta_pagina(pagina: _PaginaPlana) -> list[dict[str, Any]]:
+    fichas: list[dict[str, Any]] = []
+    for columna in _columnas_por_etiqueta_inferida_pdf(
+        pagina.palabras, re.compile(r"^C[oó]digo:?$", re.IGNORECASE)
+    ):
+        pendientes: list[str] = []
+        actual: dict[str, Any] | None = None
+        for texto in _renglones_de_columna_pdf(columna):
+            encontrado = PATRON_CODIGO_ETIQUETA_PDF.match(texto.strip())
+            if encontrado:
+                if actual:
+                    fichas.append(actual)
+                actual = {
+                    "codigo": encontrado.group(1),
+                    "nombre": " ".join(pendientes).strip(),
+                    "precio": None,
+                }
+                pendientes = []
+                continue
+            if re.match(
+                r"^(?:PQT|PZA|PAR|CJA|RLL|UNID|CAJA)\s*\|", texto, re.IGNORECASE
+            ):
+                continue
+            if re.search(r"Desc\.", texto, re.IGNORECASE):
+                continue
+            precio = re.search(r"\$\s*([\d.,]+)", texto)
+            if precio:
+                if actual and actual["precio"] is None:
+                    actual["precio"] = precio.group(1)
+                continue
+            if _es_ruido_inferido_pdf(texto) or _es_titulo_pie_inferido_pdf(texto):
+                continue
+            if actual is None or actual["precio"] is not None:
+                pendientes.append(texto)
+            elif not actual["nombre"]:
+                actual["nombre"] = texto
+        if actual:
+            fichas.append(actual)
+    resultado: list[dict[str, Any]] = []
+    for ficha in fichas:
+        nombre = " ".join(ficha["nombre"].split())
+        if (
+            ficha["precio"]
+            and _nombre_inferido_verosimil_pdf(nombre)
+            and _codigo_inferido_verosimil_pdf(ficha["codigo"])
+        ):
+            resultado.append(
+                {
+                    "codigo": ficha["codigo"],
+                    "nombre": nombre[:255],
+                    "precio": ficha["precio"],
+                }
+            )
+    return resultado
+
+
+def _es_titulo_pie_inferido_pdf(texto: str) -> bool:
+    k = _clave(texto)
+    return k.startswith(("emitidocon", "visitenos", "pagina", "fecha"))
+
+
+# --- Rejilla de tarjetas con codigo + medida + "0,94$" (MITHA) --------------
+
+
+def _familias_tarjeta_pagina(
+    lineas: list[tuple[float, list[dict[str, Any]]]],
+) -> list[tuple[str, str]]:
+    """Titulos de familia de una rejilla de tarjetas ("48-WM CONECTOR ...")."""
+    familias: list[tuple[str, str]] = []
+    for indice, (_top, tokens) in enumerate(lineas):
+        primero = str(tokens[0]["text"]) if tokens else ""
+        if not PATRON_FAMILIA_TARJETA_PDF.fullmatch(primero):
+            continue
+        if _codigo_tarjeta_verosimil_pdf(primero) or not any(
+            ch.isdigit() for ch in primero
+        ):
+            continue
+        partes = [_texto_linea_inferida_pdf(tokens)]
+        for _top2, tokens2 in lineas[indice + 1 :]:
+            texto2 = _texto_linea_inferida_pdf(tokens2)
+            primero2 = str(tokens2[0]["text"]) if tokens2 else ""
+            if (
+                PATRON_FAMILIA_TARJETA_PDF.fullmatch(primero2)
+                and any(ch.isdigit() for ch in primero2)
+                and not _codigo_tarjeta_verosimil_pdf(primero2)
+            ):
+                break
+            if any(
+                _codigo_tarjeta_verosimil_pdf(str(t["text"])) for t in tokens2
+            ) or any(_es_precio_inferido_pdf(str(t["text"])) for t in tokens2):
+                break
+            if re.match(r"^MEDIDAS?\s*:?$", texto2, re.IGNORECASE):
+                break
+            limpio = re.sub(r"\s*MEDIDAS?\s*:?.*$", "", texto2, flags=re.IGNORECASE)
+            if limpio:
+                partes.append(limpio)
+        titulo = " ".join(" ".join(partes).split())
+        familias.append((primero.upper(), titulo))
+    return familias
+
+
+def _seccion_tarjeta_pdf(codigo: str, familias: list[tuple[str, str]]) -> str:
+    candidatas = [
+        (prefijo, titulo)
+        for prefijo, titulo in familias
+        if codigo.upper().startswith(prefijo)
+    ]
+    if not candidatas:
+        return ""
+    return max(candidatas, key=lambda par: len(par[0]))[1]
+
+
+def _fichas_tarjetas_pagina(pagina: _PaginaPlana) -> list[dict[str, Any]]:
+    lineas = _renglones_visuales_inferidos_pdf(pagina)
+    if not lineas:
+        return []
+    familias = _familias_tarjeta_pagina(lineas)
+    primer_codigo = next(
+        (
+            indice
+            for indice, (_t, ws) in enumerate(lineas)
+            if any(_codigo_tarjeta_verosimil_pdf(str(w["text"])) for w in ws)
+        ),
+        None,
+    )
+    seccion_pagina = ""
+    if primer_codigo is not None:
+        partes = [
+            _texto_linea_inferida_pdf(ws)
+            for _t, ws in lineas[:primer_codigo]
+            if not _es_ruido_inferido_pdf(_texto_linea_inferida_pdf(ws))
+        ]
+        seccion_pagina = " ".join(partes).strip()
+
+    resultado: list[dict[str, Any]] = []
+    columnas = _columnas_de_palabras_pdf(pagina.palabras, PATRON_CODIGO_TARJETA_PDF)
+    for columna in columnas:
+        actual: dict[str, Any] | None = None
+        medidas: list[str] = []
+        leyendo_medida = False
+        for texto in _renglones_de_columna_pdf(columna):
+            codigos = [
+                token
+                for token in texto.split()
+                if _codigo_tarjeta_verosimil_pdf(token)
+            ]
+            if codigos:
+                if actual:
+                    resultado.append(_cerrar_tarjeta_pdf(actual))
+                actual = {
+                    "codigo": codigos[0],
+                    "nombre": [],
+                    "precio": None,
+                    "medidas": [],
+                    "seccion": _seccion_tarjeta_pdf(codigos[0], familias)
+                    or seccion_pagina,
+                }
+                medidas = []
+                leyendo_medida = False
+                continue
+            if actual is None:
+                continue
+            if re.match(r"^MEDIDAS?\s*:?$", texto, re.IGNORECASE):
+                leyendo_medida = True
+                continue
+            if re.match(r"^SIN\s+EXISTENCIA$", texto, re.IGNORECASE):
+                continue
+            if _es_precio_inferido_pdf(texto) and (
+                "$" in texto or re.search(r"\d[.,]\d", texto)
+            ):
+                actual["precio"] = texto
+                leyendo_medida = False
+                continue
+            if leyendo_medida or _patron_medida_tarjeta_pdf(texto):
+                actual["medidas"].append(texto)
+                leyendo_medida = False
+                continue
+            if actual["precio"] is not None and _es_titulo_seccion_inferido_pdf(texto):
+                resultado.append(_cerrar_tarjeta_pdf(actual))
+                actual = None
+                continue
+            if not _es_ruido_inferido_pdf(texto):
+                actual["nombre"].append(texto)
+        if actual:
+            resultado.append(_cerrar_tarjeta_pdf(actual))
+    return [ficha for ficha in resultado if ficha]
+
+
+def _patron_medida_tarjeta_pdf(texto: str) -> bool:
+    t = texto.strip()
+    if not t or not any(ch.isdigit() for ch in t):
+        return False
+    if re.search(r"[A-Za-zÁÉÍÓÚÑáéíóúñ]{3,}", t):
+        return False
+    return bool(re.fullmatch(r"[\d.,/\"'\sXx×-]+", t))
+
+
+def _cerrar_tarjeta_pdf(actual: dict[str, Any] | None) -> dict[str, Any]:
+    if not actual:
+        return {}
+    seccion = " ".join((actual.get("seccion") or "").split())
+    palabras_seccion = {token.casefold() for token in seccion.split()}
+    partes = [seccion] if seccion else []
+    for texto in [*actual["nombre"], *actual.get("medidas", [])]:
+        filtrado = " ".join(
+            token
+            for token in texto.split()
+            if token.casefold() not in palabras_seccion
+        )
+        if filtrado:
+            partes.append(filtrado)
+    nombre = " ".join(partes)[:255]
+    precio = actual.get("precio")
+    if not precio or not _codigo_tarjeta_verosimil_pdf(actual["codigo"]):
+        return {}
+    if not _nombre_inferido_verosimil_pdf(nombre):
+        return {}
+    return {"codigo": actual["codigo"], "nombre": nombre, "precio": precio}
+
+
+def _codigo_tarjeta_verosimil_pdf(valor: str) -> bool:
+    texto = valor.strip()
+    if not PATRON_CODIGO_TARJETA_PDF.fullmatch(texto):
+        return False
+    if not any(ch.isdigit() for ch in texto):
+        return False
+    segmentos = re.split(r"[-]", texto)
+    if len(segmentos) < 2 or not any(ch.isdigit() for ch in segmentos[-1]):
+        return False
+    return not re.fullmatch(
+        r"\d+(?:[.,]\d+)?\s*(?:V|W|A|HP|PCS|PZA|RPM|MM|CM|M|MTS|KG|KGS|GR|GRS|L|LT|LTS|PUL)",
+        texto,
+        re.IGNORECASE,
+    )
+
+
+# --- Filas codigo + nombre + cuatro precios (REDEVENCA) ---------------------
+
+
+def _fichas_redevenca_pagina(pagina: _PaginaPlana) -> list[dict[str, Any]]:
+    registros: list[dict[str, Any]] = []
+    seccion = ""
+    huerfanos: list[str] = []
+    for linea in (pagina.texto or "").splitlines():
+        texto = " ".join(linea.split())
+        if not texto:
+            continue
+        if re.search(r"\bC[OÓ]DIGO\b", texto) or re.match(
+            r"^(?:ESMALTES|FONDOS|LINEA|PINTURA|PRODUCTOS)\b",
+            texto,
+            re.IGNORECASE,
+        ):
+            sin_codigo = re.sub(
+                r"^C[OÓ]DIGO\s+", "", texto, count=1, flags=re.IGNORECASE
+            )
+            candidata = re.split(
+                r"\b(?:CUARTO|GALON|C4|BCV|PRECIO|DESCUENTO|CODIGO|C[OÓ]DIGO)\b",
+                sin_codigo,
+                maxsplit=1,
+                flags=re.IGNORECASE,
+            )[0]
+            candidata = " ".join(candidata.split()).strip(" -")
+            if candidata:
+                seccion = candidata
+        codigo = PATRON_CODIGO_REDEVENCA_PDF.match(texto)
+        if codigo:
+            resto = texto[codigo.end() :].strip()
+            nombre, precios = _separar_nombre_precios_pdf(resto)
+            if not precios and huerfanos:
+                precios = huerfanos
+                huerfanos = []
+            registros.append(
+                {
+                    "codigo": codigo.group(1),
+                    "nombre": nombre,
+                    "precio": precios[0] if precios else None,
+                    "seccion": seccion,
+                }
+            )
+            continue
+        if not registros:
+            continue
+        nombre, precios = _separar_nombre_precios_pdf(texto)
+        ultimo = registros[-1]
+        if precios:
+            if ultimo["precio"] is None:
+                ultimo["precio"] = precios[0]
+            else:
+                huerfanos = precios
+            if nombre and not ultimo["nombre"]:
+                ultimo["nombre"] = nombre
+            continue
+        if nombre and not _es_ruido_inferido_pdf(nombre):
+            if not ultimo["nombre"]:
+                ultimo["nombre"] = nombre
+            elif not re.search(
+                r"\b(?:OBSERVACION|PROMOCION|SI PASADOS)\b", nombre, re.IGNORECASE
+            ):
+                ultimo["nombre"] = f"{ultimo['nombre']} {nombre}"
+    resultado: list[dict[str, Any]] = []
+    for registro in registros:
+        nombre = registro["nombre"]
+        if registro["seccion"] and _clave(registro["seccion"]) not in _clave(nombre):
+            nombre = f"{registro['seccion']} {nombre}"
+        nombre = " ".join(nombre.split())[:255]
+        if registro["precio"] and _nombre_inferido_verosimil_pdf(nombre):
+            resultado.append(
+                {
+                    "codigo": registro["codigo"],
+                    "nombre": nombre,
+                    "precio": registro["precio"],
+                }
+            )
+    return resultado
+
+
+def _separar_nombre_precios_pdf(texto: str) -> tuple[str, list[str]]:
+    tokens = texto.split()
+    precios: list[str] = []
+    nombre: list[str] = []
+    for token in tokens:
+        limpio = token.rstrip("%")
+        if re.fullmatch(r"\d+[.,]\d{1,2}", limpio):
+            precios.append(limpio)
+        elif limpio != token and re.fullmatch(r"\d+", limpio):
+            precios.append(limpio)
+        else:
+            nombre.append(token)
+    return " ".join(nombre).strip(), precios
+
+
+# --- Deteccion, orquestacion y compuerta ------------------------------------
+
+
+def _detectar_formatos_inferidos_pdf(texto: str) -> set[str]:
+    formatos: set[str] = set()
+    if len(re.findall(r"C[oó]digo\s+del\s+art[ií]culo", texto, re.I)) >= 3 and len(
+        re.findall(r"Precio\s+sin\s+IVA", texto, re.I)
+    ) >= 3:
+        formatos.add("bloques_etiquetados")
+    if len(re.findall(r"PRECIO\s*=", texto, re.I)) >= 5:
+        formatos.add("bloques_precio")
+    if len(re.findall(r"Desc\.\s*PP", texto, re.I)) >= 5 and len(
+        re.findall(r"C[oó]digo\s*:", texto, re.I)
+    ) >= 10:
+        formatos.add("bloques_codigo_etiqueta")
+    if len(re.findall(r"MEDIDAS?\s*:", texto, re.I)) >= 5 and len(
+        re.findall(r"\d[\d.,]*\s*\$", texto)
+    ) >= 10:
+        formatos.add("tarjetas")
+    if (
+        len(re.findall(r"\bCUARTO\b", texto, re.I)) >= 3
+        and len(re.findall(r"\bGALON\b", texto, re.I)) >= 3
+        and len(re.findall(r"\bC[OÓ]DIGO\b", texto)) >= 3
+    ):
+        formatos.add("filas_redevenca")
+    if len(re.findall(r"(?m)^REF\s{2,}", texto)) >= 3 and len(
+        re.findall(r"(?m)\s{2,}\d[\d.,]*\s*$", texto)
+    ) >= 20:
+        formatos.add("filas_codigo")
+    for linea in texto.splitlines():
+        k = _clave(linea)
+        if (
+            "precio" in k
+            and any(
+                x in k
+                for x in ("codigo", "articulo", "presentacion", "diametro")
+            )
+            and "nombre" not in k
+            and "producto" not in k
+            and len(linea) < 200
+        ):
+            formatos.add("tabla_inferida")
+            break
+    return formatos
+
+
+def _productos_inferidos_pdf(
+    paginas: list[_PaginaPlana], texto: str, semilla: str
+) -> tuple[list[dict[str, Any]], list[str]]:
+    formatos = _detectar_formatos_inferidos_pdf(texto)
+    if not formatos:
+        return [], []
+    crudos: list[dict[str, Any]] = []
+    seccion = None
+    for pagina in paginas:
+        if "tabla_inferida" in formatos:
+            fichas, seccion = _fichas_tabla_inferida_pagina(pagina, seccion)
+            crudos.extend(fichas)
+        if "bloques_etiquetados" in formatos:
+            crudos.extend(_fichas_bloques_etiquetados_pagina(pagina))
+        if "bloques_precio" in formatos:
+            crudos.extend(_fichas_precio_igual_pagina(pagina))
+        if "bloques_codigo_etiqueta" in formatos:
+            crudos.extend(_fichas_codigo_etiqueta_pagina(pagina))
+        if "tarjetas" in formatos:
+            crudos.extend(_fichas_tarjetas_pagina(pagina))
+        if "filas_redevenca" in formatos:
+            crudos.extend(_fichas_redevenca_pagina(pagina))
+        if "filas_codigo" in formatos:
+            crudos.extend(_fichas_filas_codigo_pagina(pagina))
+
+    productos: list[dict[str, Any]] = []
+    vistos: set[str] = set()
+    for indice, crudo in enumerate(crudos, start=1):
+        codigo = (crudo.get("codigo") or "").strip().upper()
+        nombre = (crudo.get("nombre") or "").lstrip(" .-•·").strip()
+        if not codigo:
+            codigo = _codigo_sintetico_pdf(semilla, nombre, indice)
+        if codigo in vistos:
+            continue
+        try:
+            producto = _producto_desde_fila(
+                [codigo, nombre, crudo["precio"]],
+                {"codigo": 0, "nombre": 1, "precio": 2},
+                indice,
+            )
+        except ErrorIngesta:
+            continue
+        vistos.add(codigo)
+        productos.append(producto)
+    detalles = []
+    if productos:
+        detalles.append(
+            "Se aplico un lector inferido para un formato sin columnas "
+            "etiquetadas: " + ", ".join(sorted(formatos))
+        )
+    return productos, detalles
+
+
+def _codigo_sintetico_pdf(semilla: str, nombre: str, indice: int) -> str:
+    slug = re.sub(
+        r"[^A-Z0-9]+", "-", _normalizar_texto(nombre).upper()
+    ).strip("-")[:18]
+    digest = hashlib.sha1(
+        f"{semilla}|{indice}|{nombre}".encode()
+    ).hexdigest()[:6].upper()
+    return f"SN-{slug}-{digest}"[:50]
+
+
+def _nombre_estandar_plausible_pdf(valor: str) -> bool:
+    """Nombre de una ficha estandar que no es solo una presentacion."""
+    texto = " ".join((valor or "").split())
+    if not _nombre_inferido_verosimil_pdf(texto):
+        return False
+    palabras = texto.split()
+    if not palabras:
+        return False
+    primera = _clave(palabras[0])
+    if primera in PALABRAS_PRESENTACION_PDF:
+        return False
+    if len(texto) < 8 and not any(len(p) >= 6 for p in palabras):
+        return False
+    return True
+
+
+def _texto_tiene_indicadores_precio_pdf(texto: str) -> bool:
+    """El catalogo menciona moneda o una columna de precio en algun lado."""
+    return (
+        re.search(
+            r"\$|\b(?:bs|bsf|precio|pvp|tarifa)\b", texto, re.IGNORECASE
+        )
+        is not None
+    )
+
+
+def _rechazar_catalogo_sin_precios_pdf(
+    productos: list[dict[str, Any]], texto: str
+) -> None:
+    """Descarta catalogos promocionales que no traen ningun precio.
+
+    Sin una senal de precio, las filas que encontro el lector estandar son
+    medidas, modelos o capacidades tomadas como productos. Es preferible
+    rechazar el archivo a cargar datos inventados.
+    """
+    if not productos or _texto_tiene_indicadores_precio_pdf(texto):
+        return
+    if _calidad_estandar_pdf(productos) >= 0.5:
+        return
+    raise CabeceraIngestaAusente(
+        "El PDF no muestra precios; se descarta para no cargar datos que no "
+        "son productos"
+    )
+
+
+def _calidad_estandar_pdf(productos: list[dict[str, Any]]) -> float:
+    if not productos:
+        return 0.0
+    validos = sum(
+        1
+        for producto in productos
+        if _nombre_estandar_plausible_pdf(producto.get("nombre", ""))
+        and producto.get("precio") is not None
+    )
+    return validos / len(productos)
+
+
+def _calidad_inferida_pdf(productos: list[dict[str, Any]]) -> float:
+    if not productos:
+        return 0.0
+    validos = 0
+    for producto in productos:
+        codigo = producto.get("codigo", "")
+        if not (
+            _codigo_inferido_verosimil_pdf(codigo)
+            or _codigo_tarjeta_verosimil_pdf(codigo)
+            or codigo.upper().startswith("SN-")
+        ):
+            continue
+        if not _nombre_inferido_verosimil_pdf(producto.get("nombre", "")):
+            continue
+        if producto.get("precio") is None:
+            continue
+        validos += 1
+    return validos / len(productos)
+
+
+def _aplicar_lector_inferido_pdf(
+    contenido: bytes,
+    texto: str,
+    paginas: list[_PaginaPlana],
+    productos: list[dict[str, Any]],
+    errores: int,
+    detalles: list[str],
+) -> tuple[list[dict[str, Any]], int, list[str]]:
+    """Sustituye el resultado estandar solo si el lector inferido es creible.
+
+    El lector estandar sigue siendo la via principal. El inferido se usa
+    cuando el formato delata columnas sin nombre (o el estandar produjo pocas
+    fichas o nombres que en realidad son presentaciones/precios).
+    """
+    formatos = _detectar_formatos_inferidos_pdf(texto)
+    if not formatos:
+        _rechazar_catalogo_sin_precios_pdf(productos, texto)
+        return productos, errores, detalles
+    semilla = hashlib.sha1(contenido).hexdigest()[:8]
+    inferidos, detalles_inferidos = _productos_inferidos_pdf(
+        paginas, texto, semilla
+    )
+    if len(inferidos) < 5 or _calidad_inferida_pdf(inferidos) < 0.8:
+        _rechazar_catalogo_sin_precios_pdf(productos, texto)
+        return productos, errores, detalles
+    calidad_estandar = _calidad_estandar_pdf(productos)
+    cantidad_estandar = len(productos)
+    usar_inferido = (
+        not productos
+        or len(inferidos) >= cantidad_estandar * 1.2
+        or calidad_estandar < 0.5
+        or (
+            len(inferidos) >= cantidad_estandar * 0.95
+            and calidad_estandar < 0.95
+        )
+    )
+    if not usar_inferido:
+        _rechazar_catalogo_sin_precios_pdf(productos, texto)
+        return productos, errores, detalles
+    return inferidos, 0, [*detalles, *detalles_inferidos][:MAX_ERRORES_DETALLE]
+
+
 def _unir_estrategias_pdf(
     resultados: Iterable[tuple[str, list[dict[str, Any]], int, list[str]]],
 ) -> tuple[list[dict[str, Any]], int, list[str]]:
@@ -2617,6 +3799,9 @@ def _extraer_pdf(contenido: bytes) -> tuple[list[dict[str, Any]], int, list[str]
         break
 
     productos, errores, detalles = _unir_estrategias_pdf(resultados)
+    productos, errores, detalles = _aplicar_lector_inferido_pdf(
+        contenido, texto, paginas, productos, errores, detalles
+    )
     if productos:
         return productos, errores, detalles
     raise CabeceraIngestaAusente(

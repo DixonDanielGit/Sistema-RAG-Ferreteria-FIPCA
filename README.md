@@ -173,7 +173,12 @@ no modifica el stock de la ferretería. Se leen tablas PDF con columnas
 separadas, productos alineados por su posición en la página, hojas Excel con
 encabezados en varias filas y fichas de productos en PDF o Word con etiquetas
 como `SKU`, `Descripción` y `Precio`. Los datos que no se puedan reconocer o
-validar se reportan y no se inventan. Los productos, sus ofertas y el historial
+validar se reportan y no se inventan. Si el PDF sí trae precios pero no una
+cabecera legible, se activa un lector inferido según su formato (columnas de
+presentación, bloques `PRECIO =`, códigos con etiqueta o rejillas de tarjetas);
+sus resultados solo sustituyen al lector estándar cuando aportan al menos cinco
+fichas creíbles. Un catálogo sin ninguna señal de precio se rechaza en lugar de
+cargar medidas o modelos como productos. Los productos, sus ofertas y el historial
 se guardan en una única transacción; si falla una oferta, se revierte el lote
 completo. Los PDF escaneados sin capa de texto no se procesan porque todavía no
 hay OCR. Un archivo con errores no detiene los demás. El panel muestra el
