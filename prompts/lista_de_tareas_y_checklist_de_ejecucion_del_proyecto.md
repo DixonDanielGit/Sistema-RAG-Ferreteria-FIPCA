@@ -224,30 +224,84 @@ demostrar el MVP.
 
 ## Semana 5: Validación del piloto y calidad del Buscador Comercial
 
-- [ ] Ampliar el conjunto de consultas y productos de prueba con casos
+- [x] Ampliar el conjunto de consultas y productos de prueba con casos
   representativos del catálogo de la ferretería. (Probar más búsquedas y
   productos habituales del negocio.)
-- [ ] Medir la relevancia del Full-Text Search: coincidencias exactas,
+  **Evidencia:** `tests/datos_buscador.py` reúne 60 fichas curadas y 34
+  consultas en 8 casos; el medidor extrajo además 6.953 productos de seis PDF
+  reales de `catalogos_de_prueba/` y completó una muestra determinista de
+  8.000 fichas. Pruebas de integridad en `tests/unit/` (12 aprobadas).
+- [x] Medir la relevancia del Full-Text Search: coincidencias exactas,
   parciales, sinónimos, acentos, mayúsculas y casos sin resultados.
   (Comprobar que la búsqueda encuentre lo que la persona busca.)
-- [ ] Medir la latencia real de la búsqueda (objetivo por debajo de 100 ms) y
+  **Evidencia:** medición reproducible con `tests/medir_buscador.py` sobre
+  PostgreSQL 16.10. Con las 7.013 fichas base (dentro de una muestra de 8.000
+  para latencia), 26/34 consultas (76,5 %) aciertan en la primera página y
+  30/34 (88,2 %) en las primeras 100 filas; sin contar sinónimos semánticos,
+  acierta 29/29. Los sinónimos semánticos quedan en 1/5 y los prefijos
+  `tornill`/`abrazader` y el plural `llaves` caen fuera del Top 10, insumo para
+  el ajuste de indexación de la tarea 4. Detalle en
+  `docs/mediciones_buscador_semana_5.md`.
+- [x] Medir la latencia real de la búsqueda (objetivo por debajo de 100 ms) y
   documentar el entorno y el tamaño de la muestra. (Registrar cuánto tarda la
   consulta en condiciones reales.)
-- [ ] Ajustar la indexación según las mediciones: pesos, sinónimos, prefijos en
+  **Evidencia:** 300 mediciones SQL y 100 del endpoint sobre 8.000 productos en
+  Windows 10, 2 núcleos, PostgreSQL 16.10 local. p95 SQL 37,89 ms y p95 del
+  endpoint en proceso 51,03 ms; en la ejecución más fría, 49,14 ms y 81,38 ms.
+  El objetivo p95 < 100 ms se cumple; p99 y máximos pueden superarlo (hasta
+  278 ms en frío). Entorno, tablas y comandos en
+  `docs/mediciones_buscador_semana_5.md`.
+- [x] Ajustar la indexación según las mediciones: pesos, sinónimos, prefijos en
   `tsquery` o respaldo con `ILIKE`. (Mejorar la precisión y la velocidad sin
   añadir IA en tiempo real.)
-- [ ] Verificar que ninguna consulta del usuario ni ninguna etapa del ETL
+  **Evidencia:** tres cambios locales verificados con 8.000 productos:
+  (1) migración `scripts/migracion_14_0.sql` con pesos A/B/C/D en el
+  `tsvector` (nombre > código/marca > presentación > descripción);
+  (2) prefijos generados en PostgreSQL con `regexp_replace` sobre
+  `plainto_tsquery`, sin concatenar el texto de la persona;
+  (3) mapa explícito de sinónimos en `app/services/busqueda_service.py`
+  (`foco`→`bombillo`, `desarmador`→`destornillador`, etc.).
+  Resultado: 34/34 consultas encuentran su producto en Top 100 (antes 30/34) y
+  los sinónimos semánticos pasan de 1/5 a 5/5. El p95 quedó en 45,21 ms en SQL
+  y 83,64 ms en el endpoint, bajo el objetivo de 100 ms. Un índice trigram
+  sobre `nombre` y los órdenes por `similarity` o longitud se probaron y se
+  descartaron por no mejorar. Detalle en
+  `docs/mediciones_buscador_semana_5.md` (sección 6).
+- [x] Verificar que ninguna consulta del usuario ni ninguna etapa del ETL
   invoque un modelo de lenguaje, un servicio de embeddings o una API externa de
   IA. (Confirmar que la búsqueda y la ingesta sean locales en PostgreSQL y
   Python, a costo cero.)
-- [ ] Probar fallos del ETL local: archivos corruptos, columnas faltantes,
+  **Evidencia:** `tests/security/test_sin_ia_en_busqueda_y_etl.py` (6 pruebas
+  aprobadas) revisa por AST los imports de `app/`, descarta SDK de IA en
+  `requirements.txt` y claves en `.env.example`, y bloquea sockets durante la
+  expansión de sinónimos y la extracción completa de un catálogo TXT. No hay
+  imports de `openai`, `anthropic`, `transformers`, `sentence_transformers`,
+  `pgvector` ni clientes HTTP en `app/`. La ruta de búsqueda solo usa
+  `tsvector`/`tsquery`/`ILIKE` y la ingesta usa `pypdf`, PyMuPDF, `openpyxl` y
+  `python-docx`. Detalle en `docs/verificacion_sin_ia_semana_5.md`.
+- [x] Probar fallos del ETL local: archivos corruptos, columnas faltantes,
   formatos incompatibles, precios ilegibles y lotes que superan los límites;
   comprobar que el rechazo sea por archivo, con mensaje claro, sin detener el
   resto del lote.
-- [ ] Revisar seguridad del flujo de búsqueda y del ETL, manejo de
+  **Evidencia:** `tests/unit/test_etl_fallos.py` (13 pruebas aprobadas) cubre
+  PDF/XLSX/DOCX corruptos, TXT no UTF-8, `.csv` no permitido, cabeceras sin
+  código/nombre/precio, precio ilegible que conserva las filas válidas, archivo
+  vacío, límite de filas, límite de tamaño y un lote con un archivo rechazado
+  más uno válido. Se corrigió el mensaje de cabecera incompleta para indicar la
+  columna exacta que falta. Detalle en
+  `docs/pruebas_fallos_etl_semana_5.md`.
+- [x] Revisar seguridad del flujo de búsqueda y del ETL, manejo de
   configuración y registros sin exponer credenciales ni datos innecesarios.
   (Confirmar que el ETL no requiere claves de OpenRouter/Gemini y que la
   información sensible no quede expuesta.)
+  **Evidencia:** `tests/security/test_seguridad_busqueda_etl.py` (9 pruebas
+  aprobadas) verifica SQL parametrizado, lista blanca de columnas de orden,
+  escape de comodines `ILIKE`, saneamiento de nombres del ETL, errores y logs
+  sin contenido del archivo, `.env` ignorado y `.env.example` solo con
+  marcadores. Se corrigieron dos hallazgos: un bloque duplicado con un valor de
+  apariencia de clave JWT real en `.env.example` (reemplazado por marcador) y
+  el `repr` de `Settings`, que ahora oculta cadenas de conexión, JWT y SMTP.
+  Detalle en `docs/seguridad_busqueda_etl_semana_5.md`.
 - [ ] **Entregable:** Acta 5 de validación del piloto, relevancia, seguridad y
   rendimiento del Buscador Comercial. (Documento con los resultados de
   precisión, velocidad y seguridad del piloto.)

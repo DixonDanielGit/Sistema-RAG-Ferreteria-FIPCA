@@ -8,6 +8,7 @@ from typing import Any, Iterable
 from psycopg2.extras import RealDictCursor, execute_values
 
 from app.db.session import consultar_todos, consultar_uno, cursor_rag, ejecutar
+from app.services.busqueda_service import expandir_consulta
 
 
 def crear_archivo(
@@ -797,17 +798,39 @@ def _escapar_ilike(texto: str) -> str:
     return texto.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
-def _condiciones_busqueda(consulta: str) -> tuple[str, tuple[str, ...]]:
+def _expresion_tsquery_prefijo(variantes: tuple[str, ...]) -> str:
+    """Convierte cada variante en una consulta de prefijo segura.
+
+    ``plainto_tsquery`` normaliza, quita palabras vacías y arma una consulta
+    con lexemas. El ``regexp_replace`` agrega ``:*`` a cada lexema para que
+    "abrazader" encuentre "abrazadera" y "tornill" encuentre "tornillo". La
+    transformación ocurre en PostgreSQL; el texto de la persona viaja siempre
+    como parámetro ``%s``.
+    """
+    expresion = r"""
+        regexp_replace(
+            plainto_tsquery('spanish', %s)::text,
+            '''([^'']+)''',
+            '''\1'':*',
+            'g'
+        )::tsquery
+    """
+    return " || ".join(expresion for _ in variantes)
+
+
+def _condiciones_busqueda(variantes: tuple[str, ...]) -> tuple[str, tuple[str, ...]]:
     """Arma el WHERE compartido por el conteo y el listado del buscador.
 
     El texto del usuario nunca se concatena en la sentencia: viaja siempre
     como parametro ``%s``, asi que comillas, comodines o intentos de inyeccion
-    quedan tratados como texto a buscar y no alteran la consulta.
+    quedan tratados como texto a buscar y no alteran la consulta. Las
+    variantes de sinónimos también se envían como parámetros.
     """
-    patron = "%" + _escapar_ilike(consulta) + "%"
-    condicion = """
+    patron = "%" + _escapar_ilike(variantes[0]) + "%"
+    consulta_prefijo = _expresion_tsquery_prefijo(variantes)
+    condicion = f"""
         p.activo
-        AND (p.texto_busqueda @@ plainto_tsquery('spanish', %s)
+        AND (p.texto_busqueda @@ ({consulta_prefijo})
              OR p.nombre ILIKE %s
              OR p.codigo ILIKE %s
              OR p.marca ILIKE %s
@@ -815,7 +838,7 @@ def _condiciones_busqueda(consulta: str) -> tuple[str, tuple[str, ...]]:
              OR pr.nombre ILIKE %s
              OR c.nombre ILIKE %s)
     """
-    coincidencias = (consulta, patron, patron, patron, patron, patron, patron)
+    coincidencias = (*variantes, patron, patron, patron, patron, patron, patron)
     return condicion, coincidencias
 
 
@@ -828,9 +851,11 @@ def buscar_productos_fulltext(
 ) -> tuple[list[dict[str, Any]], int]:
     """Busca productos con Full-Text Search nativo de PostgreSQL (RF-03).
 
-    Todo lo hace la base de datos: el ``tsvector`` en espanol de la migracion
-    9_0 con ``plainto_tsquery``, mas ``ILIKE`` como respaldo para busquedas
-    parciales de codigo o proveedor. Aqui no participa ningun modelo de IA ni
+    Todo lo hace la base de datos: el ``tsvector`` en espanol con pesos
+    A/B/C/D de la migracion 14_0, ``plainto_tsquery`` convertido a prefijos
+    y ``ILIKE`` como respaldo para busquedas parciales de codigo o
+    proveedor. Los sinonimos coloquiales se expanden con un mapa local y cada
+    variante se pasa como parametro. Aqui no participa ningun modelo de IA ni
     hay latencia de red hacia un proveedor externo: la respuesta sale de los
     indices GIN en milisegundos.
 
@@ -838,15 +863,21 @@ def buscar_productos_fulltext(
     antes de aplicar el orden y la pagina. Sin coincidencias la respuesta es
     ``([], 0)``, que es un resultado valido y no un error.
     """
+    variantes = expandir_consulta(consulta)
+    consulta_prefijo = _expresion_tsquery_prefijo(variantes)
     orden_predeterminado = """
-        CASE WHEN p.codigo ILIKE %s THEN 0 ELSE 1 END,
-        CASE WHEN p.nombre ILIKE %s THEN 0 ELSE 1 END,
+        CASE WHEN p.codigo ILIKE %s THEN 0
+             WHEN p.codigo ILIKE %s THEN 1
+             ELSE 2 END,
+        CASE WHEN p.nombre ILIKE %s THEN 0
+             WHEN p.nombre ILIKE %s THEN 1
+             ELSE 2 END,
         relevancia DESC, p.nombre ASC, p.id ASC
     """
     orden_sql = _orden_sql_busqueda(
         ordenar_por, direccion, orden_predeterminado
     )
-    condicion, coincidencias = _condiciones_busqueda(consulta)
+    condicion, coincidencias = _condiciones_busqueda(variantes)
     exacto = _escapar_ilike(consulta)
     prefijo = exacto + "%"
 
@@ -882,7 +913,7 @@ def buscar_productos_fulltext(
                    p.descripcion, p.presentacion,
                    p.precio, p.iva, p.descuentos, p.stock, p.moneda,
                    ts_rank(p.texto_busqueda,
-                           plainto_tsquery('spanish', %s)) AS relevancia
+                           ({consulta_prefijo})) AS relevancia
               FROM productos AS p
               LEFT JOIN categoria AS c ON c.id_categoria = p.id_categoria
               LEFT JOIN proveedores AS pr ON pr.id_proveedores = p.id_proveedor
@@ -892,9 +923,9 @@ def buscar_productos_fulltext(
              LIMIT %s OFFSET %s
             """,
             (
-                consulta,
+                *variantes,
                 *coincidencias,
-                *((exacto, prefijo) if ordenar_por is None else ()),
+                *((exacto, prefijo, exacto, prefijo) if ordenar_por is None else ()),
                 limite,
                 desplazamiento,
             ),

@@ -390,6 +390,7 @@ venv\Scripts\python.exe scripts\aplicar_migracion.py 8_0
 venv\Scripts\python.exe scripts\aplicar_migracion.py 9_0
 venv\Scripts\python.exe scripts\aplicar_migracion.py 12_0
 venv\Scripts\python.exe scripts\aplicar_migracion.py 13_0
+venv\Scripts\python.exe scripts\aplicar_migracion.py 14_0
 ```
 
 > Las migraciones `4_0` y `7_0` conservan columnas heredadas de un diseño
@@ -427,6 +428,12 @@ ejecuta en `ferreteria_rag`, es idempotente y conserva los catálogos ya
 cargados. **Aplíquela antes de usar la carga normal**: sin esta columna, la
 prueba de extracción puede leer el PDF correctamente, pero la carga falla al
 registrar la previsualización en la base de datos.
+
+La migración `14_0` agrega los pesos A/B/C/D al `tsvector` del Buscador
+Comercial para que el nombre del producto pese más que la descripción. Recrea
+la columna generada y su índice GIN; se ejecuta en `ferreteria_rag`, conserva
+los productos y puede repetirse sin cambiar los datos. Aplíquela después de
+`9_0` para que las mediciones de relevancia usen el mismo índice que la API.
 
 #### Ver qué está cargando realmente la API
 
@@ -554,4 +561,8 @@ docs/actas/         Actas de entrega semanales
 - `prompts/lista_de_tareas_y_checklist_de_ejecucion_del_proyecto.md`
 - `prompts/estructura_y_arquitectura_del_proyecto.md`
 - `DESIGN.md` — sistema de diseño (colores, tipografía, componentes)
+- `docs/mediciones_buscador_semana_5.md` — relevancia, latencia y ajuste del índice
+- `docs/verificacion_sin_ia_semana_5.md` — búsqueda y ETL sin IA ni APIs externas
+- `docs/pruebas_fallos_etl_semana_5.md` — rechazo por archivo y límites del ETL
+- `docs/seguridad_busqueda_etl_semana_5.md` — SQL parametrizado, configuración y logs
 - `docs/actas/` — actas de entrega

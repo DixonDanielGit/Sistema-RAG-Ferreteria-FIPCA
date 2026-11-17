@@ -186,20 +186,39 @@ CREATE TABLE productos (
     descripcion_vectorial vector(384),
     modelo_embedding VARCHAR(80),
     vectorizado_en TIMESTAMPTZ,
-    -- Texto indexado del Buscador Comercial (migracion 9_0): se recalcula
-    -- solo con el diccionario espanol y nunca se escribe a mano.
+    -- Texto indexado del Buscador Comercial (migraciones 9_0 y 14_0): se
+    -- recalcula solo con el diccionario espanol y nunca se escribe a mano.
+    -- Los pesos A/B/C/D hacen que el nombre pese mas que la descripcion.
     texto_busqueda tsvector
         GENERATED ALWAYS AS (
-            to_tsvector(
-                'spanish'::regconfig,
-                coalesce(nombre, '') || ' ' ||
-                coalesce(codigo, '') || ' ' ||
-                coalesce(codigo_interno, '') || ' ' ||
-                coalesce(marca, '') || ' ' ||
-                coalesce(descripcion, '') || ' ' ||
-                coalesce(presentacion, '') || ' ' ||
-                coalesce(unidad_medida, '') || ' ' ||
-                coalesce(ubicacion, '')
+            setweight(
+                to_tsvector('spanish'::regconfig, coalesce(nombre, '')),
+                'A'
+            ) ||
+            setweight(
+                to_tsvector(
+                    'spanish'::regconfig,
+                    coalesce(codigo, '') || ' ' ||
+                    coalesce(codigo_interno, '') || ' ' ||
+                    coalesce(marca, '')
+                ),
+                'B'
+            ) ||
+            setweight(
+                to_tsvector(
+                    'spanish'::regconfig,
+                    coalesce(presentacion, '') || ' ' ||
+                    coalesce(unidad_medida, '')
+                ),
+                'C'
+            ) ||
+            setweight(
+                to_tsvector(
+                    'spanish'::regconfig,
+                    coalesce(descripcion, '') || ' ' ||
+                    coalesce(ubicacion, '')
+                ),
+                'D'
             )
         ) STORED,
 

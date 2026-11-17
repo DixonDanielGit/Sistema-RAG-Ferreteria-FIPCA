@@ -303,7 +303,28 @@ def _clave(valor: Any) -> str:
     return re.sub(r"[^a-z0-9]+", "", sin_tildes)
 
 
-def _mapear_cabecera(fila: Iterable[Any]) -> dict[str, int] | None:
+def _es_fila_de_cabecera(fila: Iterable[Any]) -> bool:
+    """Heuristica: la fila usa palabras de cabecera, no valores del catalogo.
+
+    Evita confundir un codigo como ``SKU-1`` con la columna ``sku``.
+    """
+    exactas = {
+        "codigo", "cod", "sku", "referencia", "nombre", "producto",
+        "articulo", "descripcion", "detalle", "precio", "pvp", "marca",
+    }
+    prefijos = (
+        "codigo ", "nombre ", "producto ", "articulo ",
+        "descripcion ", "detalle ", "precio ", "pvp ",
+    )
+    for valor in fila:
+        clave = _clave(valor)
+        if clave in exactas or clave.startswith(prefijos):
+            return True
+    return False
+
+
+def _campos_de_cabecera(fila: Iterable[Any]) -> dict[str, int]:
+    """Devuelve los campos reconocidos en una fila, aunque falten obligatorios."""
     valores = list(fila)
     columnas: dict[str, int] = {}
     precios: list[int] = []
@@ -332,6 +353,11 @@ def _mapear_cabecera(fila: Iterable[Any]) -> dict[str, int] | None:
         columnas["nombre"] = columnas["descripcion"]
     if precios:
         columnas["precio"] = precios[0]
+    return columnas
+
+
+def _mapear_cabecera(fila: Iterable[Any]) -> dict[str, int] | None:
+    columnas = _campos_de_cabecera(fila)
     if {"codigo", "nombre", "precio"}.issubset(columnas):
         return columnas
     return None
@@ -562,6 +588,19 @@ def _extraer_filas(
             raise CabeceraIngestaAusente(
                 "No se encontro una cabecera reconocible de codigo, nombre y precio"
             )
+        if prefijo and _es_fila_de_cabecera(prefijo[0]):
+            parcial = _campos_de_cabecera(prefijo[0])
+            reconocidos = set(parcial) & {"codigo", "nombre", "precio"}
+            faltan = [
+                campo
+                for campo in ("codigo", "nombre", "precio")
+                if campo not in parcial
+            ]
+            if reconocidos and faltan:
+                raise CabeceraIngestaAusente(
+                    "La cabecera no contiene las columnas obligatorias: "
+                    + ", ".join(faltan)
+                )
         columnas = {campo: indice for indice, campo in enumerate(TXT_COLUMNAS_POSICIONALES)}
         indice_cabecera = -1
 

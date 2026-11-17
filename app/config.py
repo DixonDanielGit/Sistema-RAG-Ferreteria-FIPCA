@@ -62,18 +62,25 @@ class Settings:
     desarrollador_github: str = "DixonDanielGit"
     entorno: str = field(default_factory=lambda: os.getenv("ENTORNO", "desarrollo").strip().lower())
 
-    # Base de datos
-    database_url_rag: str = field(default_factory=lambda: os.getenv("DATABASE_URL_RAG", ""))
-    database_url_usuarios: str = field(
-        default_factory=lambda: os.getenv("DATABASE_URL_USUARIOS", "")
+    # Base de datos. ``repr=False`` evita que las cadenas con contrasena
+    # terminen en un log si alguien imprime la configuracion.
+    database_url_rag: str = field(
+        default_factory=lambda: os.getenv("DATABASE_URL_RAG", ""), repr=False
     )
-    admin_database_url: str = field(default_factory=lambda: os.getenv("ADMIN_DATABASE_URL", ""))
+    database_url_usuarios: str = field(
+        default_factory=lambda: os.getenv("DATABASE_URL_USUARIOS", ""), repr=False
+    )
+    admin_database_url: str = field(
+        default_factory=lambda: os.getenv("ADMIN_DATABASE_URL", ""), repr=False
+    )
     db_pool_minimo: int = field(default_factory=lambda: _entero("DB_POOL_MINIMO", 1))
     db_pool_maximo: int = field(default_factory=lambda: _entero("DB_POOL_MAXIMO", 5))
     uploads_dir: Path = field(default_factory=_directorio_cargas)
 
     # JWT
-    jwt_secret: str = field(default_factory=lambda: os.getenv("JWT_SECRET", ""))
+    jwt_secret: str = field(
+        default_factory=lambda: os.getenv("JWT_SECRET", ""), repr=False
+    )
     jwt_algoritmo: str = field(default_factory=lambda: os.getenv("JWT_ALGORITHM", "HS256"))
     jwt_expiracion_minutos: int = field(
         default_factory=lambda: _entero("JWT_EXPIRACION_MINUTOS", 30)
@@ -125,8 +132,12 @@ class Settings:
     # el log del proceso (modo consola), suficiente para desarrollo y pruebas.
     smtp_host: str = field(default_factory=lambda: os.getenv("SMTP_HOST", "").strip())
     smtp_puerto: int = field(default_factory=lambda: _entero("SMTP_PUERTO", 587))
-    smtp_usuario: str = field(default_factory=lambda: os.getenv("SMTP_USUARIO", "").strip())
-    smtp_password: str = field(default_factory=lambda: os.getenv("SMTP_PASSWORD", ""))
+    smtp_usuario: str = field(
+        default_factory=lambda: os.getenv("SMTP_USUARIO", "").strip(), repr=False
+    )
+    smtp_password: str = field(
+        default_factory=lambda: os.getenv("SMTP_PASSWORD", ""), repr=False
+    )
     smtp_remitente: str = field(
         default_factory=lambda: os.getenv("SMTP_REMITENTE", "").strip()
     )
