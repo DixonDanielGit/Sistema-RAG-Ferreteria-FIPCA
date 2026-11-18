@@ -6,7 +6,7 @@ import re
 from datetime import date, datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.schemas.usuario_schema import PATRON_CORREO, PATRON_NOMBRE
 
@@ -25,6 +25,32 @@ PATRON_PROVEEDOR = re.compile(
 PATRON_TELEFONO = re.compile(
     r"(?=(?:[^0-9]*[0-9]){7,15}[^0-9]*$)\+?[0-9][0-9\s().-]*"
 )
+
+
+def precios_con_iva(
+    precio: float, iva: float | None, iva_incluido: bool | None
+) -> tuple[float, float | None]:
+    """Precio sin IVA y precio con IVA a partir del precio del catalogo.
+
+    El catalogo aclara si su precio ya incluye IVA (``iva_incluido``):
+
+    - ``True``: el precio del catalogo es el final; el sin IVA se despeja.
+    - ``False``: el catalogo dice que NO incluye IVA; solo se muestra el
+      precio sin IVA (el de catalogo).
+    - ``None`` (no lo menciona): se muestran los dos, con IVA = precio + tasa.
+
+    Nunca se inventa el IVA: si el producto no tiene tasa, no hay precio con
+    IVA que mostrar.
+    """
+    valor = float(precio)
+    tasa = 1.0 + (float(iva or 0) / 100.0)
+    if tasa <= 1.0:
+        return round(valor, 2), None
+    if iva_incluido is True:
+        return round(valor / tasa, 2), round(valor, 2)
+    if iva_incluido is False:
+        return round(valor, 2), None
+    return round(valor, 2), round(valor * tasa, 2)
 
 
 class MetadatosCatalogo(BaseModel):
@@ -131,9 +157,19 @@ class ProductoBusqueda(BaseModel):
     descuentos: float = 0.0
     stock: int = 0
     moneda: str = "USD"
+    iva_incluido: bool | None = None
+    precio_sin_iva: float | None = None
+    precio_con_iva: float | None = None
     relevancia: float | None = Field(
         default=None, description="ts_rank de PostgreSQL; no es un puntaje de IA"
     )
+
+    @model_validator(mode="after")
+    def _derivar_precios(self) -> "ProductoBusqueda":
+        self.precio_sin_iva, self.precio_con_iva = precios_con_iva(
+            self.precio, self.iva, self.iva_incluido
+        )
+        return self
 
 
 class ResultadoBusqueda(BaseModel):
@@ -181,6 +217,16 @@ class ProductoDetalle(BaseModel):
     observacion_comercial: str | None = None
     ubicacion: str | None = None
     actualizado_en: datetime | None = None
+    iva_incluido: bool | None = None
+    precio_sin_iva: float | None = None
+    precio_con_iva: float | None = None
+
+    @model_validator(mode="after")
+    def _derivar_precios(self) -> "ProductoDetalle":
+        self.precio_sin_iva, self.precio_con_iva = precios_con_iva(
+            self.precio, self.iva, self.iva_incluido
+        )
+        return self
 
 
 class ProveedorProductoDetalle(BaseModel):

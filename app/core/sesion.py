@@ -42,31 +42,37 @@ def leer_token(request: Request, token_cabecera: str | None = None) -> tuple[str
 def publicar_cookies_sesion(
     respuesta: Response,
     token: str,
-    segundos: int,
+    segundos: int | None = None,
     *,
     settings: Settings | None = None,
 ) -> str:
-    """Deja la cookie de sesion y la de CSRF. Devuelve el token CSRF."""
+    """Deja la cookie de sesion y la de CSRF. Devuelve el token CSRF.
+
+    Sin ``segundos`` (sesion sin vencimiento) la cookie no lleva ``Max-Age``:
+    es una cookie de sesion del navegador, que se descarta al cerrarlo. Con
+    ``segundos`` positivo la cookie caduca sola pasado ese tiempo.
+    """
     config = settings or get_settings()
     csrf = generar_token_csrf()
+    vigencia = {"max_age": segundos} if segundos and segundos > 0 else {}
 
     respuesta.set_cookie(
         config.cookie_nombre,
         token,
-        max_age=segundos,
         httponly=True,
         secure=config.cookie_segura,
         samesite="lax",
         path="/",
+        **vigencia,
     )
     respuesta.set_cookie(
         config.cookie_csrf,
         csrf,
-        max_age=segundos,
         httponly=False,
         secure=config.cookie_segura,
         samesite="lax",
         path="/",
+        **vigencia,
     )
     return csrf
 

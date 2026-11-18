@@ -10,6 +10,38 @@ from psycopg2.extras import RealDictCursor, execute_values
 from app.db.session import consultar_todos, consultar_uno, cursor_rag, ejecutar
 from app.services.busqueda_service import expandir_consulta
 
+# Un nombre que es solo un numero, una medida o una presentacion nunca debe
+# reemplazar al nombre real ya guardado. El ETL ya no produce esos nombres
+# (ver ``etl_service.motivo_nombre_invalido``), pero el upsert tambien se usa
+# desde la API y sobre catalogos cargados antes de esta validacion. Las listas
+# se repiten aqui porque ``etl_service`` importa este modulo y no se puede
+# importar al reves.
+_UNIDADES_SQL = (
+    "l|lt|lts|litro|litros|ml|cc|cm3|m3|kg|kgs|kilo|kilos|g|gr|grs|gramos|"
+    "gal|galon|galones|gl|oz|onz|lb|lbs|pza|pzas|pz|un|und|uni|unid|"
+    "m|mt|mts|m2|cm|mm|pulg|pulgada|pulgadas|ton|hp|kw|w|v|a|bar|psi|rpm|mic"
+)
+_ENVASES_SQL = (
+    "tambor|tambores|paila|pailas|garrafa|garrafas|garrafon|saco|sacos|"
+    "litro|litros|granel|galon|galones|gal|caja|cajas|bolsa|bolsas|cubeta|"
+    "cubetas|balde|baldes|juego|juegos|"
+    "bidon|bidones|rollo|rollos|lata|latas|pote|potes|frasco|frascos|"
+    "envase|envases|botella|botellas|paquete|paquetes|display|blister|"
+    "estuche|estuches|unidad|unidades"
+)
+_NOMBRE_SQL = (
+    "translate(btrim(EXCLUDED.nombre), 'áéíóúüñÁÉÍÓÚÜÑ', 'aeiouunAEIOUUN')"
+)
+_SQL_NOMBRE_INVALIDO = rf"""
+    btrim(EXCLUDED.nombre) = ''
+    OR translate(EXCLUDED.nombre, 'áéíóúüñÁÉÍÓÚÜÑ', 'aeiouunAEIOUUN') !~ '[A-Za-z]'
+    OR {_NOMBRE_SQL} ~ '^[0-9.,/%%$()[:space:]-]+$'
+    OR {_NOMBRE_SQL} ~* '^[a-z]{{0,4}}[0-9]{{4,}}[a-z0-9]{{0,4}}$'
+    OR {_NOMBRE_SQL} ~* '^[([]?[[:space:]]*([0-9]+([.,][0-9]+)?[[:space:]]*({_UNIDADES_SQL})\y|({_UNIDADES_SQL})[[:space:]]*[0-9]+([.,][0-9]+)?)[[:space:])]*$'
+    OR {_NOMBRE_SQL} ~* '^({_ENVASES_SQL})([[:space:]]+(de|con))?([[:space:]]+[0-9]+([.,][0-9]+)?)?([[:space:]]*({_UNIDADES_SQL}))?[[:space:].)]*$'
+    OR {_NOMBRE_SQL} ~* '^(pza|pzas|pz|und|unid|unidad|unidades|jgo|juego|juegos|prc\.?:?|precio|disponible|marca|codigo|referencia)$'
+"""
+
 
 def crear_archivo(
     *,
@@ -532,26 +564,32 @@ def _insertar_productos_en_cursor(
                 Decimal("16.00"),
                 producto.get("descuentos", 0),
                 producto.get("descripcion"),
+                producto.get("presentacion"),
                 moneda,
             )
         )
     if not filas:
         return 0
 
-    sql = """
+    sql = f"""
         INSERT INTO productos
             (id_archivo, id_proveedor, codigo, nombre, marca, precio, iva,
-             descuentos, descripcion, moneda)
+             descuentos, descripcion, presentacion, moneda)
         VALUES %s
         ON CONFLICT (codigo) DO UPDATE SET
             id_archivo = EXCLUDED.id_archivo,
             id_proveedor = COALESCE(EXCLUDED.id_proveedor, productos.id_proveedor),
-            nombre = EXCLUDED.nombre,
+            nombre = CASE
+                WHEN {_SQL_NOMBRE_INVALIDO}
+                THEN productos.nombre
+                ELSE EXCLUDED.nombre
+            END,
             marca = EXCLUDED.marca,
             precio = EXCLUDED.precio,
             iva = 16.00,
             descuentos = EXCLUDED.descuentos,
             descripcion = EXCLUDED.descripcion,
+            presentacion = COALESCE(EXCLUDED.presentacion, productos.presentacion),
             moneda = EXCLUDED.moneda
     """
     execute_values(cursor, sql, filas, page_size=500)
@@ -779,7 +817,12 @@ def listar_productos_catalogo(
                    COALESCE(pr.correo_vendedor, a.vendedor_correo)
                        AS proveedor_correo_vendedor,
                    p.descripcion, p.presentacion,
-                   p.precio, p.iva, p.descuentos, p.stock, p.moneda
+                   p.precio, p.iva, p.descuentos, p.stock, p.moneda,
+                   (SELECT o.iva_incluido
+                      FROM producto_proveedor AS o
+                     WHERE o.id_producto = p.id
+                     ORDER BY o.es_preferido DESC, o.precio ASC
+                     LIMIT 1) AS iva_incluido
               FROM productos AS p
               LEFT JOIN categoria AS c ON c.id_categoria = p.id_categoria
               LEFT JOIN proveedores AS pr ON pr.id_proveedores = p.id_proveedor
@@ -912,6 +955,11 @@ def buscar_productos_fulltext(
                        AS proveedor_correo_vendedor,
                    p.descripcion, p.presentacion,
                    p.precio, p.iva, p.descuentos, p.stock, p.moneda,
+                   (SELECT o.iva_incluido
+                      FROM producto_proveedor AS o
+                     WHERE o.id_producto = p.id
+                     ORDER BY o.es_preferido DESC, o.precio ASC
+                     LIMIT 1) AS iva_incluido,
                    ts_rank(p.texto_busqueda,
                            ({consulta_prefijo})) AS relevancia
               FROM productos AS p
@@ -961,7 +1009,12 @@ def obtener_detalle_producto(id_producto: int) -> dict[str, Any] | None:
                a.observacion_comercial AS catalogo_observacion,
                a.vendedor_nombre AS catalogo_vendedor,
                a.vendedor_telefono AS catalogo_telefono_vendedor,
-               a.vendedor_correo AS catalogo_correo_vendedor
+               a.vendedor_correo AS catalogo_correo_vendedor,
+               (SELECT o.iva_incluido
+                  FROM producto_proveedor AS o
+                 WHERE o.id_producto = p.id
+                 ORDER BY o.es_preferido DESC, o.precio ASC
+                 LIMIT 1) AS iva_incluido
           FROM productos AS p
           LEFT JOIN categoria AS c ON c.id_categoria = p.id_categoria
           LEFT JOIN archivos_subidos AS a ON a.id_archivo = p.id_archivo
@@ -981,7 +1034,7 @@ def obtener_detalle_producto(id_producto: int) -> dict[str, Any] | None:
             "id", "codigo", "codigo_interno", "nombre", "marca", "categoria",
             "descripcion", "unidad_medida", "presentacion", "precio", "moneda",
             "iva", "descuentos", "stock", "punto_reorden", "ubicacion",
-            "actualizado_en", "observacion_comercial",
+            "actualizado_en", "observacion_comercial", "iva_incluido",
         )
     }
     proveedor = None

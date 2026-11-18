@@ -1,8 +1,10 @@
 """Generacion y validacion de JSON Web Tokens (RF-01.1, RF-01.3).
 
 Se usa PyJWT con firma HS256 y un secreto de al menos 32 caracteres. El token
-incluye la expiracion (``exp``), que es lo que implementa el cierre de sesion
-automatico por inactividad: al vencer, el cliente debe volver a autenticarse.
+incluye la expiracion (``exp``) solo cuando ``JWT_EXPIRACION_MINUTOS`` es
+mayor que cero; con el valor 0 (predeterminado) la sesion no vence por tiempo y
+termina al cerrar sesion, al cerrar el navegador o al desactivarse la cuenta,
+que se comprueba en cada peticion contra la base de datos.
 """
 
 from __future__ import annotations
@@ -24,11 +26,16 @@ class TokenInvalido(Exception):
 
 @dataclass(frozen=True)
 class TokenGenerado:
-    """Resultado de emitir un token."""
+    """Resultado de emitir un token.
+
+    ``expira_en`` y ``segundos_restantes`` son ``None`` cuando la sesion no
+    vence por tiempo: el token no lleva ``exp`` y solo deja de servir cuando el
+    usuario cierra sesion o el administrador desactiva la cuenta.
+    """
 
     token: str
-    expira_en: datetime
-    segundos_restantes: int
+    expira_en: datetime | None
+    segundos_restantes: int | None
     claims: dict
 
 
@@ -62,14 +69,13 @@ def crear_token(
         raise ValueError("rol no puede estar vacio")
 
     duracion = config.jwt_expiracion_minutos if minutos is None else int(minutos)
-    if duracion <= 0:
-        raise ValueError("La duracion del token debe ser mayor que cero minutos")
+    if duracion < 0:
+        raise ValueError("La duracion del token no puede ser negativa")
 
     if config.jwt_secret.strip() == "":
         raise ValueError("JWT_SECRET no esta configurado")
 
     emision = (emitido_en or _ahora()).replace(microsecond=0)
-    expiracion = emision + timedelta(minutes=duracion)
 
     claims = {
         "sub": str(id_usuario),
@@ -79,16 +85,27 @@ def crear_token(
         "iss": config.jwt_emisor,
         "iat": int(emision.timestamp()),
         "nbf": int(emision.timestamp()),
-        "exp": int(expiracion.timestamp()),
         "jti": uuid.uuid4().hex,
     }
+
+    # Sin duracion la sesion no vence: el token no lleva "exp" y solo deja de
+    # servir con el cierre de sesion, el cierre del navegador o la desactivacion
+    # de la cuenta (que se comprueba en cada peticion contra la base).
+    expiracion: datetime | None = None
+    if duracion > 0:
+        expiracion = emision + timedelta(minutes=duracion)
+        claims["exp"] = int(expiracion.timestamp())
 
     token = pyjwt.encode(claims, config.jwt_secret, algorithm=config.jwt_algoritmo)
 
     return TokenGenerado(
         token=token,
         expira_en=expiracion,
-        segundos_restantes=int((expiracion - _ahora()).total_seconds()),
+        segundos_restantes=(
+            int((expiracion - _ahora()).total_seconds())
+            if expiracion is not None
+            else None
+        ),
         claims=claims,
     )
 
@@ -116,7 +133,7 @@ def decodificar_token(
             issuer=config.jwt_emisor,
             leeway=leeway_segundos,
             options={
-                "require": ["exp", "iat", "sub"],
+                "require": ["iat", "sub"],
                 "verify_signature": True,
                 "verify_exp": True,
                 "verify_iat": True,
@@ -153,7 +170,9 @@ def decodificar_token(
     return claims
 
 
-def segundos_para_expirar(claims: dict) -> int:
-    """Segundos que le quedan al token (0 si ya expiro)."""
+def segundos_para_expirar(claims: dict) -> int | None:
+    """Segundos que le quedan al token, o ``None`` si la sesion no vence."""
+    if "exp" not in claims:
+        return None
     expiracion = int(claims.get("exp", 0))
     return max(0, expiracion - int(_ahora().timestamp()))

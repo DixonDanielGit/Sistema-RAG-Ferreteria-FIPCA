@@ -170,9 +170,11 @@ class TestExpiracionEnLaApi:
 
         assert respuesta.status_code == 200
 
-    def test_un_token_sin_expiracion_es_rechazado_por_la_api(
+    def test_un_token_de_sesion_sin_expiracion_accede_a_la_cuenta(
         self, cliente, crear_cuenta
     ):
+        """Sin JWT_EXPIRACION_MINUTOS la sesion no lleva ``exp`` y sigue siendo
+        valida: solo termina al cerrar sesion o al desactivar la cuenta."""
         cuenta = crear_cuenta()
         config = get_settings()
         sin_exp = pyjwt.encode(
@@ -188,6 +190,24 @@ class TestExpiracionEnLaApi:
             algorithm=config.jwt_algoritmo,
         )
 
-        respuesta = cliente.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {sin_exp}"})
+        respuesta = cliente.get(
+            "/api/v1/auth/me", headers={"Authorization": f"Bearer {sin_exp}"}
+        )
+
+        assert respuesta.status_code == 200
+        assert respuesta.json()["usuario"] == cuenta["usuario"]
+
+    def test_un_token_sin_firma_no_accede(self, cliente, crear_cuenta):
+        """Quitar la expiracion no relaja la firma: un token ajeno se rechaza."""
+        cuenta = crear_cuenta()
+        ajeno = pyjwt.encode(
+            {"sub": str(cuenta["id"]), "tipo": "access", "iat": _ahora()},
+            "otra-clave-de-prueba-con-mas-de-32-caracteres",
+            algorithm="HS256",
+        )
+
+        respuesta = cliente.get(
+            "/api/v1/auth/me", headers={"Authorization": f"Bearer {ajeno}"}
+        )
 
         assert respuesta.status_code == 401

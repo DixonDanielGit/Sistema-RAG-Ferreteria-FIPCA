@@ -63,10 +63,18 @@ class TestEmision:
 
         assert primero.claims["jti"] != segundo.claims["jti"]
 
-    @pytest.mark.parametrize("minutos", [0, -1, -60])
-    def test_rechaza_duraciones_no_positivas(self, config, minutos):
-        with pytest.raises(ValueError, match="mayor que cero"):
+    @pytest.mark.parametrize("minutos", [-1, -60])
+    def test_rechaza_duraciones_negativas(self, config, minutos):
+        with pytest.raises(ValueError, match="negativa"):
             crear_token(7, "supervisor", "admin", minutos=minutos, settings=config)
+
+    def test_una_duracion_de_cero_emite_un_token_de_sesion(self, config):
+        generado = crear_token(7, "supervisor", "admin", minutos=0, settings=config)
+
+        assert "exp" not in generado.claims
+        assert generado.expira_en is None
+        assert generado.segundos_restantes is None
+        assert decodificar_token(generado.token, settings=config)["id_usuario"] == 7
 
     @pytest.mark.parametrize("id_usuario", [0, -5, "7", None])
     def test_rechaza_identificadores_invalidos(self, config, id_usuario):
@@ -139,7 +147,8 @@ class TestValidacion:
         with pytest.raises(TokenInvalido):
             decodificar_token(sin_firma, settings=config)
 
-    def test_rechaza_token_sin_expiracion(self, config):
+    def test_acepta_un_token_sin_expiracion(self, config):
+        """La sesion sin vencimiento no lleva ``exp``: se valida igual."""
         sin_exp = pyjwt.encode(
             {
                 "sub": "7",
@@ -151,8 +160,7 @@ class TestValidacion:
             algorithm="HS256",
         )
 
-        with pytest.raises(TokenInvalido):
-            decodificar_token(sin_exp, settings=config)
+        assert decodificar_token(sin_exp, settings=config)["id_usuario"] == 7
 
     def test_rechaza_emisor_distinto(self, config):
         ajeno = Settings(
@@ -231,6 +239,9 @@ class TestUtilidades:
 
         assert segundos_para_expirar(vencido) == 0
 
+    def test_segundos_para_expirar_es_none_sin_expiracion(self):
+        assert segundos_para_expirar({"iat": 1}) is None
+
 
 class TestConfiguracion:
     def test_rechaza_secreto_corto(self):
@@ -276,6 +287,29 @@ class TestConfiguracion:
             database_url_rag="postgresql://x/y",
             database_url_usuarios="postgresql://x/z",
         ).validar()
+
+    def test_acepta_sesion_sin_vencimiento(self):
+        config = Settings(
+            jwt_secret=SECRETO,
+            jwt_expiracion_minutos=0,
+            database_url_rag="postgresql://x/y",
+            database_url_usuarios="postgresql://x/z",
+        )
+
+        config.validar()
+
+        assert config.sesion_sin_vencimiento is True
+
+    def test_rechaza_expiracion_negativa(self):
+        config = Settings(
+            jwt_secret=SECRETO,
+            jwt_expiracion_minutos=-5,
+            database_url_rag="postgresql://x/y",
+            database_url_usuarios="postgresql://x/z",
+        )
+
+        with pytest.raises(ValueError, match="negativo"):
+            config.validar()
 
     def test_en_produccion_rechaza_el_secreto_de_ejemplo(self):
         config = Settings(

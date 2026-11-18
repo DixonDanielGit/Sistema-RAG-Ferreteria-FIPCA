@@ -5,7 +5,12 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from app.schemas.inventario_schema import MetadatosCatalogo
+from app.schemas.inventario_schema import (
+    MetadatosCatalogo,
+    ProductoBusqueda,
+    ProductoDetalle,
+    precios_con_iva,
+)
 
 
 def metadatos(**cambios):
@@ -96,3 +101,47 @@ def test_acepta_correo_con_patron_del_sistema():
 def test_rechaza_correo_que_no_cumple_patron_del_sistema(correo):
     with pytest.raises(ValidationError):
         metadatos(correo_vendedor=correo)
+
+
+@pytest.mark.parametrize(
+    ("precio", "iva_incluido", "esperado"),
+    [
+        # No lo menciona: se muestran los dos, con IVA = precio + 16 %.
+        (10.0, None, (10.0, 11.6)),
+        # El catalogo ya incluye IVA: el precio es el final.
+        (11.6, True, (10.0, 11.6)),
+        # El catalogo aclara que NO incluye IVA: solo el precio sin IVA.
+        (10.0, False, (10.0, None)),
+        # Sin tasa no hay precio con IVA que inventar.
+        (10.0, None, (10.0, 11.6)),
+    ],
+)
+def test_precios_con_iva_deriva_los_dos_precios(precio, iva_incluido, esperado):
+    assert precios_con_iva(precio, 16.0, iva_incluido) == esperado
+
+
+def test_precios_con_iva_sin_tasa_no_inventa_el_impuesto():
+    assert precios_con_iva(10.0, 0.0, None) == (10.0, None)
+
+
+def test_producto_busqueda_deriva_precios_con_iva():
+    producto = ProductoBusqueda(
+        id=1, nombre="Martillo", precio=10.0, iva=16.0, iva_incluido=None
+    )
+    assert producto.precio_sin_iva == 10.0
+    assert producto.precio_con_iva == 11.6
+
+
+def test_producto_detalle_solo_sin_iva_cuando_el_catalogo_no_lo_incluye():
+    producto = ProductoDetalle(
+        id=1,
+        nombre="Martillo",
+        precio=10.0,
+        moneda="USD",
+        iva=16.0,
+        descuentos=0.0,
+        stock=0,
+        iva_incluido=False,
+    )
+    assert producto.precio_sin_iva == 10.0
+    assert producto.precio_con_iva is None

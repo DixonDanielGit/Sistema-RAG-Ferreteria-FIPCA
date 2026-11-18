@@ -46,6 +46,7 @@ def test_obtener_detalle_producto_compone_origen_proveedor_y_ofertas(monkeypatch
         "ubicacion": "Pasillo 1",
         "actualizado_en": datetime(2026, 3, 1, 10),
         "observacion_comercial": "Precio especial para cliente frecuente",
+        "iva_incluido": False,
         "proveedor_id": 3,
         "proveedor_nombre": "Proveedor Uno",
         "proveedor_rif": "J-123",

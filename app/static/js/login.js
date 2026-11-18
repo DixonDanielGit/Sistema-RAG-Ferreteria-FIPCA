@@ -18,7 +18,7 @@
     if (parametros.has("expirada")) {
       Fipca.aviso(
         aviso,
-        "Su sesion expiro por inactividad. Vuelva a ingresar.",
+        "Su sesión terminó o dejó de ser válida. Vuelva a ingresar.",
         "info"
       );
     } else if (parametros.has("salida")) {

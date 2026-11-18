@@ -57,7 +57,7 @@ class Settings:
 
     nombre: str = "Sistema de Inventario y Buscador Comercial"
     empresa: str = "FERRE-INVERSIONES PEREZ C.A."
-    version: str = "1.0.0"
+    version: str = "1.2.0"
     desarrollador: str = "Dixon Bastias"
     desarrollador_github: str = "DixonDanielGit"
     entorno: str = field(default_factory=lambda: os.getenv("ENTORNO", "desarrollo").strip().lower())
@@ -82,8 +82,10 @@ class Settings:
         default_factory=lambda: os.getenv("JWT_SECRET", ""), repr=False
     )
     jwt_algoritmo: str = field(default_factory=lambda: os.getenv("JWT_ALGORITHM", "HS256"))
+    # 0 = la sesion no vence por tiempo: solo termina al cerrar sesion o al
+    # cerrar el navegador. Un valor mayor fija la vigencia en minutos (RF-01.3).
     jwt_expiracion_minutos: int = field(
-        default_factory=lambda: _entero("JWT_EXPIRACION_MINUTOS", 30)
+        default_factory=lambda: _entero("JWT_EXPIRACION_MINUTOS", 0)
     )
     jwt_emisor: str = field(default_factory=lambda: os.getenv("JWT_EMISOR", "ferreteria-fipca"))
 
@@ -153,6 +155,15 @@ class Settings:
         return bool(self.smtp_host and self.smtp_remitente)
 
     @property
+    def sesion_sin_vencimiento(self) -> bool:
+        """True cuando la sesion no vence por tiempo.
+
+        Con este valor la cookie es una cookie de sesion del navegador: vive
+        hasta que se cierre el navegador o el usuario cierre sesion.
+        """
+        return self.jwt_expiracion_minutos <= 0
+
+    @property
     def cookie_segura(self) -> bool:
         """En produccion la cookie solo viaja por HTTPS.
 
@@ -184,8 +195,11 @@ class Settings:
         elif self.es_produccion and secreto.startswith("cambia_esta_clave"):
             problemas.append("JWT_SECRET sigue siendo el valor de ejemplo")
 
-        if self.jwt_expiracion_minutos <= 0:
-            problemas.append("JWT_EXPIRACION_MINUTOS debe ser mayor que cero")
+        if self.jwt_expiracion_minutos < 0:
+            problemas.append(
+                "JWT_EXPIRACION_MINUTOS no puede ser negativo "
+                "(0 = sesion sin vencimiento)"
+            )
 
         if self.jwt_algoritmo not in {"HS256", "HS384", "HS512"}:
             problemas.append(

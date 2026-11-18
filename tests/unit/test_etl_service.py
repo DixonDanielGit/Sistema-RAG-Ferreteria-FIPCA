@@ -489,14 +489,13 @@ def test_pdf_sin_capa_de_texto_se_rechaza():
 
 
 def test_pdf_extrae_filas_con_cabecera_y_nombres_compuestos(monkeypatch):
-    class Pagina:
-        def extract_text(self):
-            return "Código Producto Precio\nSKU-1 Martillo acero 2,50"
-
-    class Lector:
-        pages = [Pagina()]
-
-    monkeypatch.setattr(etl_service, "PdfReader", lambda *_args, **_kwargs: Lector())
+    texto = "Código Producto Precio\nSKU-1 Martillo acero 2,50"
+    pagina = _pagina_plana_mock(texto)
+    monkeypatch.setattr(
+        etl_service,
+        "_cargar_pdf_en_paginas_planas",
+        lambda _contenido: (texto + "\n", [pagina]),
+    )
 
     productos, errores, _ = etl_service._extraer_pdf(b"pdf de prueba")
 
@@ -521,18 +520,16 @@ def test_pdf_extrae_tabla_con_codigo_descripcion_y_precio_al_final():
 
 
 def test_pdf_extrae_ficha_de_producto_con_precio_y_sku():
-    class Pagina:
-        def extract_text(self):
-            return (
-                "Abrazadera de riego 90mm x 1-1/2\n"
-                "Precio: $ 10,61\nSKU: G0800000197\n"
-                "Política ventas: descuento especial valido\n"
-                "Cantidad Disp.: 43\nDescuento: $ 1,00\n"
-                "IVA 16% incluido\nMarca: Imp"
-            )
+    texto = (
+        "Abrazadera de riego 90mm x 1-1/2\n"
+        "Precio: $ 10,61\nSKU: G0800000197\n"
+        "Política ventas: descuento especial valido\n"
+        "Cantidad Disp.: 43\nDescuento: $ 1,00\n"
+        "IVA 16% incluido\nMarca: Imp"
+    )
 
     productos, errores, _ = etl_service._extraer_pdf_fichas(
-        type("Lector", (), {"pages": [Pagina()]})()
+        [_pagina_plana_mock(texto)]
     )
 
     assert errores == 0
@@ -547,12 +544,8 @@ def test_pdf_extrae_ficha_de_producto_con_precio_y_sku():
 
 
 def test_pdf_no_inventa_si_el_iva_esta_incluido():
-    class Pagina:
-        def extract_text(self):
-            return "Martillo\nPrecio: $ 5,00\nSKU: M-01"
-
     productos, errores, _ = etl_service._extraer_pdf_fichas(
-        type("Lector", (), {"pages": [Pagina()]})()
+        [_pagina_plana_mock("Martillo\nPrecio: $ 5,00\nSKU: M-01")]
     )
 
     assert errores == 0
@@ -560,12 +553,8 @@ def test_pdf_no_inventa_si_el_iva_esta_incluido():
 
 
 def test_pdf_detecta_iva_expresamente_no_incluido():
-    class Pagina:
-        def extract_text(self):
-            return "Martillo\nPrecio: $ 5,00\nSKU: M-02\nIVA no incluido"
-
     productos, errores, _ = etl_service._extraer_pdf_fichas(
-        type("Lector", (), {"pages": [Pagina()]})()
+        [_pagina_plana_mock("Martillo\nPrecio: $ 5,00\nSKU: M-02\nIVA no incluido")]
     )
 
     assert errores == 0
@@ -573,25 +562,11 @@ def test_pdf_detecta_iva_expresamente_no_incluido():
 
 
 def test_pdf_agrupa_codigo_descripcion_y_precio_por_posicion():
-    class Caja:
-        width = 612
-
-    class Pagina:
-        mediabox = Caja()
-
-        def extract_text(self, visitor_text):
-            for x, texto in (
-                (32, "M1660"),
-                (180, 'MANGUERA RIEGO 60 PSI 3/8"'),
-                (513, "16,12"),
-            ):
-                visitor_text(
-                    texto, None, [1, 0, 0, 1, x, 431.9], None, 12
-                )
-
-    productos, errores, _ = etl_service._extraer_pdf_espacial(
-        type("Lector", (), {"pages": [Pagina()]})()
+    pagina = _pagina_de_palabras(
+        [[("M1660", 32), ('MANGUERA RIEGO 60 PSI 3/8"', 180), ("16,12", 513)]]
     )
+
+    productos, errores, _ = etl_service._extraer_pdf_espacial([pagina])
 
     assert errores == 0
     assert productos[0]["codigo"] == "M1660"
@@ -599,30 +574,22 @@ def test_pdf_agrupa_codigo_descripcion_y_precio_por_posicion():
 
 
 def test_pdf_espacial_lee_dos_columnas_por_linea_sin_mezclarlas():
-    class Caja:
-        width = 595.2
-
-    class Pagina:
-        mediabox = Caja()
-
-        def extract_text(self, visitor_text):
-            # Una sola linea visual con dos productos: antes se guardaba uno
-            # solo, con el nombre de una columna y el precio de la otra.
-            for x, texto in (
-                (15.2, "U16"),
-                (102.6, "16MM"),
-                (149.2, '3/8"'),
-                (229.9, "1,02"),
-                (302.4, "AM1612"),
-                (390.2, "16MM"),
-                (438.1, '1/2"'),
-                (518.1, "2,55"),
-            ):
-                visitor_text(texto, None, [1, 0, 0, 1, x, 631.7], None, 12)
-
-    productos, errores, _ = etl_service._extraer_pdf_espacial(
-        type("Lector", (), {"pages": [Pagina()]})()
+    pagina = _pagina_de_palabras(
+        [
+            [
+                ("U16", 15.2),
+                ("16MM", 102.6),
+                ('3/8"', 149.2),
+                ("1,02", 229.9),
+                ("AM1612", 302.4),
+                ("16MM", 390.2),
+                ('1/2"', 438.1),
+                ("2,55", 518.1),
+            ]
+        ]
     )
+
+    productos, errores, _ = etl_service._extraer_pdf_espacial([pagina])
 
     assert errores == 0
     assert {producto["codigo"] for producto in productos} == {"U16", "AM1612"}
@@ -635,18 +602,16 @@ def test_pdf_espacial_lee_dos_columnas_por_linea_sin_mezclarlas():
 
 
 def test_pdf_combina_estrategias_para_no_perder_paginas(monkeypatch):
-    class Pagina:
-        def extract_text(self):
-            return "CODIGO DESCRIPCION PRECIO\nSKU-01 Martillo 1,00"
-
-    class Lector:
-        pages = [Pagina()]
-
-    monkeypatch.setattr(etl_service, "PdfReader", lambda *_args, **_kwargs: Lector())
+    texto = "CODIGO DESCRIPCION PRECIO\nSKU-01 Martillo 1,00"
+    monkeypatch.setattr(
+        etl_service,
+        "_cargar_pdf_en_paginas_planas",
+        lambda _contenido: (texto + "\n", [_pagina_plana_mock(texto)]),
+    )
     monkeypatch.setattr(
         etl_service,
         "_extraer_pdf_fichas",
-        lambda _lector: (
+        lambda _paginas: (
             [
                 {
                     "codigo": "SKU-02",
@@ -1612,7 +1577,8 @@ def test_upsert_no_actualiza_stock_y_conserva_proveedor_y_moneda(monkeypatch):
     assert capturado["valores"][0][0] == 5
     assert capturado["valores"][0][1] == 17
     assert capturado["valores"][0][6] == Decimal("16.00")
-    assert capturado["valores"][0][9] == "USD"
+    assert capturado["valores"][0][9] is None
+    assert capturado["valores"][0][10] == "USD"
 
 
 def test_migracion_etl_es_idempotente_y_sin_dependencia_fk_usuario():

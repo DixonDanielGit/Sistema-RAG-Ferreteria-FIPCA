@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import pytest
 
+from app.config import get_settings
+
 pytestmark = pytest.mark.usefixtures("usuarios_limpios")
 
 LOGIN = "/api/v1/auth/login"
@@ -41,9 +43,30 @@ class TestLogin:
         cuerpo = respuesta.json()
         assert cuerpo["token_type"] == "bearer"
         assert cuerpo["access_token"].count(".") == 2
-        assert cuerpo["expira_en"] > 0
+        if get_settings().sesion_sin_vencimiento:
+            # Sin vencimiento no se anuncia caducidad: la sesion vive hasta el
+            # cierre de sesion o el cierre del navegador.
+            assert cuerpo["expira_en"] is None
+        else:
+            assert cuerpo["expira_en"] > 0
         assert cuerpo["usuario"]["usuario"] == cuenta["usuario"]
         assert cuerpo["usuario"]["rol"] == "admin"
+
+    def test_login_sin_vencimiento_usa_cookie_de_sesion(self, cliente, crear_cuenta):
+        """Sin vencimiento la cookie no lleva Max-Age: se descarta al cerrar el
+        navegador, no por tiempo."""
+        cuenta = crear_cuenta()
+
+        respuesta = cliente.post(
+            LOGIN, json={"identificador": cuenta["usuario"], "password": cuenta["password"]}
+        )
+
+        assert respuesta.status_code == 200
+        cabeceras = respuesta.headers.get_list("set-cookie")
+        cookies = " ".join(cabeceras).lower()
+        assert cookies  # hay cookies de sesion
+        if get_settings().sesion_sin_vencimiento:
+            assert "max-age" not in cookies
 
     def test_la_respuesta_no_expone_el_hash(self, cliente, crear_cuenta):
         cuenta = crear_cuenta()

@@ -2,7 +2,7 @@
 
 Rutas:
 
-* ``POST /api/v1/auth/login``      -> entrega un JWT con expiracion.
+* ``POST /api/v1/auth/login``      -> entrega un JWT (con o sin expiracion).
 * ``POST /api/v1/auth/register``   -> alta de cuentas (administrador).
 * ``GET  /api/v1/auth/me``         -> datos de la cuenta autenticada.
 * ``POST /api/v1/auth/logout``     -> cierra la sesion del lado del cliente.
@@ -1151,8 +1151,9 @@ def logout(
 ) -> MensajeRespuesta:
     """Registra el cierre de sesion.
 
-    El token es autocontenido: el cliente debe descartarlo. La expiracion del
-    JWT acota el tiempo maximo de una sesion olvidada (RF-01.3).
+    El token es autocontenido: el cliente debe descartarlo. Con
+    ``JWT_EXPIRACION_MINUTOS=0`` la sesion no vence por tiempo y termina aqui o
+    al cerrar el navegador (la cookie no lleva ``Max-Age``).
     """
     sesion.borrar_cookies_sesion(respuesta)
     registrar_evento(request, f"cierre de sesion ({usuario['usuario']})", id_usuario=usuario["id"])

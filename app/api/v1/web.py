@@ -74,14 +74,21 @@ def _html(
 
     if nueva:
         config = get_settings()
+        # La cookie CSRF acompana a la sesion: si esta no vence, tampoco la
+        # cookie, que se descarta al cerrar el navegador.
+        vigencia = (
+            {}
+            if config.sesion_sin_vencimiento
+            else {"max_age": MINUTOS_COOKIE_CSRF * 60}
+        )
         respuesta.set_cookie(
             config.cookie_csrf,
             csrf,
-            max_age=MINUTOS_COOKIE_CSRF * 60,
             httponly=False,
             secure=config.cookie_segura,
             samesite="lax",
             path="/",
+            **vigencia,
         )
 
     return respuesta

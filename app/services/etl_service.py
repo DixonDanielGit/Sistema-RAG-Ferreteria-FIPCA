@@ -41,7 +41,6 @@ logger = logging.getLogger("ferreteria.etl")
 EXTENSIONES_PERMITIDAS = frozenset({".pdf", ".xlsx", ".docx", ".txt"})
 MAX_ARCHIVO_MB = 100
 MAX_ARCHIVO_BYTES = MAX_ARCHIVO_MB * 1024 * 1024
-MAX_ARCHIVOS_INGESTA = 20
 
 
 def _limite_positivo(nombre: str, defecto: int) -> int:
@@ -56,6 +55,9 @@ def _limite_positivo(nombre: str, defecto: int) -> int:
     return numero if numero > 0 else defecto
 
 
+# Archivos por lote de ingesta. Se puede ampliar por entorno para lotes
+# grandes de catalogos.
+MAX_ARCHIVOS_INGESTA = _limite_positivo("ETL_MAX_ARCHIVOS", 50)
 # Filas de catalogo (productos u ofertas) por archivo. Se puede ampliar por
 # entorno para proveedores con listados muy extensos.
 MAX_FILAS_ARCHIVO = _limite_positivo("ETL_MAX_FILAS_ARCHIVO", 20_000)
@@ -109,6 +111,16 @@ SINONIMOS = {
     },
     "marca": {"marca", "fabricante", "brand", "manufacturer"},
     "descripcion": {"descripcion", "description", "detalle", "observacion", "notes"},
+    "presentacion": {
+        "presentacion",
+        "empaque",
+        "undpemp",
+        "pemp",
+        "ndpemp",
+        "unidadesporem",
+        "unidadesporempaque",
+        "porempaque",
+    },
     "descuentos": {"descuento", "descuentos", "discount", "discounts"},
     "iva": {"iva", "impuesto", "porcentajeiva", "tasaiva", "tax"},
     "iva_incluido": {"ivaincluido", "incluyeiva", "precioconiva"},
@@ -168,6 +180,10 @@ class _PaginaPlana:
     palabras: list[dict[str, Any]] = field(default_factory=list)
     rects: list[dict[str, Any]] = field(default_factory=list)
     lines: list[dict[str, Any]] = field(default_factory=list)
+    # Dibujos crudos de PyMuPDF (get_drawings). Se guardan aparte de
+    # ``rects``/``lines`` para poder leer las tarjetas enmarcadas y las
+    # rejillas de los catalogos, sin alterar las estrategias que ya existen.
+    dibujos: list[dict[str, Any]] = field(default_factory=list)
 
 
 def _palabras_a_texto(palabras_list: list[dict[str, Any]]) -> str:
@@ -255,7 +271,17 @@ def _cargar_pdf_en_paginas_planas(contenido: bytes) -> tuple[str, list[_PaginaPl
         # Dibujos: rects y lines
         rects_list: list[dict[str, Any]] = []
         lines_list: list[dict[str, Any]] = []
+        dibujos_list: list[dict[str, Any]] = []
         for dibujo in pagina.get_drawings() or []:
+            r = dibujo.get("rect")
+            if r is not None:
+                items = dibujo.get("items") or []
+                primer = str(items[0][0]) if items and items[0] else ""
+                dibujos_list.append({
+                    "tipo": str(dibujo.get("type") or ""),
+                    "item": primer,
+                    "x0": r.x0, "top": r.y0, "x1": r.x1, "bottom": r.y1,
+                })
             if dibujo.get("type") == "rect":
                 r = dibujo["rect"]
                 rects_list.append({
@@ -275,6 +301,7 @@ def _cargar_pdf_en_paginas_planas(contenido: bytes) -> tuple[str, list[_PaginaPl
             palabras=palabras_list,
             rects=rects_list,
             lines=lines_list,
+            dibujos=dibujos_list,
         ))
 
     doc.close()
@@ -295,6 +322,446 @@ def _normalizar_texto(valor: Any) -> str:
     if any(ord(caracter) < 32 and caracter not in "\t\r\n" for caracter in texto):
         raise ErrorIngesta("El texto contiene caracteres de control")
     return " ".join(texto.split())
+
+
+_TABLA_TILDES = str.maketrans("áéíóúüñÁÉÍÓÚÜÑ", "aeiouunAEIOUUN")
+
+
+def _sin_tildes(valor: str) -> str:
+    """Quita las tildes para comparar contra los patrones ("galon" = "galón")."""
+    return valor.translate(_TABLA_TILDES)
+
+
+# Rellenos que algunos catalogos escriben en la columna del nombre cuando la
+# ficha continua en otra fila ("-----", "---- ---", "***"). No son parte del
+# nombre del producto: separan el nombre base de la presentacion, la
+# referencia o el stock que vienen despues.
+PATRON_RELLENO_NOMBRE = re.compile(r"[-_*=~]{2,}")
+
+
+def _limpiar_nombre_producto(valor: Any) -> str:
+    """Devuelve el nombre base del producto, sin rellenos ni datos pegados.
+
+    Solo recorta cuando encuentra un separador repetido (dos o mas guiones,
+    guiones bajos, asteriscos, iguales o virgulillas). Los nombres normales se
+    conservan intactos: los que usan un guion simple o terminan en medidas
+    ("1/2", "S-400", "3M"), los que cierran con punto o dos puntos, y los que
+    son solo numeros (posibles modelos). Si el relleno ocupa todo el nombre, se
+    devuelve cadena vacia para rechazar la fila en vez de guardar un producto
+    sin nombre base.
+    """
+    nombre = _normalizar_texto(valor)
+    if not nombre:
+        return ""
+    relleno = PATRON_RELLENO_NOMBRE.search(nombre)
+    if relleno:
+        nombre = nombre[: relleno.start()].strip(" -_*=~")
+        nombre = " ".join(nombre.split())
+    return nombre
+
+
+PATRON_DECIMAL_EXTRA = re.compile(r"^\d+[.,]\d{2,}$")
+PATRON_ENTERO_EXTRA = re.compile(r"^\d+$")
+
+
+def _precio_coincide(token: str, precio: Any) -> bool:
+    try:
+        return _leer_precio(token) == precio
+    except ErrorIngesta:
+        return False
+
+
+def _quitar_numeros_extra_al_final(nombre: str, precio: Any = None) -> str:
+    """Descarta precios, referencias o empaques pegados al final del nombre.
+
+    En catalogos como TAMBOTORCA el lector por lineas une "REF" y "UND P/EMP"
+    al nombre: ``TORN. AUTO. C/PAN 12 X 3/4 16.77 300``. Solo se recortan
+    numeros que delatan ese origen:
+
+    - un decimal seguido de un entero (columna REF + UND P/EMP);
+    - un decimal de tres o mas cifras que empieza por cero (``0.045``);
+    - un decimal que coincide exactamente con el precio de esa fila.
+
+    Las medidas del producto, incluidas las que terminan en entero
+    (``... 12 X 3/4``) o en un decimal con otro valor (``ALAMBRE 0,50``), se
+    conservan.
+    """
+    tokens = nombre.split()
+    if len(tokens) < 2:
+        return nombre
+    if (
+        len(tokens) >= 3
+        and PATRON_DECIMAL_EXTRA.fullmatch(tokens[-2])
+        and PATRON_ENTERO_EXTRA.fullmatch(tokens[-1])
+    ):
+        return " ".join(tokens[:-2])
+    ultimo = tokens[-1]
+    if not PATRON_DECIMAL_EXTRA.fullmatch(ultimo):
+        return nombre
+    decimales = ultimo.replace(",", ".").split(".", 1)[1]
+    if ultimo.startswith(("0.", "0,")) and len(decimales) >= 3:
+        return " ".join(tokens[:-1])
+    if _precio_coincide(ultimo, precio):
+        return " ".join(tokens[:-1])
+    return nombre
+
+
+# --- Validacion del nombre comercial ---------------------------------------
+# Varios catalogos escriben en la columna del nombre la presentacion ("Tambor
+# 220 Kg"), la cantidad ("100"), el empaque ("PZA") o directamente el precio
+# ("4,13"). Eso no es un nombre de producto: si se guarda, el buscador no
+# encuentra nada y el nombre real se pierde. Estas reglas se aplican una sola
+# vez, al final de la extraccion, y son las mismas que usa el upsert para no
+# pisar un nombre bueno con uno malo.
+
+UNIDADES_NOMBRE = (
+    "l|lt|lts|litro|litros|ml|cc|cm3|m3|kg|kgs|kilo|kilos|g|gr|grs|gramos|"
+    "gal|galon|galones|gl|oz|onz|lb|lbs|pza|pzas|pz|un|und|uni|unid|"
+    "m|mt|mts|m2|cm|mm|pulg|pulgada|pulgadas|ton|hp|kw|w|v|a|bar|psi|rpm|mic"
+)
+_NUMERO_NOMBRE = r"\d+(?:[.,]\d+)?"
+PATRON_SOLO_NUMERO = re.compile(r"^[\d.,/%$\s]+$")
+PATRON_MEDIDA_SOLA = re.compile(
+    rf"^[(\[]?\s*(?:{_NUMERO_NOMBRE}\s*(?:{UNIDADES_NOMBRE})\b"
+    rf"|(?:{UNIDADES_NOMBRE})\s*{_NUMERO_NOMBRE})[)\]]?$",
+    re.IGNORECASE,
+)
+# Igual que el anterior, pero exige espacio en la forma "unidad numero". Para
+# un codigo rotulado en su propia columna ("G0001", "M0024", "A030000271") no
+# hay espacio, y esas letras son el codigo, no una unidad de medida.
+PATRON_MEDIDA_CODIGO = re.compile(
+    rf"^[(\[]?\s*(?:{_NUMERO_NOMBRE}\s*(?:{UNIDADES_NOMBRE})\b"
+    rf"|(?:{UNIDADES_NOMBRE})\s+{_NUMERO_NOMBRE})[)\]]?$",
+    re.IGNORECASE,
+)
+ENVASES_NOMBRE = (
+    "tambor|tambores|paila|pailas|garrafa|garrafas|garrafon|saco|sacos|"
+    "litro|litros|granel|galon|galones|gal|caja|cajas|bolsa|bolsas|cubeta|"
+    "cubetas|balde|baldes|juego|juegos|"
+    "bidon|bidones|rollo|rollos|lata|latas|pote|potes|frasco|frascos|"
+    "envase|envases|botella|botellas|paquete|paquetes|display|blister|"
+    "estuche|estuches|unidad|unidades"
+)
+PATRON_SOLO_PRESENTACION = re.compile(
+    rf"^(?:{ENVASES_NOMBRE})(?:\s+(?:de|con))?(?:\s+{_NUMERO_NOMBRE})?"
+    rf"(?:\s*(?:{UNIDADES_NOMBRE}))?[.\s)\]]*$",
+    re.IGNORECASE,
+)
+PATRON_SOLO_ETIQUETA = re.compile(
+    r"^(?:pza|pzas|pz|und|unid|unidad|unidades|jgo|juego|juegos|par|pares|"
+    r"docena|docenas|prc\.?:?|precio|precios|disponible|existencia|cantidad|"
+    r"marca|codigo|referencia|presentacion|presentaciones|empaque|empaques|"
+    r"venta\s+minima|oferta|contenido|tarifa|pvp|imagen|foto|modelo|"
+    r"observacion(?:es)?|nota(?:s)?|para|con|de|del|la|el|los|las|y)$",
+    re.IGNORECASE,
+)
+PATRON_ETIQUETA_LINEA = re.compile(
+    r"^(?:presentaci[oó]n(?:es)?|empaque(?:s)?|venta\s+m[ií]nima|oferta|"
+    r"disponible|existencia|cantidad|precio(?:s)?|pvp|tarifa|marca|"
+    r"unidad(?:es)?|medida(?:s)?|contenido|descripci[oó]n(?:es)?|"
+    r"c[oó]digo(?:s)?|referencia|ref\.?|sku|imagen|foto|modelo|"
+    r"observaci[oó]n(?:es)?|nota(?:s)?)(?:\s*[:.]|$)",
+    re.IGNORECASE,
+)
+# Encabezados que abren un renglon sin ser el nombre del producto. A
+# diferencia del patron anterior no exigen ":" ni fin de linea, porque el
+# valor de la columna viene pegado ("Empaque PAQ-12", "Presentacion XL").
+PATRON_ETIQUETA_INICIO = re.compile(
+    r"^(?:presentaci[oó]n(?:es)?|empaque(?:s)?|venta\s+m[ií]nima|venta\b|"
+    r"oferta\b|min\.?\s*(?:venta|emp)|precio(?:s)?|prc\.?|pvp|tarifa|"
+    r"volta(?:je|ge)|corriente|carga\s+m[aá]x\w*|disponible|existencia|"
+    r"cantidad|marca|unidad(?:es)?|medida(?:s)?|contenido|"
+    r"descripci[oó]n(?:es)?|c[oó]digo(?:s)?|sku|imagen|foto|modelo|"
+    r"observaci[oó]n(?:es)?|nota(?:s)?)\b",
+    re.IGNORECASE,
+)
+# Etiquetas con dos puntos que delatan texto de ficha ("CARGA Prc:", "Precio:").
+PATRON_ETIQUETA_DENTRO = re.compile(
+    r"\b(?:prc|precio(?:s)?|marca|ref|cod\.?|c[oó]digo|medida|unidad|"
+    r"cantidad|existencia|disponible|carga\s+m[aá]x\w*)\s*:",
+    re.IGNORECASE,
+)
+# Encabezado de empaque en parentesis ("(1X40= 40UND)", "1X50= 50UND").
+PATRON_PAQUETE_LINEA = re.compile(
+    r"^[\[(]?\s*\d+\s*[xX]\s*\d+(?:\s*[xX]\s*\d+)*[=)]", re.IGNORECASE
+)
+# Un codigo puede ser numerico (100150, 0630001000-3), pero nunca un precio
+# decimal ni una medida que se colo en esa columna.
+PATRON_CODIGO_DECIMAL = re.compile(r"^\d{1,3}(?:[.,]\d{3})*[.,]\d{1,2}$")
+# Un nombre que en realidad es un codigo de producto ("1100063019A3",
+# "UTH1153256"): el lector puso el codigo en la columna del nombre.
+PATRON_NOMBRE_CODIGO = re.compile(r"^[A-Z]{0,4}\d{4,}[A-Z0-9]{0,4}$", re.IGNORECASE)
+# Cuantas lineas hacia atras se busca el nombre del producto cuando la ficha
+# solo trae la presentacion (catalogos con varias presentaciones por nombre).
+MAX_LINEAS_HERENCIA_NOMBRE = 12
+
+
+def motivo_nombre_invalido(valor: Any) -> str | None:
+    """Explica por que un texto no sirve como nombre de producto.
+
+    Devuelve ``None`` cuando el texto si es un nombre comercial. Los motivos
+    posibles son ``vacio``, ``largo``, ``sin_letras``, ``parentesis``,
+    ``precio``, ``medida``, ``presentacion`` y ``etiqueta``.
+    """
+    texto = " ".join(_texto(valor).split())
+    if not texto:
+        return "vacio"
+    if len(texto) > 255:
+        return "largo"
+    if not re.search(r"[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]", texto):
+        return "sin_letras"
+    if texto.count("(") != texto.count(")"):
+        return "parentesis"
+    # Las tildes no cambian el motivo: "Galón" y "Galon" son una presentacion.
+    plano = _sin_tildes(texto)
+    if PATRON_SOLO_NUMERO.fullmatch(plano):
+        return "precio"
+    if PATRON_NOMBRE_CODIGO.fullmatch(plano):
+        return "codigo"
+    if PATRON_MEDIDA_SOLA.fullmatch(plano):
+        return "medida"
+    if PATRON_SOLO_PRESENTACION.fullmatch(plano):
+        return "presentacion"
+    if PATRON_SOLO_ETIQUETA.fullmatch(plano):
+        return "etiqueta"
+    # "Empaque BULTO-12", "Venta Minima 3,00", "Presentacion CAJA": son
+    # encabezados de columna, no nombres de producto.
+    if PATRON_ETIQUETA_LINEA.match(plano):
+        return "etiqueta"
+    if PATRON_ETIQUETA_INICIO.match(plano):
+        return "etiqueta"
+    if PATRON_ETIQUETA_DENTRO.search(plano):
+        return "etiqueta"
+    if PATRON_PAQUETE_LINEA.match(plano):
+        return "etiqueta"
+    return None
+
+
+def nombre_valido_producto(valor: Any) -> bool:
+    """Un texto utilizable como nombre comercial del producto."""
+    return motivo_nombre_invalido(valor) is None
+
+
+def motivo_codigo_invalido(valor: Any) -> str | None:
+    """Explica por que un texto no sirve como codigo de producto.
+
+    Un codigo real puede ser solo numerico (``100150``) o alfanumerico
+    (``SF-70042``). Lo que nunca es un codigo es un precio con decimales
+    (``20.00``), una medida (``4GAL``, ``140MIC``) o un codigo con espacios,
+    que delata que el lector pego el nombre en esa columna.
+    """
+    texto = _normalizar_texto(valor)
+    if not texto:
+        return "vacio"
+    if len(texto) > 50 or any(caracter.isspace() for caracter in texto):
+        return "formato"
+    if PATRON_CODIGO_DECIMAL.fullmatch(texto):
+        return "precio"
+    if PATRON_MEDIDA_PDF.fullmatch(texto) or PATRON_MEDIDA_SOLA.fullmatch(texto):
+        return "medida"
+    if PATRON_SOLO_PRESENTACION.fullmatch(texto):
+        return "presentacion"
+    return None
+
+
+def _token_codigo(texto: str) -> str | None:
+    """Primer token del texto que parece un codigo de catalogo."""
+    for token in texto.split():
+        limpio = token.strip(" ,;:")
+        if len(limpio) < 4 or not any(c.isdigit() for c in limpio):
+            continue
+        if PATRON_CODIGO_DECIMAL.fullmatch(limpio):
+            continue
+        if (
+            PATRON_MEDIDA_PDF.fullmatch(limpio)
+            or PATRON_MEDIDA_SOLA.fullmatch(limpio)
+        ):
+            continue
+        return limpio
+    return None
+
+
+def _separar_codigo_y_nombre(codigo: Any, nombre: Any) -> tuple[str, str]:
+    """Separa un codigo que trae el nombre pegado y recupera ese nombre.
+
+    Algunos lectores de tarjetas guardan ``0632510000-3 ALCAYATA TIPO L 2`` en
+    la columna del codigo y dejan la cantidad (``12``) como nombre. Aqui el
+    codigo queda en su token y el texto sobrante se propone como nombre, pero
+    solo se usa cuando el nombre actual no sirve.
+    """
+    texto = " ".join(_texto(codigo).split())
+    actual = " ".join(_texto(nombre).split())
+    if " " not in texto:
+        return texto, actual
+    token = _token_codigo(texto)
+    if token is None:
+        return texto, actual
+    partes = texto.split()
+    indice = partes.index(token)
+    sobrante = " ".join(partes[:indice] + partes[indice + 1 :]).strip(" -_.,;:")
+    if not nombre_valido_producto(actual) and nombre_valido_producto(sobrante):
+        return token, sobrante
+    return token, actual
+
+
+def _unificar_codigos_extraidos(
+    productos: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], int]:
+    """Deja una sola ficha por codigo, conservando la mas completa.
+
+    Un mismo producto puede llegar dos veces si dos lectores lo interpretaron
+    distinto (por ejemplo, uno con el nombre pegado al codigo). Como el upsert
+    de la base va por codigo, sin esta union la ficha pobre reemplazaria a la
+    buena.
+    """
+    unicos: dict[str, dict[str, Any]] = {}
+    for producto in productos:
+        clave = producto["codigo"].upper()
+        previo = unicos.get(clave)
+        if previo is None:
+            unicos[clave] = producto
+            continue
+        actual_puntaje = (
+            sum(
+                bool(producto.get(campo))
+                for campo in ("nombre", "marca", "descripcion")
+            ),
+            len(producto.get("nombre") or ""),
+        )
+        previo_puntaje = (
+            sum(
+                bool(previo.get(campo))
+                for campo in ("nombre", "marca", "descripcion")
+            ),
+            len(previo.get("nombre") or ""),
+        )
+        if actual_puntaje > previo_puntaje:
+            elegido, complemento = producto, previo
+        else:
+            elegido, complemento = previo, producto
+        for campo, valor in complemento.items():
+            if elegido.get(campo) is None and valor is not None:
+                elegido[campo] = valor
+        unicos[clave] = elegido
+    return list(unicos.values()), len(productos) - len(unicos)
+
+
+def _normalizar_nombres_extraidos(
+    productos: list[dict[str, Any]],
+    filas_error: int,
+    detalles: list[str],
+) -> tuple[list[dict[str, Any]], int, list[str]]:
+    """Repara y valida codigo y nombre antes de guardar el catalogo.
+
+    Se hace al final, despues de unir las estrategias, para no alterar la
+    eleccion de ficha ni los precios que ya funcionaban. Aqui se separa el
+    codigo que trae el nombre pegado, se recupera el nombre desde la
+    descripcion y se descartan las filas cuyo nombre o codigo no sirven: nunca
+    se guarda un producto con nombre inventado. Al final se unifican los
+    codigos repetidos.
+    """
+    limpios: list[dict[str, Any]] = []
+    sin_nombre = 0
+    codigo_invalido = 0
+    duplicados = 0
+    heredados = 0
+    # Codigos que si sirven: sirven para detectar una fila cuyo "nombre" es en
+    # realidad el codigo de otro producto (lector con las columnas corridas).
+    codigos = {
+        _normalizar_texto(_separar_codigo_y_nombre(p.get("codigo"), p.get("nombre"))[0])
+        for p in productos
+    }
+    codigos.discard("")
+    ultimo_nombre: str | None = None
+    for producto in productos:
+        codigo, nombre = _separar_codigo_y_nombre(
+            producto.get("codigo"), producto.get("nombre")
+        )
+        nombre = _quitar_numeros_extra_al_final(
+            _limpiar_nombre_producto(nombre),
+            producto.get("precio"),
+        )
+        motivo = motivo_nombre_invalido(nombre)
+        if motivo is not None:
+            # La fila cuyo "nombre" es el codigo de otra fila es una lectura
+            # duplicada con las columnas corridas: se descarta y la ficha
+            # buena (que ya trae el nombre) se conserva.
+            if motivo == "codigo" and _normalizar_texto(nombre) in codigos:
+                duplicados += 1
+                continue
+            descripcion = producto.get("descripcion")
+            if nombre_valido_producto(descripcion):
+                nombre = _quitar_numeros_extra_al_final(
+                    _limpiar_nombre_producto(descripcion),
+                    producto.get("precio"),
+                )
+        motivo = motivo_nombre_invalido(nombre)
+        if (
+            motivo is not None
+            and ultimo_nombre is not None
+            and motivo in {"vacio", "sin_letras", "codigo"}
+        ):
+            # Renglon con el nombre en blanco o con guiones ("---"): hereda el
+            # nombre del producto anterior del mismo bloque.
+            nombre = ultimo_nombre
+            heredados += 1
+        if not nombre_valido_producto(nombre):
+            sin_nombre += 1
+            continue
+        motivo_codigo = motivo_codigo_invalido(codigo)
+        if (
+            motivo_codigo == "medida"
+            and producto.get("codigo_rotulado")
+            and PATRON_MEDIDA_CODIGO.fullmatch(_normalizar_texto(codigo)) is None
+        ):
+            # "G0001" o "A030000271" vienen de una columna "Codigo:" propia: la
+            # letra inicial es el codigo, no una unidad de medida.
+            motivo_codigo = None
+        if motivo_codigo is not None:
+            codigo_invalido += 1
+            continue
+        producto["codigo"] = codigo
+        producto["nombre"] = nombre
+        if motivo_nombre_invalido(producto.get("descripcion")) in {
+            "precio",
+            "sin_letras",
+            "vacio",
+        }:
+            # La descripcion guarda notas del catalogo ("Venta Minima 3,00",
+            # "se vende por unidad"), por eso solo se limpia si es un numero.
+            producto["descripcion"] = None
+        ultimo_nombre = nombre
+        limpios.append(producto)
+    limpios, unificados = _unificar_codigos_extraidos(limpios)
+    if sin_nombre:
+        filas_error += sin_nombre
+        detalles = [
+            *detalles,
+            f"{sin_nombre} fila(s) sin nombre util se descartaron",
+        ]
+    if codigo_invalido:
+        filas_error += codigo_invalido
+        detalles = [
+            *detalles,
+            f"{codigo_invalido} fila(s) con codigo invalido se descartaron",
+        ]
+    if heredados:
+        detalles = [
+            *detalles,
+            f"{heredados} fila(s) heredaron el nombre del producto anterior",
+        ]
+    if duplicados:
+        detalles = [
+            *detalles,
+            f"{duplicados} fila(s) con el codigo en la columna del nombre "
+            "se descartaron",
+        ]
+    if unificados:
+        detalles = [
+            *detalles,
+            f"{unificados} codigo(s) duplicado(s) se unificaron",
+        ]
+    return limpios, filas_error, detalles[:MAX_ERRORES_DETALLE]
 
 
 def _clave(valor: Any) -> str:
@@ -323,13 +790,44 @@ def _es_fila_de_cabecera(fila: Iterable[Any]) -> bool:
     return False
 
 
+def _cabecera_ref_tabla(claves: list[str]) -> dict[str, int] | None:
+    """Mapea la tabla CODIGO / DESCRIPCION / REF / UND P/EMP / PRECIO UNIT.
+
+    Es el formato de TAMBOTORCA y de otros catalogos de tornilleria: ``REF`` es
+    el precio del empaque y ``PRECIO UNIT`` el precio por unidad. Aqui el
+    ``REF`` es el precio y el unitario se guarda en la descripcion, porque el
+    nombre lo trae la columna DESCRIPCION.
+    """
+    if not any(clave.startswith("ref") for clave in claves):
+        return None
+    if not any("preciounit" in clave for clave in claves):
+        return None
+    if "codigo" in claves and "descripcion" in claves:
+        # CODIGO | DESCRIPCION | REF | UND P/EMP | PRECIO UNIT
+        return {
+            "codigo": 0,
+            "nombre": 1,
+            "precio": 2,
+            "presentacion": 3,
+            "precio_unitario": 4,
+        }
+    if "codigo" in claves and "medida" in claves:
+        # CODIGO | MEDIDA | PRECIO UNITARIO | REF X 100 UND
+        return {"codigo": 0, "nombre": 1, "precio_unitario": 2, "precio": 3}
+    return None
+
+
 def _campos_de_cabecera(fila: Iterable[Any]) -> dict[str, int]:
     """Devuelve los campos reconocidos en una fila, aunque falten obligatorios."""
     valores = list(fila)
+    claves = [_clave(valor) for valor in valores]
+    familia_ref = _cabecera_ref_tabla(claves)
+    if familia_ref is not None:
+        return familia_ref
     columnas: dict[str, int] = {}
     precios: list[int] = []
     for indice, valor in enumerate(valores):
-        clave = _clave(valor)
+        clave = claves[indice]
         campo = _POR_SINONIMO.get(clave)
         if campo is None:
             if clave.startswith(("codigo", "cod", "sku", "referencia")):
@@ -451,6 +949,8 @@ def _producto_desde_fila(
         nombre = _normalizar_texto(obtener("nombre"))
         marca = _normalizar_texto(obtener("marca")) or None
         descripcion = _normalizar_texto(obtener("descripcion")) or None
+        presentacion = _normalizar_texto(obtener("presentacion")) or None
+        precio_unitario = _normalizar_texto(obtener("precio_unitario"))
     except ErrorIngesta as exc:
         raise ErrorIngesta(f"Fila {numero_fila}: {exc}") from exc
     if not codigo or not nombre:
@@ -478,12 +978,17 @@ def _producto_desde_fila(
         "precio": precio,
         "descuentos": descuentos,
         "descripcion": descripcion,
+        **({"presentacion": presentacion} if presentacion else {}),
         **(
             {"descuento_oferta": descuentos}
             if _texto(descuento)
             else {}
         ),
     }
+    # El precio unitario de la tabla (columna PRECIO UNIT) va a la descripcion,
+    # porque el nombre y el precio del empaque ya tienen su columna.
+    if precio_unitario and not producto["descripcion"]:
+        producto["descripcion"] = f"Precio unitario: {precio_unitario}"
     cantidad_disponible = obtener("cantidad_disponible_proveedor")
     if _texto(cantidad_disponible):
         try:
@@ -1076,7 +1581,7 @@ PATRON_NO_CODIGO_TEXTO = re.compile(
 )
 ETIQUETAS_PDF = frozenset(
     {
-        "cod", "codigo", "codigos", "sku", "referencia", "ref", "item",
+        "cod", "codigo", "codigos", "sku", "referencia", "ref", "item", "prc",
         "descripcion", "descripciones", "producto", "articulo", "imagen",
         "precio", "precios", "pvp", "bs", "bsf", "usd", "medida", "medidas",
         "unidad", "unidades", "cantidad", "disponible", "marca",
@@ -1166,6 +1671,11 @@ def _es_codigo_pdf(valor: str) -> bool:
     texto = valor.strip()
     if not PATRON_CODIGO_PDF.fullmatch(texto):
         return False
+    # Un decimal con uno o dos decimales es un precio, nunca un codigo.
+    # Aceptarlo inventaba filas en catalogos con columnas "Uni/Pack" y precio
+    # (por ejemplo, codigo "20.00" con nombre "PZA 5").
+    if PATRON_CODIGO_DECIMAL.fullmatch(texto):
+        return False
     # Rechazar textos que claramente no son codigos (fechas, telefonos,
     # medidas con formato 14X1/2, etc.)
     if PATRON_NO_CODIGO_TEXTO.fullmatch(texto):
@@ -1177,6 +1687,24 @@ def _es_codigo_pdf(valor: str) -> bool:
     # "U16" o "TA20" son codigos validos; "16" o "110" son medidas. Los
     # codigos puramente numericos se aceptan solo si son largos (10102006).
     if not tiene_letra and len(texto) < 5:
+        return False
+    return PATRON_MEDIDA_PDF.fullmatch(texto) is None
+
+
+def _es_codigo_cuadro_pdf(valor: str) -> bool:
+    """Codigo dentro de una tarjeta etiquetada "CODIGO".
+
+    Ahi el valor despues de la etiqueta es el codigo por definicion, asi que se
+    admiten codigos puramente numericos y largos (los 12 digitos de TAMBOTORCA),
+    que fuera de ese contexto se confunden con telefonos. Se sigue rechazando
+    una medida y un precio decimal.
+    """
+    texto = valor.strip()
+    if not PATRON_CODIGO_PDF.fullmatch(texto):
+        return False
+    if not any(caracter.isdigit() for caracter in texto):
+        return False
+    if PATRON_CODIGO_DECIMAL.fullmatch(texto):
         return False
     return PATRON_MEDIDA_PDF.fullmatch(texto) is None
 
@@ -1355,9 +1883,9 @@ def _ficha_tarjeta_pdf(
         if PATRON_ETIQUETA_CODIGO.match(primero):
             if codigo is None and len(tokens) > 1:
                 unido = "".join(tokens[1:])
-                if _es_codigo_pdf(unido):
+                if _es_codigo_cuadro_pdf(unido):
                     codigo = unido
-                elif _es_codigo_pdf(tokens[1]):
+                elif _es_codigo_cuadro_pdf(tokens[1]):
                     codigo = tokens[1]
             continue
         if PATRON_ETIQUETA_PRECIO.match(primero):
@@ -2119,6 +2647,10 @@ def _es_titulo_pdf(valor: str) -> bool:
     clave = _clave(texto)
     if not clave or clave in ETIQUETAS_PDF:
         return False
+    # "Galones", "Pailas", "Litros" son presentaciones, no secciones: no deben
+    # encabezar un bloque ni colarse en el nombre del producto.
+    if motivo_nombre_invalido(texto) is not None:
+        return False
     return not any(palabra in clave for palabra in PALABRAS_NO_TITULO)
 
 
@@ -2174,9 +2706,23 @@ def _repartir_por_banda(
 
 def _ficha_pdf(
     tokens: list[tuple[float, str]],
-) -> tuple[str, str | None, str] | None:
-    """Separa (codigo, descripcion, precio) dentro de una columna."""
-    codes = [indice for indice, (_x, texto) in enumerate(tokens) if _es_codigo_pdf(texto)]
+) -> tuple[str, str | None, str, str] | None:
+    """Separa (codigo, descripcion, precio, texto previo) en una columna.
+
+    El texto previo es lo que viene antes del codigo en la misma linea. Varios
+    catalogos escriben ahi el nombre del producto ("- SikaCem Fluidicante
+    100150 Garrafa 4,5 Kg $54,34"); se devuelve para poder recuperarlo cuando
+    la columna de la descripcion solo trae la presentacion.
+    """
+    codes = [
+        indice
+        for indice, (_x, texto) in enumerate(tokens)
+        if _es_codigo_pdf(texto)
+        # Un decimal con uno o dos decimales es un precio, nunca un codigo.
+        # Aceptarlo inventaba filas en catalogos con columnas "Uni/Pack" y
+        # precio (por ejemplo, codigo "20.00" con nombre "PZA 5").
+        and PATRON_CODIGO_DECIMAL.fullmatch(texto) is None
+    ]
     if not codes:
         return None
     primero = codes[0]
@@ -2192,11 +2738,209 @@ def _ficha_pdf(
         for _x, texto in tokens[primero + 1 : precio]
         if not _es_etiqueta_pdf(texto)
     ]
+    previo = " ".join(
+        texto for _x, texto in tokens[:primero] if not _es_etiqueta_pdf(texto)
+    ).strip(" -_.,;:")
     return (
         tokens[primero][1],
         " ".join(descripcion) or None,
         tokens[precio][1],
+        previo,
     )
+
+
+PATRON_LINEA_NO_NOMBRE = re.compile(
+    r"^(?:distribuidor|lista\s+de\s+precios|precios?\b|fecha|rif|telefono|"
+    r"correo|www\.|https?:|banco|deposito|gaceta|decreto|nota\b|incluye\b|"
+    r"la\s+bateria|el\s+cargador|disponible\b|codigo\b)",
+    re.IGNORECASE,
+)
+# Notas del catalogo que pertenecen a la descripcion del producto, no al
+# nombre: "Venta Minima 3,00", "Se vende por unidad", "Minimo de compra 5".
+PATRON_NOTA_DESCRIPCION = re.compile(
+    r"^\s*(?:venta\s+m[ií]nima|m[ií]nimo\s+(?:de\s+)?(?:compra|venta)|"
+    r"m[ií]nima\s+venta|se\s+vende\s+por|precio\s+por\s+unidad|"
+    r"por\s+unidad|unidad(?:es)?\s+m[ií]nimas?)\b",
+    re.IGNORECASE,
+)
+# El catalogo aclara si sus precios incluyen IVA o no. Se aplica a todos los
+# productos del archivo, como la nota de SIKA ("Lista de precio no incluye IVA").
+PATRON_IVA_NO_INCLUIDO = re.compile(
+    r"(?:no\s+incluye\s+(?:el\s+)?iva|iva\s+no\s+incluid\w*|"
+    r"precios?\s*\+\s*iva|m[aá]s\s+iva|sin\s+iva|"
+    r"no\s+incluye\s+impuesto)",
+    re.IGNORECASE,
+)
+PATRON_IVA_INCLUIDO = re.compile(
+    r"(?:iva\s+incluid\w*|incluye\s+(?:el\s+)?iva|"
+    r"precios?\s+(?:ya\s+)?incluyen\s+(?:el\s+)?iva|impuesto\s+incluido)",
+    re.IGNORECASE,
+)
+
+
+def _iva_del_catalogo_pdf(texto: str) -> bool | None:
+    """True/False si el catalogo aclara el IVA; ``None`` si no lo menciona."""
+    if PATRON_IVA_NO_INCLUIDO.search(texto):
+        return False
+    if PATRON_IVA_INCLUIDO.search(texto):
+        return True
+    return None
+
+
+def _texto_linea_pdf(tokens: list[tuple[float, str]]) -> str:
+    """Texto de un renglon, sin etiquetas ni espacios de sobra."""
+    return " ".join(texto for _x, texto in tokens if texto).strip()
+
+
+def _nota_de_banda_pdf(
+    columnas_linea: list[tuple[int, list[tuple[float, str]]]],
+    posicion: int,
+) -> str | None:
+    """Nota de catalogo de una columna ("Venta Minima 6,00"), o ``None``.
+
+    La etiqueta y su valor suelen venir en columnas vecinas del mismo renglon
+    ("Venta Minima" | "6,00"), por eso se completa con el numero de al lado.
+    """
+    texto = _texto_linea_pdf(columnas_linea[posicion][1])
+    if not PATRON_NOTA_DESCRIPCION.match(texto):
+        return None
+    if posicion + 1 < len(columnas_linea):
+        siguiente = _texto_linea_pdf(columnas_linea[posicion + 1][1])
+        if re.fullmatch(r"\d+(?:[.,]\d+)?", siguiente):
+            return f"{texto} {siguiente}"
+    return texto
+
+
+def _completar_producto_pdf(
+    producto: dict[str, Any],
+    descripcion: str,
+    notas: list[str] | None,
+) -> dict[str, Any]:
+    """Agrega la presentacion y las notas del catalogo a la ficha extraida.
+
+    La presentacion ("Galon", "Tambor 240 Kg") va a su propio campo y nunca al
+    nombre. Las notas ("Venta Minima 3,00", "se vende por unidad") van a la
+    descripcion del producto.
+    """
+    if motivo_nombre_invalido(descripcion) == "presentacion":
+        producto["presentacion"] = descripcion
+    if notas:
+        texto = "; ".join(dict.fromkeys(notas))
+        actual = producto.get("descripcion")
+        producto["descripcion"] = f"{actual}; {texto}" if actual else texto
+    return producto
+
+
+def _nombre_de_linea_pdf(tokens: list[tuple[float, str]]) -> str | None:
+    """Nombre de producto de una linea que solo trae texto.
+
+    Se usa para heredar el nombre en catalogos que listan varias
+    presentaciones bajo un mismo producto (SIKA: un nombre y debajo "Tambor
+    220 Kg", "Paila 20 L"...). Se descartan encabezados, notas y renglones de
+    especificaciones para no arrastrar texto que no es un nombre.
+    """
+    if not 1 <= len(tokens) <= 10:
+        return None
+    # Un precio con simbolo o con dos decimales delata una fila de datos; un
+    # numero suelto ("21") puede ser parte del nombre del producto.
+    if any(
+        _es_precio_pdf(texto) and ("$" in texto or re.search(r"[.,]\d{2}$", texto))
+        for _x, texto in tokens
+    ):
+        return None
+    texto = " ".join(
+        texto for _x, texto in tokens if not _es_etiqueta_pdf(texto)
+    ).strip(" -_.,;:")
+    texto = " ".join(texto.split())
+    if len(texto) < 3 or len(texto) > 80:
+        return None
+    if texto.upper() == texto and _es_titulo_pdf(texto):
+        return None
+    # Un renglon todo en minusculas suele ser una nota o un pie de pagina
+    # ("sikaroofing 7"), no el nombre de un producto.
+    if texto.islower():
+        return None
+    if re.search(r"\d{1,2}/\d{1,2}/\d{2,4}", texto):
+        return None
+    if ":" in texto or texto.endswith("."):
+        return None
+    if PATRON_LINEA_NO_NOMBRE.match(texto):
+        return None
+    if PATRON_ETIQUETA_LINEA.match(texto):
+        return None
+    if " " not in texto and _es_codigo_pdf(texto):
+        return None
+    # Plazos y tiempos ("21 DIAS", "30 dias") son condiciones de pago, no el
+    # nombre de un producto.
+    if re.fullmatch(
+        r"\d+\s*(?:d[ií]as?|horas?|min(?:utos?)?|seg(?:undos?)?|mes(?:es)?|a[nñ]os?)",
+        texto,
+        re.IGNORECASE,
+    ):
+        return None
+    # Un renglon que solo trae codigos ("SKU: BRK-0972 SKU: BRK-0475") no es un
+    # nombre de producto, es otra fila de la tabla.
+    palabras = [t for _x, t in tokens if not _es_etiqueta_pdf(t)]
+    if palabras and all(_es_codigo_pdf(t) for t in palabras):
+        return None
+    if motivo_nombre_invalido(texto) is not None:
+        return None
+    return texto
+
+
+def _nombre_mas_cercano_pdf(
+    nombres: list[tuple[int, int, str]],
+    banda: int,
+    indice: int,
+    ventana: int,
+) -> str | None:
+    """Nombre de producto mas cercano al renglon, en la misma columna o fuera.
+
+    Algunos catalogos (SIKA) ponen el nombre en una columna y el codigo con el
+    precio en la de al lado, un renglon arriba. Se prefiere el nombre del mismo
+    renglon, luego el de arriba y por ultimo el de abajo; a igualdad de
+    distancia, el de la misma columna.
+    """
+    def _clave(posicion: int, banda_candidata: int) -> tuple[int, int, int]:
+        if posicion == indice:
+            prioridad, distancia = 0, 0
+        elif posicion > indice:
+            prioridad, distancia = 1, posicion - indice
+        else:
+            prioridad, distancia = 2, indice - posicion
+        return (prioridad, distancia, 0 if banda_candidata == banda else 1)
+
+    candidatos = [
+        (posicion, banda_candidata, texto)
+        for posicion, banda_candidata, texto in nombres
+        if abs(posicion - indice) <= ventana
+    ]
+    if not candidatos:
+        return None
+    _posicion, _banda, texto = min(
+        candidatos, key=lambda item: _clave(item[0], item[1])
+    )
+    return texto
+
+
+def _codigo_abre_renglon_pdf(tokens: list[tuple[float, str]], codigo: str) -> bool:
+    """True si el codigo viene rotulado con SKU ("SKU: BRK-0972").
+
+    Solo se acepta la etiqueta ``SKU``: en otros catalogos el codigo tambien
+    aparece rotulado pero el renglon pertenece a otra estructura y tratarlo
+    como fila de producto inventaria precios. Con SKU el dato es inequivoco.
+    """
+    etiquetas: list[str] = []
+    for _x, texto in tokens:
+        if texto == codigo:
+            return any(_clave(etiqueta) == "sku" for etiqueta in etiquetas)
+        if _es_etiqueta_pdf(texto):
+            etiquetas.append(texto)
+            continue
+        if not any(caracter.isalnum() for caracter in texto):
+            continue
+        return False
+    return False
 
 
 def _extraer_pdf_espacial(paginas: list[_PaginaPlana]) -> tuple[list[dict[str, Any]], int, list[str]]:
@@ -2222,40 +2966,115 @@ def _extraer_pdf_espacial(paginas: list[_PaginaPlana]) -> tuple[list[dict[str, A
         if not bordes:
             continue
 
+        # Nombres de producto de la pagina con su renglon y su columna, para
+        # heredarlos cuando la ficha solo trae la presentacion ("---", "Paila").
+        nombres_pagina: list[tuple[int, int, str]] = []
+        for indice, linea in enumerate(lineas):
+            for banda, tokens in _repartir_por_banda(linea, bordes).items():
+                tokens.sort()
+                if _ficha_pdf(tokens) is not None:
+                    continue
+                nombre = _nombre_de_linea_pdf(tokens)
+                if nombre:
+                    nombres_pagina.append((indice, banda, nombre))
+
         pendientes: dict[int, dict[str, Any]] = {}
         descripciones: dict[int, tuple[str, int]] = {}
         secciones: dict[int, str] = {}
+        # Notas del catalogo por columna ("Venta Minima 3,00") que pertenecen a
+        # la descripcion del siguiente producto de esa columna.
+        notas: dict[int, list[str]] = {}
+        # Ultimo nombre de producto visto en la banda. Varios catalogos listan
+        # las presentaciones de un mismo producto con el nombre una sola vez.
+        nombres_banda: dict[int, tuple[str, int]] = {}
         for indice_linea, linea in enumerate(lineas):
-            for banda, tokens in _repartir_por_banda(linea, bordes).items():
+            reparto = _repartir_por_banda(linea, bordes)
+            columnas_linea = sorted(reparto.items())
+            for posicion, (banda, tokens) in enumerate(columnas_linea):
                 tokens.sort()
                 ficha = _ficha_pdf(tokens)
                 if ficha is not None:
-                    codigo, descripcion, precio = ficha
-                    if not descripcion:
-                        # Hay catalogos con la descripcion en la linea
-                        # anterior al codigo (p. ej. ASPERSOR / AS01 / BOQ).
-                        anterior = descripciones.pop(banda, None)
-                        if anterior and indice_linea - anterior[1] <= 1:
-                            descripcion = anterior[0]
+                    codigo, descripcion, precio, previo = ficha
+                    # La descripcion cruda de la ficha es la presentacion del
+                    # producto ("Galon", "Tambor 240 Kg") aunque el nombre se
+                    # herede de otra fila.
+                    descripcion_ficha = descripcion
+                    heredado = False
+                    if motivo_nombre_invalido(descripcion) in {
+                        "vacio",
+                        "presentacion",
+                        "medida",
+                        "etiqueta",
+                        "sin_letras",
+                        "codigo",
+                    }:
+                        candidato = None
+                        # 1. El nombre puede venir antes del codigo en la
+                        #    misma linea ("- SikaCem Fluidicante 100150 ...").
+                        if nombre_valido_producto(previo):
+                            candidato = previo
+                        if candidato is None:
+                            # 2. ... o en la linea inmediatamente anterior
+                            #    (p. ej. ASPERSOR / AS01 / BOQ).
+                            anterior = descripciones.pop(banda, None)
+                            if (
+                                anterior
+                                and indice_linea - anterior[1] <= 1
+                                and nombre_valido_producto(anterior[0])
+                            ):
+                                candidato = anterior[0]
+                        if candidato is None:
+                            # 3. ... o al inicio del bloque, cuando varias
+                            #    presentaciones comparten el nombre.
+                            guardado = nombres_banda.get(banda)
+                            if (
+                                guardado
+                                and indice_linea - guardado[1]
+                                <= MAX_LINEAS_HERENCIA_NOMBRE
+                                and nombre_valido_producto(guardado[0])
+                            ):
+                                candidato = guardado[0]
+                        if candidato is None:
+                            # 4. ... o en la columna de al lado, un renglon
+                            #    arriba (SIKA: nombre a la izquierda, codigo y
+                            #    precio a la derecha).
+                            candidato = _nombre_mas_cercano_pdf(
+                                nombres_pagina,
+                                banda,
+                                indice_linea,
+                                MAX_LINEAS_HERENCIA_NOMBRE,
+                            )
+                        if candidato:
+                            descripcion = candidato
+                            heredado = True
                     else:
                         descripciones.pop(banda, None)
                     if not descripcion:
                         continue
                     seccion = secciones.get(banda)
                     if (
-                        seccion
+                        not heredado
+                        and seccion
                         and len(descripcion) < 25
                         and _clave(seccion) not in _clave(descripcion)
                     ):
                         descripcion = f"{seccion} {descripcion}"
+                    if not heredado and nombre_valido_producto(descripcion):
+                        # Un nombre propio abre el bloque; uno heredado no,
+                        # para no pisar el nombre de la ficha siguiente.
+                        nombres_banda[banda] = (descripcion, indice_linea)
                     numero_fila += 1
                     pendientes.pop(banda, None)
                     try:
                         productos.append(
-                            _producto_desde_fila(
-                                [codigo, descripcion, precio],
-                                {"codigo": 0, "nombre": 1, "precio": 2},
-                                numero_fila,
+                            _completar_producto_pdf(
+                                _producto_desde_fila(
+                                    [codigo, descripcion, precio],
+                                    {"codigo": 0, "nombre": 1, "precio": 2},
+                                    numero_fila,
+                                ),
+                                descripcion_ficha,
+                                notas.pop(banda, None),
                             )
                         )
                     except ErrorIngesta as exc:
@@ -2270,11 +3089,21 @@ def _extraer_pdf_espacial(paginas: list[_PaginaPlana]) -> tuple[list[dict[str, A
                         secciones[banda] = texto
                     elif not _es_etiqueta_pdf(texto):
                         descripciones[banda] = (texto, indice_linea)
+                    nombre = _nombre_de_linea_pdf(tokens)
+                    if nombre:
+                        nombres_banda[banda] = (nombre, indice_linea)
+                    else:
+                        nota = _nota_de_banda_pdf(columnas_linea, posicion)
+                        if nota:
+                            notas.setdefault(banda, []).append(nota)
                     continue
 
                 codigos = [texto for _x, texto in tokens if _es_codigo_pdf(texto)]
                 precios = [texto for _x, texto in tokens if _es_precio_pdf(texto)]
-                if codigos and not precios:
+                if codigos and not precios and (
+                    tokens[0][1] == codigos[0]
+                    or _codigo_abre_renglon_pdf(tokens, codigos[0])
+                ):
                     # El precio puede estar en la linea siguiente de la misma
                     # columna: se guarda la ficha y se completa al encontrarlo.
                     pendientes[banda] = {
@@ -2283,25 +3112,58 @@ def _extraer_pdf_espacial(paginas: list[_PaginaPlana]) -> tuple[list[dict[str, A
                             texto for _x, texto in tokens if not _es_etiqueta_pdf(texto)
                             and texto != codigos[0]
                         ),
+                        # El codigo venia rotulado con SKU: el nombre esta en el
+                        # bloque y se puede heredar hacia abajo.
+                        "etiquetado": tokens[0][1] != codigos[0],
                     }
                 elif precios and not codigos and banda in pendientes:
                     pendiente = pendientes.pop(banda)
-                    if pendiente["descripcion"]:
+                    descripcion = pendiente["descripcion"]
+                    if pendiente.get("etiquetado") and motivo_nombre_invalido(
+                        descripcion
+                    ) is not None:
+                        # Herencia hacia abajo: con SKU rotulado el nombre del
+                        # bloque esta arriba del codigo, que en el orden de
+                        # lectura se ve despues.
+                        descripcion = (
+                            _nombre_mas_cercano_pdf(
+                                nombres_pagina,
+                                banda,
+                                indice_linea,
+                                MAX_LINEAS_HERENCIA_NOMBRE,
+                            )
+                            or descripcion
+                        )
+                    if descripcion:
                         numero_fila += 1
                         try:
                             productos.append(
-                                _producto_desde_fila(
-                                    [
-                                        pendiente["codigo"],
-                                        pendiente["descripcion"],
-                                        precios[-1],
-                                    ],
-                                    {"codigo": 0, "nombre": 1, "precio": 2},
-                                    numero_fila,
+                                _completar_producto_pdf(
+                                    _producto_desde_fila(
+                                        [
+                                            pendiente["codigo"],
+                                            descripcion,
+                                            precios[-1],
+                                        ],
+                                        {"codigo": 0, "nombre": 1, "precio": 2},
+                                        numero_fila,
+                                    ),
+                                    descripcion,
+                                    notas.pop(banda, None),
                                 )
                             )
                         except ErrorIngesta as exc:
                             errores.append(str(exc))
+                else:
+                    # Renglon de texto sin codigo ni precio: puede ser el
+                    # nombre del bloque que sigue o una nota de la descripcion.
+                    nombre = _nombre_de_linea_pdf(tokens)
+                    if nombre:
+                        nombres_banda[banda] = (nombre, indice_linea)
+                    else:
+                        nota = _nota_de_banda_pdf(columnas_linea, posicion)
+                        if nota:
+                            notas.setdefault(banda, []).append(nota)
     return productos, len(errores), errores[:MAX_ERRORES_DETALLE]
 
 
@@ -3013,6 +3875,622 @@ def _columnas_por_etiqueta_inferida_pdf(
     ]
 
 
+# --- Tarjetas con etiquetas propias (SKU:, Codigo:/Prc:, CODIGO:/PRECIO:) ---
+#
+# Varios catalogos dibujan una tarjeta por producto con el codigo y el precio
+# rotulados ("SKU: BRK-0972", "Codigo : 1-1287", "CODIGO: FR0373") y el nombre
+# en texto libre dentro de la tarjeta. El lector espacial confunde esas
+# etiquetas con el nombre del producto vecino y el lector de filas no ve las
+# columnas, por eso estos catalogos se leen aqui respetando las rejas y los
+# recuadros dibujados en el PDF. Cada perfil declara sus propios rotulos; asi
+# no se inventan precios en catalogos con otra estructura.
+
+# Un renglon que empieza por una de estas palabras no es parte del nombre del
+# producto: es otra etiqueta de la tarjeta ("Marca:", "Politica ventas:").
+ETIQUETAS_FIN_NOMBRE_PDF = frozenset(
+    {
+        "marca", "politica", "ventas", "precio", "precios", "prc", "pvp",
+        "codigo", "codigos", "sku", "ref", "referencia", "descripcion",
+        "presentacion", "medida", "medidas", "cantidad", "cant", "min",
+        "disponible", "disponibilidad", "unidad", "unidades", "empaque",
+        "peso", "color", "material", "modelo", "stock", "existencia",
+        "origen", "iva", "descuento", "oferta", "nota", "notas",
+        "observacion", "garantia", "pais", "contenido", "rendimiento",
+        "familia", "grupo", "subgrupo", "departamento", "categoria",
+    }
+)
+
+PERFIL_TARJETAS_SKU_PDF: dict[str, Any] = {
+    "formato": "tarjetas_sku",
+    "codigo": re.compile(r"^SKU:?$", re.IGNORECASE),
+    "precio": re.compile(r"^Precio:?$", re.IGNORECASE),
+    "nombre": None,
+    "fin_nombre": None,
+    "presentacion": None,
+    "nombre_arriba": True,
+    "ancla": "codigo",
+    "separar_presentacion": True,
+}
+
+PERFIL_TARJETAS_PRC_PDF: dict[str, Any] = {
+    "formato": "tarjetas_prc",
+    "codigo": re.compile(r"^C[oó]digo:?$", re.IGNORECASE),
+    "precio": re.compile(r"^Prc:?$", re.IGNORECASE),
+    "nombre": None,
+    "fin_nombre": None,
+    "presentacion": None,
+    "nombre_arriba": True,
+    "ancla": "codigo",
+    "separar_presentacion": True,
+}
+
+PERFIL_TARJETAS_DESCRIPCION_REF_PDF: dict[str, Any] = {
+    "formato": "tarjetas_descripcion_ref",
+    "codigo": re.compile(r"^C[oó]digo:?$", re.IGNORECASE),
+    "precio": re.compile(r"^Ref\.?$", re.IGNORECASE),
+    "nombre": re.compile(r"^Descripci[oó]n$", re.IGNORECASE),
+    "fin_nombre": re.compile(r"^Marca:?$", re.IGNORECASE),
+    "presentacion": re.compile(r"^Presentaci[oó]n$", re.IGNORECASE),
+    "nombre_arriba": True,
+    "ancla": "codigo",
+    "separar_presentacion": False,
+}
+
+PERFIL_TARJETAS_PRESENTACION_REF_PDF: dict[str, Any] = {
+    "formato": "tarjetas_presentacion_ref",
+    "codigo": re.compile(r"^C[oó]digo:?$", re.IGNORECASE),
+    "precio": re.compile(r"^Ref\.?$", re.IGNORECASE),
+    "nombre": None,
+    "fin_nombre": re.compile(r"^Presentaci[oó]n$", re.IGNORECASE),
+    "presentacion": re.compile(r"^Presentaci[oó]n$", re.IGNORECASE),
+    "nombre_arriba": True,
+    "ancla": "precio",
+    "separar_presentacion": False,
+}
+
+PERFIL_TARJETAS_PRECIO_PDF: dict[str, Any] = {
+    "formato": "tarjetas_precio",
+    "codigo": re.compile(r"^C[OÓ]DIGO:?$"),
+    "precio": re.compile(r"^PRECIO:?$"),
+    "nombre": None,
+    "fin_nombre": None,
+    "presentacion": None,
+    "nombre_arriba": False,
+    "ancla": "codigo",
+    "separar_presentacion": False,
+}
+
+PERFIL_TARJETAS_REF_PRECIO_PDF: dict[str, Any] = {
+    "formato": "tarjetas_ref_precio",
+    "codigo": re.compile(r"^Ref:$", re.IGNORECASE),
+    "precio": re.compile(r"^Precio:$", re.IGNORECASE),
+    "nombre": None,
+    "fin_nombre": None,
+    "presentacion": None,
+    "nombre_arriba": False,
+    "ancla": "codigo",
+    "separar_presentacion": False,
+}
+
+MINIMO_ETIQUETAS_TARJETA_PDF = 20
+
+# Salto vertical maximo entre dos renglones que siguen siendo el mismo nombre.
+# Corta los encabezados o el pie de pagina, que quedan lejos de la tarjeta.
+MAXIMO_SALTO_NOMBRE_PDF = 45.0
+
+
+def _perfil_tarjetas_etiquetadas_pdf(texto: str) -> dict[str, Any] | None:
+    """Elige el perfil de tarjetas etiquetadas que corresponde al catalogo.
+
+    Cada perfil exige sus propios rotulos en cantidad suficiente y descarta los
+    de los demas: sin esta separacion un catalogo con "Descripcion" y "Ref."
+    (TAMBOTORCA) caeria en el perfil de PANAMERICANA y se inventarian filas.
+    """
+    sku = len(re.findall(r"\bSKU\s*:", texto, re.IGNORECASE))
+    codigo = len(re.findall(r"\bC[oó]digo\s*:", texto, re.IGNORECASE))
+    prc = len(re.findall(r"\bPrc\s*:", texto, re.IGNORECASE))
+    precio = len(re.findall(r"\bPrecio\s*:", texto, re.IGNORECASE))
+    ref_punto = len(re.findall(r"\bRef\.", texto, re.IGNORECASE))
+    ref_dos_puntos = len(re.findall(r"\bRef\s*:", texto, re.IGNORECASE))
+    descripcion = len(re.findall(r"\bDescripci[oó]n\b", texto, re.IGNORECASE))
+    presentacion = len(re.findall(r"\bPresentaci[oó]n\b", texto, re.IGNORECASE))
+    minimo = MINIMO_ETIQUETAS_TARJETA_PDF
+    if sku >= minimo and precio >= minimo:
+        return PERFIL_TARJETAS_SKU_PDF
+    if prc >= minimo:
+        return PERFIL_TARJETAS_PRC_PDF
+    if descripcion >= minimo and ref_punto >= minimo and codigo >= minimo:
+        return PERFIL_TARJETAS_DESCRIPCION_REF_PDF
+    if (
+        presentacion >= minimo
+        and ref_punto >= minimo
+        and codigo >= minimo
+        and descripcion < 5
+    ):
+        return PERFIL_TARJETAS_PRESENTACION_REF_PDF
+    if (
+        codigo >= minimo
+        and precio >= minimo
+        and sku < 5
+        and prc < 5
+        and presentacion < 5
+        and descripcion < 5
+    ):
+        return PERFIL_TARJETAS_PRECIO_PDF
+    if ref_dos_puntos >= minimo and precio >= minimo and codigo < 5 and sku < 5:
+        return PERFIL_TARJETAS_REF_PRECIO_PDF
+    return None
+
+
+def _cajas_tarjetas_pdf(
+    pagina: _PaginaPlana,
+) -> list[tuple[float, float, float, float]]:
+    """Cajas (izq, arriba, der, abajo) de las tarjetas dibujadas de la pagina.
+
+    Los catalogos enmarcan cada producto con un recuadro o con una reja. Leer
+    cada producto dentro de su caja evita mezclar su nombre con el de la
+    tarjeta vecina, que es lo que ocurre al leer el texto en lineas.
+    """
+    dibujos = pagina.dibujos
+    if not dibujos:
+        return []
+    xs = [float(d["x1"]) for d in dibujos] + [
+        float(p["x1"]) for p in pagina.palabras
+    ]
+    ys = [float(d["bottom"]) for d in dibujos] + [
+        float(p["bottom"]) for p in pagina.palabras
+    ]
+    ancho_pagina = max(xs) if xs else 1.0
+    alto_pagina = max(ys) if ys else 1.0
+    limite_area = 0.25 * ancho_pagina * alto_pagina
+    cajas: list[tuple[float, float, float, float]] = []
+    horizontales: list[tuple[float, float, float]] = []
+    for dibujo in dibujos:
+        x0 = float(dibujo["x0"])
+        top = float(dibujo["top"])
+        x1 = float(dibujo["x1"])
+        bottom = float(dibujo["bottom"])
+        ancho = x1 - x0
+        alto = bottom - top
+        if dibujo["item"] == "re" and ancho >= 60 and alto >= 40:
+            # Un fondo de pagina entera no es una tarjeta.
+            if ancho >= 0.9 * ancho_pagina and alto >= 0.9 * alto_pagina:
+                continue
+            cajas.append((x0, top, x1, bottom))
+        elif dibujo["item"] == "l":
+            if alto <= 1.5 and ancho >= 20:
+                horizontales.append(((top + bottom) / 2, x0, x1))
+    # Una reja: las lineas horizontales del mismo ancho delimitan filas.
+    grupos: list[dict[str, Any]] = []
+    for y, x0, x1 in sorted(horizontales):
+        for grupo in grupos:
+            if abs(grupo["x0"] - x0) <= 3 and abs(grupo["x1"] - x1) <= 3:
+                grupo["ys"].append(y)
+                break
+        else:
+            grupos.append({"x0": x0, "x1": x1, "ys": [y]})
+    for grupo in grupos:
+        ys_grupo = sorted({round(y, 1) for y in grupo["ys"]})
+        for arriba, abajo in zip(ys_grupo, ys_grupo[1:]):
+            if abajo - arriba < 40:
+                continue
+            cajas.append((grupo["x0"], arriba, grupo["x1"], abajo))
+    return [
+        caja
+        for caja in cajas
+        if (caja[2] - caja[0]) * (caja[3] - caja[1]) <= limite_area
+    ]
+
+
+def _renglones_en_caja_pdf(
+    palabras: list[dict[str, Any]], caja: tuple[float, float, float, float]
+) -> list[list[tuple[float, float, str]]]:
+    """Renglones ``(top, x, texto)`` de las palabras dentro de la tarjeta."""
+    izq, arriba, der, abajo = caja
+    dentro = [
+        palabra
+        for palabra in palabras
+        if izq <= (float(palabra["x0"]) + float(palabra["x1"])) / 2 <= der
+        and arriba <= (float(palabra["top"]) + float(palabra["bottom"])) / 2 <= abajo
+        and str(palabra["text"]).strip()
+    ]
+    dentro.sort(key=lambda p: (float(p["top"]), float(p["x0"])))
+    renglones: list[list[tuple[float, float, str]]] = []
+    topes: list[float] = []
+    for palabra in dentro:
+        tope = float(palabra["top"])
+        parte = (tope, float(palabra["x0"]), str(palabra["text"]))
+        if renglones and abs(topes[-1] - tope) <= TOLERANCIA_RENGLON_TARJETA:
+            renglones[-1].append(parte)
+        else:
+            renglones.append([parte])
+            topes.append(tope)
+    return [sorted(renglon, key=lambda parte: parte[1]) for renglon in renglones]
+
+
+def _indice_etiqueta_pdf(
+    renglon: list[tuple[float, float, str]], patron: re.Pattern[str] | None
+) -> int | None:
+    if patron is None:
+        return None
+    for indice, parte in enumerate(renglon):
+        if patron.match(parte[2]):
+            return indice
+    return None
+
+
+def _contiene_rotulo_tarjeta_pdf(texto: str, perfil: dict[str, Any]) -> bool:
+    """True si el texto trae un rotulo de la tarjeta, no un dato.
+
+    Evita que el valor de una etiqueta sea en realidad la etiqueta vecina: en
+    PANAMERICANA la fila "Presentacion  Ref." no debe dejar "Ref." como
+    presentacion.
+    """
+    genericos = {
+        "marca", "codigo", "codigos", "precio", "precios", "prc", "ref",
+        "referencia", "sku", "presentacion", "pvp", "disponible",
+        "cantidad", "existencia", "imagen", "medida",
+    }
+    for parte in texto.split():
+        for patron in (
+            perfil.get("codigo"),
+            perfil.get("precio"),
+            perfil.get("nombre"),
+            perfil.get("fin_nombre"),
+            perfil.get("presentacion"),
+        ):
+            if patron is not None and patron.match(parte):
+                return True
+        if _clave(parte) in genericos:
+            return True
+    return False
+
+
+def _limpiar_codigo_tarjeta_pdf(codigo: str) -> str:
+    """Deja el codigo en un solo token.
+
+    La columna "Codigo:" de algunos catalogos imprime la medida junto al
+    codigo ("SW10 1/8"). El modelo y el normalizador exigen un codigo sin
+    espacios, y con espacios cada medida chocaria contra las demas del mismo
+    codigo base, asi que los fragmentos se unen con guion.
+    """
+    return "-".join(codigo.split())
+
+
+def _valor_tras_etiqueta_pdf(
+    renglon: list[tuple[float, float, str]],
+    perfil: dict[str, Any],
+    tipo: str,
+) -> str | None:
+    """Valor que acompana a la etiqueta en el mismo renglon, si lo hay."""
+    patron = (
+        perfil["codigo"]
+        if tipo == "codigo"
+        else perfil["precio"] if tipo == "precio" else perfil.get("presentacion")
+    )
+    indice = _indice_etiqueta_pdf(renglon, patron)
+    if indice is None:
+        return None
+    restantes = [parte[2] for parte in renglon[indice + 1 :]]
+    if tipo == "precio":
+        for texto in restantes:
+            limpio = texto.replace("$", "").strip()
+            if _es_precio_pdf(limpio):
+                return limpio
+        return None
+    if tipo == "codigo":
+        partes = [texto.strip(" :;,") for texto in restantes]
+        partes = [parte for parte in partes if parte]
+        texto_unido = " ".join(partes).strip()
+        if texto_unido and any(c.isdigit() for c in texto_unido):
+            return texto_unido
+        return None
+    texto_unido = " ".join(restantes).strip(" :;,")
+    if not texto_unido or _contiene_rotulo_tarjeta_pdf(texto_unido, perfil):
+        return None
+    return texto_unido
+
+
+def _valor_pendiente_pdf(
+    renglon: list[tuple[float, float, str]],
+    x_etiqueta: float,
+    tipo: str,
+    perfil: dict[str, Any],
+) -> str | None:
+    """Valor de una etiqueta que quedo en un renglon anterior.
+
+    En catalogos como DIVARCA la etiqueta ("Ref. Kg Codigo:") y su valor ("6,12
+    XL810 3/16") viven en renglones distintos. Se toman los tokens que caen
+    debajo de la etiqueta, en su misma columna.
+    """
+    cercanos = [
+        (x, texto)
+        for _tope, x, texto in renglon
+        if x_etiqueta - 30 <= x <= x_etiqueta + 70
+    ]
+    if not cercanos:
+        return None
+    if tipo == "precio":
+        for _x, texto in cercanos:
+            limpio = texto.replace("$", "").strip()
+            if _es_precio_pdf(limpio):
+                return limpio
+        return None
+    partes = [texto for _x, texto in cercanos]
+    texto_unido = " ".join(partes).strip(" :;,")
+    if tipo == "codigo":
+        if texto_unido and any(c.isdigit() for c in texto_unido):
+            return texto_unido
+        return None
+    if not texto_unido or _contiene_rotulo_tarjeta_pdf(texto_unido, perfil):
+        return None
+    return texto_unido
+
+
+def _renglon_es_nombre_pdf(renglon: list[tuple[float, float, str]]) -> bool:
+    """True si el renglon es texto de nombre y no una etiqueta ni un dato."""
+    tokens = [parte[2] for parte in renglon]
+    if not tokens:
+        return False
+    if _clave(tokens[0]) in ETIQUETAS_FIN_NOMBRE_PDF:
+        return False
+    if not any(any(c.isalpha() for c in texto) for texto in tokens):
+        return False
+    texto = " ".join(tokens)
+    if _es_precio_inferido_pdf(texto) or re.fullmatch(r"[\d.,\s$%/-]+", texto):
+        return False
+    if len(texto.strip()) < 3:
+        return False
+    return True
+
+
+def _avanzar_borde_nombre_pdf(
+    renglones: list[list[tuple[float, float, str]]], inicio: int, hacia_arriba: bool
+) -> list[str]:
+    """Renglones de nombre contiguos desde ``inicio`` en el sentido indicado."""
+    nombres: list[str] = []
+    indice = inicio
+    pasos = 0
+    tope_anterior = None
+    while 0 <= indice < len(renglones) and pasos < 6:
+        renglon = renglones[indice]
+        if not renglon:
+            break
+        tope = renglon[0][0]
+        if tope_anterior is not None and abs(tope - tope_anterior) > MAXIMO_SALTO_NOMBRE_PDF:
+            break
+        if not _renglon_es_nombre_pdf(renglon):
+            break
+        nombres.append(" ".join(parte[2] for parte in renglon))
+        tope_anterior = tope
+        indice += -1 if hacia_arriba else 1
+        pasos += 1
+    if hacia_arriba:
+        nombres.reverse()
+    return nombres
+
+
+def _ficha_tarjeta_etiquetada_pdf(
+    renglones: list[list[tuple[float, float, str]]], perfil: dict[str, Any]
+) -> dict[str, Any] | None:
+    """Arma (codigo, nombre, precio, presentacion) de una tarjeta etiquetada."""
+    indice_codigo = None
+    indice_precio = None
+    indice_nombre = None
+    indice_fin_nombre = None
+    indice_presentacion = None
+    for indice, renglon in enumerate(renglones):
+        if indice_codigo is None and _indice_etiqueta_pdf(renglon, perfil["codigo"]) is not None:
+            indice_codigo = indice
+        if indice_precio is None and _indice_etiqueta_pdf(renglon, perfil["precio"]) is not None:
+            indice_precio = indice
+        if perfil.get("nombre") and indice_nombre is None:
+            if _indice_etiqueta_pdf(renglon, perfil["nombre"]) is not None:
+                indice_nombre = indice
+        if perfil.get("fin_nombre") and indice_fin_nombre is None:
+            if _indice_etiqueta_pdf(renglon, perfil["fin_nombre"]) is not None:
+                indice_fin_nombre = indice
+        if perfil.get("presentacion") and indice_presentacion is None:
+            if _indice_etiqueta_pdf(renglon, perfil["presentacion"]) is not None:
+                indice_presentacion = indice
+
+    codigo = None
+    precio = None
+    presentacion = None
+    pendientes: list[tuple[str, float, int]] = []
+
+    def anotar_pendiente(tipo: str, indice_etiqueta: int) -> None:
+        renglon = renglones[indice_etiqueta]
+        x = None
+        patron = perfil["codigo"] if tipo == "codigo" else (
+            perfil["precio"] if tipo == "precio" else perfil.get("presentacion")
+        )
+        indice = _indice_etiqueta_pdf(renglon, patron)
+        if indice is not None:
+            x = renglon[indice][1]
+        if x is not None:
+            pendientes.append((tipo, x, indice_etiqueta))
+
+    # Codigo y precio: primero en el mismo renglon de la etiqueta.
+    if indice_codigo is not None:
+        codigo = _valor_tras_etiqueta_pdf(renglones[indice_codigo], perfil, "codigo")
+        if codigo is None:
+            anotar_pendiente("codigo", indice_codigo)
+    if indice_precio is not None:
+        precio = _valor_tras_etiqueta_pdf(renglones[indice_precio], perfil, "precio")
+        if precio is None:
+            anotar_pendiente("precio", indice_precio)
+    if indice_presentacion is not None:
+        presentacion = _valor_tras_etiqueta_pdf(
+            renglones[indice_presentacion], perfil, "texto"
+        )
+        if presentacion is None:
+            anotar_pendiente("presentacion", indice_presentacion)
+
+    # Valores diferidos: se buscan en los renglones siguientes al de la etiqueta.
+    for tipo, x_etiqueta, indice_etiqueta in list(pendientes):
+        for indice in range(indice_etiqueta + 1, min(indice_etiqueta + 6, len(renglones))):
+            valor = _valor_pendiente_pdf(renglones[indice], x_etiqueta, tipo, perfil)
+            if valor is None:
+                continue
+            if tipo == "codigo" and codigo is None:
+                codigo = valor
+            elif tipo == "precio" and precio is None:
+                precio = valor
+            elif tipo == "presentacion" and presentacion is None:
+                presentacion = valor
+            else:
+                continue
+            break
+
+    # Nombre.
+    lineas_nombre: list[str] = []
+    if indice_nombre is not None:
+        fin = indice_fin_nombre if indice_fin_nombre is not None else len(renglones)
+        for indice in range(indice_nombre + 1, fin):
+            if _renglon_es_nombre_pdf(renglones[indice]):
+                lineas_nombre.append(
+                    " ".join(parte[2] for parte in renglones[indice])
+                )
+    elif perfil["nombre_arriba"]:
+        inicio = min(
+            [
+                indice
+                for indice in (indice_codigo, indice_precio, indice_presentacion)
+                if indice is not None
+            ],
+            default=None,
+        )
+        if inicio is not None and inicio > 0:
+            lineas_nombre = _avanzar_borde_nombre_pdf(renglones, inicio - 1, True)
+    else:
+        if indice_codigo is not None:
+            fin = indice_precio if indice_precio is not None else len(renglones)
+            for indice in range(indice_codigo + 1, fin):
+                if _renglon_es_nombre_pdf(renglones[indice]):
+                    lineas_nombre.append(
+                        " ".join(parte[2] for parte in renglones[indice])
+                    )
+
+    if perfil.get("separar_presentacion") and len(lineas_nombre) >= 2:
+        ultima = lineas_nombre[-1]
+        # Solo si ninguna linea deja un parentesis abierto: "GRANO #24 (BOX" +
+        # "10PZAS)" es un nombre partido, no una presentacion.
+        if (
+            ultima
+            and not ultima[0].isalpha()
+            and presentacion is None
+            and all(
+                linea.count("(") == linea.count(")")
+                for linea in lineas_nombre
+            )
+        ):
+            presentacion = ultima
+            lineas_nombre = lineas_nombre[:-1]
+
+    nombre = " ".join(lineas_nombre)
+    nombre = " ".join(nombre.split())
+    if codigo is None or precio is None or not nombre:
+        return None
+    return {
+        "codigo": _limpiar_codigo_tarjeta_pdf(codigo),
+        "nombre": nombre[:255],
+        "precio": precio,
+        "presentacion": presentacion,
+    }
+
+
+def _fichas_tarjeta_columna_pdf(
+    palabras: list[dict[str, Any]], perfil: dict[str, Any]
+) -> list[dict[str, Any]]:
+    """Lee tarjetas sin recuadro dibujado, agrupandolas por su etiqueta.
+
+    Es el caso de FERSOLUTION: cada tarjeta es texto libre, pero su etiqueta
+    (SKU:, Precio:) y su nombre comparten la x de la tarjeta. Cada palabra va a
+    la columna de la ultima etiqueta que queda a su izquierda, de modo que un
+    nombre ancho no se reparte entre dos tarjetas.
+    """
+    etiqueta = perfil["precio"] if perfil.get("ancla") == "precio" else perfil["codigo"]
+    anclas: list[float] = []
+    for palabra in palabras:
+        if etiqueta.match(str(palabra["text"])):
+            anclas.append(float(palabra["x0"]))
+    if not anclas:
+        return []
+    anclas = _agrupar_valores_pdf(sorted(anclas), 15.0)
+    columnas: dict[int, list[dict[str, Any]]] = {}
+    for palabra in palabras:
+        x0 = float(palabra["x0"])
+        banda = 0
+        for indice, ancla in enumerate(anclas):
+            if x0 + 1.0 >= ancla:
+                banda = indice
+        columnas.setdefault(banda, []).append(palabra)
+    fichas: list[dict[str, Any]] = []
+    for banda in sorted(columnas):
+        renglones = _renglones_en_caja_pdf(
+            columnas[banda], (0.0, -10000.0, 10000.0, 10000.0)
+        )
+        fichas.extend(_acumular_tarjetas_columna_pdf(renglones, perfil))
+    return fichas
+
+
+def _acumular_tarjetas_columna_pdf(
+    renglones: list[list[tuple[float, float, str]]], perfil: dict[str, Any]
+) -> list[dict[str, Any]]:
+    """Parte una columna en tarjetas, cortando en cada etiqueta de codigo."""
+    cortes: list[int] = []
+    for indice, renglon in enumerate(renglones):
+        if _indice_etiqueta_pdf(renglon, perfil["codigo"]) is not None:
+            cortes.append(indice)
+    fichas: list[dict[str, Any]] = []
+    for posicion, corte in enumerate(cortes):
+        if perfil["nombre_arriba"]:
+            # El nombre esta arriba del codigo: la tarjeta va desde el cierre de
+            # la tarjeta anterior (exclusive) hasta este codigo.
+            inicio = cortes[posicion - 1] + 1 if posicion > 0 else 0
+            bloque = renglones[inicio : corte + 1]
+        else:
+            fin = cortes[posicion + 1] if posicion + 1 < len(cortes) else len(renglones)
+            bloque = renglones[corte:fin]
+        ficha = _ficha_tarjeta_etiquetada_pdf(bloque, perfil)
+        if ficha is not None:
+            fichas.append(ficha)
+    return fichas
+
+
+def _agrupar_valores_pdf(valores: list[float], tolerancia: float) -> list[float]:
+    """Promedia los valores que estan a menos de ``tolerancia`` entre si."""
+    if not valores:
+        return []
+    grupos: list[list[float]] = [[valores[0]]]
+    for valor in valores[1:]:
+        if valor - grupos[-1][-1] <= tolerancia:
+            grupos[-1].append(valor)
+        else:
+            grupos.append([valor])
+    return [sum(grupo) / len(grupo) for grupo in grupos]
+
+
+def _fichas_tarjetas_etiquetadas_pagina(
+    pagina: _PaginaPlana, perfil: dict[str, Any]
+) -> list[dict[str, Any]]:
+    """Lee las tarjetas etiquetadas de la pagina con el perfil indicado."""
+    if not pagina.palabras:
+        return []
+    cajas = _cajas_tarjetas_pdf(pagina)
+    if cajas:
+        fichas: list[dict[str, Any]] = []
+        for caja in cajas:
+            renglones = _renglones_en_caja_pdf(pagina.palabras, caja)
+            ficha = _ficha_tarjeta_etiquetada_pdf(renglones, perfil)
+            if ficha is not None:
+                fichas.append(ficha)
+        if fichas:
+            return fichas
+    return _fichas_tarjeta_columna_pdf(pagina.palabras, perfil)
+
+
 # --- Filas codigo + nombre + precio (GLOBAL) --------------------------------
 
 
@@ -3434,6 +4912,9 @@ def _separar_nombre_precios_pdf(texto: str) -> tuple[str, list[str]]:
 
 def _detectar_formatos_inferidos_pdf(texto: str) -> set[str]:
     formatos: set[str] = set()
+    perfil_tarjetas = _perfil_tarjetas_etiquetadas_pdf(texto)
+    if perfil_tarjetas is not None:
+        formatos.add(perfil_tarjetas["formato"])
     if len(re.findall(r"C[oó]digo\s+del\s+art[ií]culo", texto, re.I)) >= 3 and len(
         re.findall(r"Precio\s+sin\s+IVA", texto, re.I)
     ) >= 3:
@@ -3483,7 +4964,12 @@ def _productos_inferidos_pdf(
         return [], []
     crudos: list[dict[str, Any]] = []
     seccion = None
+    perfil_tarjetas = _perfil_tarjetas_etiquetadas_pdf(texto)
     for pagina in paginas:
+        if perfil_tarjetas is not None:
+            for ficha in _fichas_tarjetas_etiquetadas_pagina(pagina, perfil_tarjetas):
+                ficha["codigo_rotulado"] = True
+                crudos.append(ficha)
         if "tabla_inferida" in formatos:
             fichas, seccion = _fichas_tabla_inferida_pagina(pagina, seccion)
             crudos.extend(fichas)
@@ -3511,12 +4997,14 @@ def _productos_inferidos_pdf(
             continue
         try:
             producto = _producto_desde_fila(
-                [codigo, nombre, crudo["precio"]],
-                {"codigo": 0, "nombre": 1, "precio": 2},
+                [codigo, nombre, crudo["precio"], crudo.get("presentacion")],
+                {"codigo": 0, "nombre": 1, "precio": 2, "presentacion": 3},
                 indice,
             )
         except ErrorIngesta:
             continue
+        if crudo.get("codigo_rotulado"):
+            producto["codigo_rotulado"] = True
         vistos.add(codigo)
         productos.append(producto)
     detalles = []
@@ -3642,6 +5130,12 @@ def _aplicar_lector_inferido_pdf(
         return productos, errores, detalles
     calidad_estandar = _calidad_estandar_pdf(productos)
     cantidad_estandar = len(productos)
+    # Las tarjetas etiquetadas (SKU:, Codigo:/Prc:, Descripcion/Ref.) se leen
+    # dentro de su recuadro, asi que su resultado es mas fiable que el lector
+    # generico: se prefiere siempre que no traiga menos productos.
+    tarjetas_etiquetadas = any(
+        formato.startswith("tarjetas_") for formato in formatos
+    )
     usar_inferido = (
         not productos
         or len(inferidos) >= cantidad_estandar * 1.2
@@ -3650,6 +5144,7 @@ def _aplicar_lector_inferido_pdf(
             len(inferidos) >= cantidad_estandar * 0.95
             and calidad_estandar < 0.95
         )
+        or (tarjetas_etiquetadas and len(inferidos) >= cantidad_estandar)
     )
     if not usar_inferido:
         _rechazar_catalogo_sin_precios_pdf(productos, texto)
@@ -3676,6 +5171,14 @@ def _unir_estrategias_pdf(
             producto
             for producto in productos
             if any(caracter.isdigit() for caracter in producto.get("codigo", ""))
+            # Una fila que no trae ni codigo ni nombre creible es ruido del
+            # lector (precios o medidas tomados como columnas), no un
+            # producto: se descarta antes de competir con las demas.
+            and not (
+                motivo_codigo_invalido(producto.get("codigo"))
+                in {"precio", "formato", "medida"}
+                and motivo_nombre_invalido(producto.get("nombre")) is not None
+            )
         ]
         if not validos:
             continue
@@ -3688,9 +5191,20 @@ def _unir_estrategias_pdf(
         # alternativa de las mismas filas (por ejemplo, la tabla generica sobre
         # un PDF que ya se leyo por coordenadas). Sus errores no deben marcar
         # el archivo como parcial si otra estrategia ya obtuvo esos productos.
+        # La excepcion es que traiga un nombre valido donde la otra lectura
+        # guardo una presentacion o un precio: ahi si conviene comparar.
         codigos_estrategia = {producto["codigo"] for producto in validos}
         if fichas and not (codigos_estrategia - set(fichas)):
-            continue
+            mejora = any(
+                producto["codigo"] in fichas
+                and not nombre_valido_producto(
+                    fichas[producto["codigo"]].get("nombre")
+                )
+                and nombre_valido_producto(producto.get("nombre"))
+                for producto in validos
+            )
+            if not mejora:
+                continue
         errores_maximos = max(errores_maximos, errores)
         for texto in detalle:
             if texto not in detalles:
@@ -3700,19 +5214,28 @@ def _unir_estrategias_pdf(
             if previo is None:
                 fichas[producto["codigo"]] = producto
                 continue
-            actual = sum(
-                bool(producto.get(campo))
-                for campo in ("nombre", "marca", "descripcion")
-            ) + len(producto.get("nombre") or "")
-            anterior = sum(
-                bool(previo.get(campo))
-                for campo in ("nombre", "marca", "descripcion")
-            ) + len(previo.get("nombre") or "")
+            actual = (
+                nombre_valido_producto(producto.get("nombre")),
+                sum(
+                    bool(producto.get(campo))
+                    for campo in ("nombre", "marca", "descripcion")
+                ),
+                len(producto.get("nombre") or ""),
+            )
+            anterior = (
+                nombre_valido_producto(previo.get("nombre")),
+                sum(
+                    bool(previo.get(campo))
+                    for campo in ("nombre", "marca", "descripcion")
+                ),
+                len(previo.get("nombre") or ""),
+            )
             if actual > anterior:
                 elegido, complemento = producto, previo
             else:
                 elegido, complemento = previo, producto
             for campo in (
+                "presentacion",
                 "cantidad_disponible_proveedor",
                 "politica_ventas",
                 "descuento_oferta",
@@ -3841,6 +5364,12 @@ def _extraer_pdf(contenido: bytes) -> tuple[list[dict[str, Any]], int, list[str]
     productos, errores, detalles = _aplicar_lector_inferido_pdf(
         contenido, texto, paginas, productos, errores, detalles
     )
+    # El catalogo puede aclarar el IVA una sola vez para todos sus productos.
+    iva_catalogo = _iva_del_catalogo_pdf(texto)
+    if iva_catalogo is not None:
+        for producto in productos:
+            if producto.get("iva_incluido") is None:
+                producto["iva_incluido"] = iva_catalogo
     if productos:
         return productos, errores, detalles
     raise CabeceraIngestaAusente(
@@ -4025,17 +5554,19 @@ def _extraer(
     paginas_docx: int | None = None,
 ) -> tuple[list[dict[str, Any]], int, list[str]]:
     extension = Path(nombre).suffix.lower()
-    extractores = {
-        ".pdf": _extraer_pdf,
-        ".xlsx": _extraer_xlsx,
-        ".docx": _extraer_docx,
-        ".txt": _extraer_txt,
-    }
     if extension == ".xlsx":
-        return _extraer_xlsx(contenido, selecciones_precio)
-    if extension == ".docx":
-        return _extraer_docx(contenido, paginas_docx)
-    return extractores[extension](contenido)
+        productos, filas_error, detalles = _extraer_xlsx(
+            contenido, selecciones_precio
+        )
+    elif extension == ".docx":
+        productos, filas_error, detalles = _extraer_docx(contenido, paginas_docx)
+    else:
+        extractores = {
+            ".pdf": _extraer_pdf,
+            ".txt": _extraer_txt,
+        }
+        productos, filas_error, detalles = extractores[extension](contenido)
+    return _normalizar_nombres_extraidos(productos, filas_error, detalles)
 
 
 def previsualizar_archivo(

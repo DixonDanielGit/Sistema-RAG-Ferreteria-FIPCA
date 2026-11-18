@@ -128,6 +128,21 @@
     }
   }
 
+  // Muestra el precio sin IVA y, cuando el catalogo lo permite, tambien el
+  // precio con IVA. Si el catalogo aclara que no incluye IVA, solo se muestra
+  // el precio sin IVA (el backend manda precio_con_iva en null).
+  function preciosProducto(producto) {
+    var sinIva = producto.precio_sin_iva;
+    if (sinIva === null || sinIva === undefined) {
+      sinIva = producto.precio;
+    }
+    var partes = ["Sin IVA " + formatearPrecio(sinIva, producto.moneda)];
+    if (producto.precio_con_iva !== null && producto.precio_con_iva !== undefined) {
+      partes.push("Con IVA " + formatearPrecio(producto.precio_con_iva, producto.moneda));
+    }
+    return partes.join(" · ");
+  }
+
   function resumenDe(datos, milisegundos) {
     var total = Number(datos.total) || 0;
     var texto =
@@ -214,18 +229,13 @@
     agregarCampo(
       datosProducto,
       "Precio",
-      formatearPrecio(producto.precio, producto.moneda)
+      preciosProducto(producto)
     );
     agregarCampo(datosProducto, "IVA", Number(producto.iva) + " %");
     agregarCampo(datosProducto, "Descuento", Number(producto.descuentos) + " %");
-    agregarCampo(datosProducto, "Existencias", producto.stock);
+    agregarCampo(datosProducto, "Presentación", producto.presentacion);
     agregarCampo(datosProducto, "Punto de reorden", producto.punto_reorden);
     agregarCampo(datosProducto, "Ubicación", producto.ubicacion);
-    agregarCampo(
-      datosProducto,
-      "Última actualización",
-      fechaLocal(producto.actualizado_en, false)
-    );
 
     var proveedor = datos.proveedor;
     if (proveedor) {
@@ -672,9 +682,7 @@
     fila.appendChild(proveedor);
 
     var precio = crearCelda("buscador__precio");
-    precio.appendChild(
-      document.createTextNode(formatearPrecio(producto.precio, producto.moneda))
-    );
+    precio.appendChild(document.createTextNode(preciosProducto(producto)));
     if (Number(producto.iva) > 0) {
       agregarDetalle(precio, "buscador__impuesto", "IVA " + Number(producto.iva) + " %");
     }
@@ -1117,6 +1125,18 @@
   /* Actualiza la tabla automaticamente cuando se elimina un catalogo desde
      el panel de fuentes (sin necesidad de hacer clic en "Ver todo"). */
   window.addEventListener("catalogoEliminado", function () {
+    cancelarPendiente();
+    if (modoCatalogo) {
+      cargarPagina(paginaActual);
+    } else if (entrada.value.trim()) {
+      buscar(entrada.value.trim());
+    }
+  });
+
+  /* Cuando el panel de fuentes termina una ingesta, los productos nuevos ya
+     estan en PostgreSQL: se repite la ultima consulta para que aparezcan sin
+     recargar la pagina. */
+  window.addEventListener("catalogoIngresado", function () {
     cancelarPendiente();
     if (modoCatalogo) {
       cargarPagina(paginaActual);

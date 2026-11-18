@@ -2,7 +2,7 @@
 (function () {
   "use strict";
 
-  var MAX_ARCHIVOS = 20;
+  var MAX_ARCHIVOS = 50;
   var MAX_BYTES = 100 * 1024 * 1024;
   var EXTENSIONES = ["pdf", "xlsx", "docx", "txt"];
   /* La prueba de extraccion devuelve todo el catalogo leido. Un PDF grande
@@ -1184,6 +1184,13 @@
         await cargarHistorial();
         pintar();
         actualizar();
+        /* Avisa a la tabla del buscador de que hay productos nuevos, para que
+           se refresque sola (la escucha esta en buscador.js). Solo cuando la
+           ingesta sumo algo: al cancelar o fallar todos los archivos no hay
+           nada nuevo que mostrar. */
+        if (cargados) {
+          window.dispatchEvent(new CustomEvent("catalogoIngresado"));
+        }
       }
     }
 

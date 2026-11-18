@@ -32,7 +32,13 @@
       </div>
       <div>
         <dt>Vigencia de la sesión</dt>
-        <dd>{{ expiracion_sesion_minutos }} minutos</dd>
+        <dd>
+          {% if expiracion_sesion_minutos and expiracion_sesion_minutos > 0 %}
+          {{ expiracion_sesion_minutos }} minutos
+          {% else %}
+          Sin vencimiento (hasta cerrar el navegador o cerrar sesión)
+          {% endif %}
+        </dd>
       </div>
       <div>
         <dt>Empresa</dt>

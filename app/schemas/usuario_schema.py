@@ -252,8 +252,11 @@ class TokenRespuesta(BaseModel):
 
     access_token: str
     token_type: str = "bearer"
-    expira_en: int = Field(description="Segundos de vigencia del token")
-    expira_en_utc: datetime
+    expira_en: int | None = Field(
+        default=None,
+        description="Segundos de vigencia del token; null si la sesion no vence",
+    )
+    expira_en_utc: datetime | None = None
     usuario: UsuarioSalida
 
 
