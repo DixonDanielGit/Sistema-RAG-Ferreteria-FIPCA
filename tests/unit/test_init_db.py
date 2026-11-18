@@ -201,6 +201,19 @@ def test_migracion_16_0_agrega_el_detalle_de_auditoria():
     assert "grant select, insert on bitacora" in migracion
 
 
+def test_migracion_17_0_agrega_la_ubicacion_del_producto():
+    """El visor necesita saber la pagina (PDF) o la hoja/fila (XLSX)."""
+    raiz = Path(__file__).resolve().parents[2]
+    esquema = (raiz / "init.sql").read_text(encoding="utf-8").lower()
+    migracion = (raiz / "scripts" / "migracion_17_0.sql").read_text(
+        encoding="utf-8"
+    ).lower()
+
+    assert "origen_ubicacion jsonb" in esquema
+    assert "add column if not exists origen_ubicacion jsonb" in migracion
+    assert "grant select, insert, update on productos" in migracion
+
+
 def test_roles_admin_y_ventas_sembrados(usuarios):
     with usuarios.cursor() as cur:
         cur.execute("SELECT nombre FROM rol")

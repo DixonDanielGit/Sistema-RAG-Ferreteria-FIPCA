@@ -1907,6 +1907,78 @@ body.cuerpo-buscador main {
   margin: var(--esp-2) 0 0;
 }
 
+/* Visor del catalogo de origen (boton "Ver en el catalogo"). */
+.buscador__origen {
+  margin-top: var(--esp-4);
+}
+
+.buscador__origen-acciones {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--esp-3);
+}
+
+.buscador__origen-visor {
+  margin-top: var(--esp-3);
+}
+
+.buscador__origen-marco {
+  width: 100%;
+  height: min(70vh, 620px);
+  border: 1px solid var(--borde);
+  border-radius: var(--radio-md);
+  background: var(--superficie-alt);
+}
+
+.buscador__origen-tabla-contenedor {
+  max-height: min(70vh, 620px);
+  overflow: auto;
+  border: 1px solid var(--borde);
+  border-radius: var(--radio-md);
+}
+
+.buscador__origen-tabla {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.78rem;
+}
+
+.buscador__origen-tabla th,
+.buscador__origen-tabla td {
+  max-width: 320px;
+  padding: var(--esp-2) var(--esp-3);
+  border: 1px solid var(--borde);
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  vertical-align: top;
+  white-space: nowrap;
+}
+
+.buscador__origen-tabla thead th {
+  position: sticky;
+  top: 0;
+  background: var(--superficie);
+}
+
+.buscador__origen-tabla tbody tr[data-objetivo="1"] {
+  background: var(--superficie-alt);
+  font-weight: 600;
+}
+
+.buscador__origen-numero {
+  color: var(--texto-suave);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.buscador__origen-aviso {
+  margin: var(--esp-2) 0 0;
+  color: var(--texto-suave);
+  font-size: 0.85rem;
+}
+
 .buscador__oferta {
   padding: var(--esp-3);
   border: 1px solid var(--borde);

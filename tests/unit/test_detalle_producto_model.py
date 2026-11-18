@@ -47,6 +47,7 @@ def test_obtener_detalle_producto_compone_origen_proveedor_y_ofertas(monkeypatch
         "actualizado_en": datetime(2026, 3, 1, 10),
         "observacion_comercial": "Precio especial para cliente frecuente",
         "iva_incluido": False,
+        "origen_ubicacion": {"hoja": "Hoja1", "hoja_indice": 0, "fila": 4},
         "proveedor_id": 3,
         "proveedor_nombre": "Proveedor Uno",
         "proveedor_rif": "J-123",
@@ -70,6 +71,7 @@ def test_obtener_detalle_producto_compone_origen_proveedor_y_ofertas(monkeypatch
         "catalogo_vendedor": "Vendedor",
         "catalogo_telefono_vendedor": None,
         "catalogo_correo_vendedor": None,
+        "catalogo_original_disponible": True,
     }
     oferta = {
         "id": 18,
@@ -107,11 +109,17 @@ def test_obtener_detalle_producto_compone_origen_proveedor_y_ofertas(monkeypatch
     assert detalle["producto"]["observacion_comercial"] == (
         "Precio especial para cliente frecuente"
     )
+    assert detalle["producto"]["origen_ubicacion"] == {
+        "hoja": "Hoja1",
+        "hoja_indice": 0,
+        "fila": 4,
+    }
     assert detalle["proveedor"]["nombre"] == "Proveedor Uno"
     assert detalle["catalogo"]["nombre"] == "catalogo.xlsx"
     assert detalle["catalogo"]["observacion"] == (
         "Descuento vigente para todo el catalogo"
     )
+    assert detalle["catalogo"]["original_disponible"] is True
     assert detalle["ofertas"] == [oferta]
     assert [consulta[1] for consulta in consultas] == [(7,), (7,)]
     assert all(consulta[2] is True for consulta in consultas)

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from datetime import date, datetime
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -220,6 +220,7 @@ class ProductoDetalle(BaseModel):
     iva_incluido: bool | None = None
     precio_sin_iva: float | None = None
     precio_con_iva: float | None = None
+    origen_ubicacion: dict[str, Any] | None = None
 
     @model_validator(mode="after")
     def _derivar_precios(self) -> "ProductoDetalle":
@@ -260,6 +261,7 @@ class CatalogoProductoDetalle(BaseModel):
     vendedor: str | None = None
     telefono_vendedor: str | None = None
     correo_vendedor: str | None = None
+    original_disponible: bool = False
 
 
 class OfertaProductoDetalle(BaseModel):
@@ -289,6 +291,32 @@ class DetalleProducto(BaseModel):
     proveedor: ProveedorProductoDetalle | None = None
     catalogo: CatalogoProductoDetalle | None = None
     ofertas: list[OfertaProductoDetalle] = Field(default_factory=list)
+
+
+class FilaContextoCatalogo(BaseModel):
+    """Fila del catálogo original mostrada por el visor."""
+
+    numero: int = Field(ge=1)
+    objetivo: bool = False
+    celdas: list[str] = Field(default_factory=list)
+
+
+class ContextoProducto(BaseModel):
+    """Ventana del catálogo original alrededor de un producto.
+
+    ``disponible`` es ``False`` cuando no hay ubicación registrada, el archivo
+    no es Excel o el original ya no está; ``motivo`` lo explica para la
+    interfaz. El buscador cae entonces a la descarga simple.
+    """
+
+    disponible: bool
+    motivo: str | None = None
+    hoja: str | None = None
+    hoja_indice: int | None = None
+    cabecera: int | None = None
+    fila_objetivo: int | None = None
+    catalogo: str | None = None
+    filas: list[FilaContextoCatalogo] = Field(default_factory=list)
 
 
 EstadoExtraccion = Literal["ok", "parcial", "error", "pendiente", "rechazado"]

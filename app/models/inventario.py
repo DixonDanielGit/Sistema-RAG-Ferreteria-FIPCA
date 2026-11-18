@@ -5,7 +5,7 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import Any, Iterable
 
-from psycopg2.extras import RealDictCursor, execute_values
+from psycopg2.extras import Json, RealDictCursor, execute_values
 
 from app.db.session import consultar_todos, consultar_uno, cursor_rag, ejecutar
 from app.services.busqueda_service import expandir_consulta
@@ -242,6 +242,48 @@ def obtener_archivo(id_archivo: int) -> dict[str, Any] | None:
     )
 
 
+def obtener_archivo_para_entrega(id_archivo: int) -> dict[str, Any] | None:
+    """Datos del original disponibles para el visor, solo si es servible.
+
+    Devuelve la ruta interna unicamente para los catalogos ya procesados
+    (``ok``/``parcial``): un archivo pendiente, rechazado o sin ruta no se
+    sirve. El llamador nunca usa una ruta que venga del cliente.
+    """
+    return consultar_uno(
+        """
+        SELECT id_archivo, nombre, tipo, ruta, estado, tamano_bytes
+          FROM archivos_subidos
+         WHERE id_archivo = %s
+           AND estado IN ('ok', 'parcial')
+        """,
+        (id_archivo,),
+        rag=True,
+    )
+
+
+def datos_contexto_producto(id_producto: int) -> dict[str, Any] | None:
+    """Producto y archivo de origen para la ventana del visor.
+
+    Incluye la ubicacion guardada por el ETL y si el original es servible,
+    sin exponer la ruta como tal (el servicio del visor la resuelve aparte).
+    """
+    return consultar_uno(
+        """
+        SELECT p.id, p.codigo, p.nombre, p.origen_ubicacion,
+               a.id_archivo, a.nombre AS archivo, a.tipo, a.ruta, a.estado,
+               (
+                   a.ruta IS NOT NULL
+                   AND a.estado IN ('ok', 'parcial')
+               ) AS original_disponible
+          FROM productos AS p
+          LEFT JOIN archivos_subidos AS a ON a.id_archivo = p.id_archivo
+         WHERE p.id = %s AND p.activo
+        """,
+        (id_producto,),
+        rag=True,
+    )
+
+
 def archivo_por_token(token: str) -> dict[str, Any] | None:
     """Busca un archivo pendiente por su token de confirmacion.
 
@@ -343,7 +385,11 @@ def _retirar_archivos_y_ofertas(
         )
         UPDATE productos AS producto
            SET id_archivo = fuentes.id_archivo,
-               id_proveedor = archivo_fuente.id_proveedor
+               id_proveedor = archivo_fuente.id_proveedor,
+               -- La ubicacion (pagina/hoja/fila) pertenecia al catalogo que se
+               -- retira: el archivo nuevo no la comparte, asi que se descarta
+               -- para no abrir una posicion equivocada.
+               origen_ubicacion = NULL
           FROM fuentes
           JOIN archivos_subidos AS archivo_fuente
             ON archivo_fuente.id_archivo = fuentes.id_archivo
@@ -553,6 +599,7 @@ def _insertar_productos_en_cursor(
                     moneda=moneda,
                 )
             proveedor_fila = cache_proveedores[clave]
+        origen = producto.get("origen_ubicacion")
         filas.append(
             (
                 id_archivo,
@@ -566,6 +613,7 @@ def _insertar_productos_en_cursor(
                 producto.get("descripcion"),
                 producto.get("presentacion"),
                 moneda,
+                Json(origen) if origen is not None else None,
             )
         )
     if not filas:
@@ -574,7 +622,7 @@ def _insertar_productos_en_cursor(
     sql = f"""
         INSERT INTO productos
             (id_archivo, id_proveedor, codigo, nombre, marca, precio, iva,
-             descuentos, descripcion, presentacion, moneda)
+             descuentos, descripcion, presentacion, moneda, origen_ubicacion)
         VALUES %s
         ON CONFLICT (codigo) DO UPDATE SET
             id_archivo = EXCLUDED.id_archivo,
@@ -590,7 +638,10 @@ def _insertar_productos_en_cursor(
             descuentos = EXCLUDED.descuentos,
             descripcion = EXCLUDED.descripcion,
             presentacion = COALESCE(EXCLUDED.presentacion, productos.presentacion),
-            moneda = EXCLUDED.moneda
+            moneda = EXCLUDED.moneda,
+            origen_ubicacion = COALESCE(
+                EXCLUDED.origen_ubicacion, productos.origen_ubicacion
+            )
     """
     execute_values(cursor, sql, filas, page_size=500)
     return len(filas)
@@ -989,7 +1040,7 @@ def obtener_detalle_producto(id_producto: int) -> dict[str, Any] | None:
                c.nombre AS categoria, p.descripcion, p.unidad_medida,
                p.presentacion, p.precio, p.moneda, p.iva, p.descuentos,
                p.stock, p.punto_reorden, p.ubicacion, p.actualizado_en,
-               p.observacion_comercial,
+               p.observacion_comercial, p.origen_ubicacion,
                pr.id_proveedores AS proveedor_id,
                pr.nombre AS proveedor_nombre, pr.rif AS proveedor_rif,
                pr.direccion AS proveedor_direccion,
@@ -1010,6 +1061,10 @@ def obtener_detalle_producto(id_producto: int) -> dict[str, Any] | None:
                a.vendedor_nombre AS catalogo_vendedor,
                a.vendedor_telefono AS catalogo_telefono_vendedor,
                a.vendedor_correo AS catalogo_correo_vendedor,
+               (
+                   a.ruta IS NOT NULL
+                   AND a.estado IN ('ok', 'parcial')
+               ) AS catalogo_original_disponible,
                (SELECT o.iva_incluido
                   FROM producto_proveedor AS o
                  WHERE o.id_producto = p.id
@@ -1035,6 +1090,7 @@ def obtener_detalle_producto(id_producto: int) -> dict[str, Any] | None:
             "descripcion", "unidad_medida", "presentacion", "precio", "moneda",
             "iva", "descuentos", "stock", "punto_reorden", "ubicacion",
             "actualizado_en", "observacion_comercial", "iva_incluido",
+            "origen_ubicacion",
         )
     }
     proveedor = None
@@ -1067,6 +1123,7 @@ def obtener_detalle_producto(id_producto: int) -> dict[str, Any] | None:
             "vendedor": fila["catalogo_vendedor"],
             "telefono_vendedor": fila["catalogo_telefono_vendedor"],
             "correo_vendedor": fila["catalogo_correo_vendedor"],
+            "original_disponible": bool(fila["catalogo_original_disponible"]),
         }
     ofertas = consultar_todos(
         """

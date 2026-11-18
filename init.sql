@@ -181,6 +181,10 @@ CREATE TABLE productos (
         CHECK (punto_reorden IS NULL OR punto_reorden >= 0),
     observacion_comercial TEXT,
     ubicacion VARCHAR(80),
+    -- Ubicacion de la ficha dentro del catalogo de origen (migracion 17_0):
+    -- pagina en PDF, hoja/fila en XLSX. NULL si el formato no permite
+    -- posicionar o el catalogo es anterior a esa version.
+    origen_ubicacion JSONB,
     activo BOOLEAN NOT NULL DEFAULT TRUE,
     actualizado_en TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     descripcion_vectorial vector(384),
@@ -556,6 +560,8 @@ COMMENT ON COLUMN productos.observacion_comercial IS
     'Nota comercial particular del producto.';
 COMMENT ON COLUMN productos.descripcion_vectorial IS
     'Embedding de 384 dimensiones de intfloat/multilingual-e5-small';
+COMMENT ON COLUMN productos.origen_ubicacion IS
+    'Ubicacion de la ficha dentro del catalogo original: pagina en PDF y hoja/fila en XLSX; NULL si no se puede posicionar.';
 
 
 -- =====================================================================

@@ -395,6 +395,7 @@ venv\Scripts\python.exe scripts\aplicar_migracion.py 13_0
 venv\Scripts\python.exe scripts\aplicar_migracion.py 14_0
 venv\Scripts\python.exe scripts\aplicar_migracion.py 15_0
 venv\Scripts\python.exe scripts\aplicar_migracion.py 16_0
+venv\Scripts\python.exe scripts\aplicar_migracion.py 17_0
 ```
 
 > Las migraciones `4_0` y `7_0` conservan columnas heredadas de un diseño
@@ -450,6 +451,31 @@ anterior y posterior de las operaciones sensibles sobre cuentas y roles. La
 aplicación elimina contraseñas, hashes y tokens antes de escribir; la bitácora
 sigue siendo inmutable y solo admite `SELECT` e `INSERT`. Se ejecuta en
 `ferreteria_usuarios` y puede repetirse sin riesgo.
+
+La migración `17_0` agrega `productos.origen_ubicacion` (JSONB): la página donde
+quedó cada ficha en un PDF y la hoja/fila en un XLSX. Alimenta el botón **Ver en
+el catálogo** del buscador, que abre el original en el punto exacto del producto.
+En DOCX/TXT y en los catálogos cargados antes de esta versión la columna queda
+`NULL` y el visor abre el archivo sin posicionar. Se ejecuta en `ferreteria_rag`,
+conserva los datos y puede repetirse sin riesgo. Para rellenar la ubicación de
+catálogos ya cargados existe `scripts/rellenar_ubicaciones.py` (por defecto solo
+informa; con `--aplicar` guarda los cambios).
+
+#### Ver en el catálogo (botón del buscador)
+
+Al abrir la ficha de un producto, quien tenga la capacidad `catalogos:ingestar`
+—la misma que permite cargar catálogos— ve el botón **Ver en el catálogo**:
+
+- **PDF:** se muestra en el visor del navegador, posicionado en la página del
+  producto y resaltando el código cuando el visor lo admite (`#page=N&search=…`).
+- **XLSX:** no hay visor nativo, así que el servidor arma en HTML una ventana de
+  filas alrededor del producto, con la fila objetivo resaltada. Hay un enlace
+  para descargar el original.
+- DOCX y TXT no se posicionan.
+
+El original nunca se expone como carpeta: se sirve por `id_archivo`, solo para
+catálogos procesados, confinado a `UPLOADS_DIR`, con peticiones de rango (para
+no cargar 100 MB en memoria) y con cada apertura registrada en la bitácora.
 
 #### Ver qué está cargando realmente la API
 

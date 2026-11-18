@@ -47,6 +47,11 @@
   var ayudaObservacionCatalogo = document.getElementById(
     "ayuda-observacion-catalogo"
   );
+  var origenCatalogo = document.getElementById("origen-catalogo");
+  var botonVerOrigen = document.getElementById("boton-ver-origen");
+  var descargarOrigen = document.getElementById("descargar-origen");
+  var origenAviso = document.getElementById("origen-aviso");
+  var visorOrigen = document.getElementById("visor-origen");
 
   var tituloInicial = tituloVacio ? tituloVacio.textContent.trim() : "";
   var textoInicial = textoVacio ? textoVacio.textContent.trim() : "";
@@ -59,6 +64,9 @@
   var direccionOrden = "asc";
   var solicitudDetalle = 0;
   var detalleActual = null;
+  /* Visor del catalogo original: numero de peticion y tipo del archivo. */
+  var origenSolicitud = 0;
+  var origenTipo = null;
   /* Numero de peticion: si llega una respuesta de una consulta que ya no es
      la vigente, se descarta y no pisa los resultados actuales. */
   var peticion = 0;
@@ -212,6 +220,7 @@
         if (nodo) nodo.replaceChildren();
       }
     );
+    limpiarOrigen();
     detalleActual = null;
   }
 
@@ -314,6 +323,7 @@
         // ofertasProducto.appendChild(articulo);
       });
     }
+    prepararOrigen(datos);
   }
 
   function rutaObservacion(config) {
@@ -603,6 +613,212 @@
         "error"
       );
     }
+  }
+
+  /* Visor del catalogo original: PDF en el visor nativo del navegador y
+     Excel en una ventana de filas que arma el servidor. Solo se ofrece para
+     quienes pueden cargar catalogos (el bloque ni siquiera se renderiza sin
+     ese permiso) y cuando el original esta disponible. */
+  function origenSoportado(catalogo) {
+    if (!catalogo || !catalogo.original_disponible) return false;
+    var tipo = String(catalogo.tipo || "").toLowerCase();
+    return tipo === "pdf" || tipo === "xlsx";
+  }
+
+  function limpiarOrigen() {
+    origenSolicitud += 1;
+    origenTipo = null;
+    if (botonVerOrigen) {
+      botonVerOrigen.disabled = false;
+      botonVerOrigen.hidden = true;
+      botonVerOrigen.textContent = "Ver en el catálogo";
+    }
+    if (descargarOrigen) {
+      descargarOrigen.hidden = true;
+      descargarOrigen.setAttribute("href", "#");
+    }
+    if (origenAviso) {
+      origenAviso.textContent = "";
+      origenAviso.hidden = true;
+    }
+    if (visorOrigen) {
+      visorOrigen.replaceChildren();
+      visorOrigen.hidden = true;
+    }
+    if (origenCatalogo) origenCatalogo.hidden = true;
+  }
+
+  function prepararOrigen(datos) {
+    limpiarOrigen();
+    if (!origenCatalogo) return;
+    var catalogo = datos && datos.catalogo;
+    if (!origenSoportado(catalogo)) return;
+    origenTipo = String(catalogo.tipo || "").toLowerCase();
+    var url =
+      "/api/v1/inventario/archivos/" +
+      encodeURIComponent(catalogo.id) +
+      "/contenido";
+    origenCatalogo.hidden = false;
+    mostrar(botonVerOrigen);
+    if (descargarOrigen) {
+      descargarOrigen.setAttribute("href", url + "?descarga=1");
+      mostrar(descargarOrigen);
+    }
+  }
+
+  function letraColumna(indice) {
+    var letra = "";
+    var n = indice + 1;
+    while (n > 0) {
+      var resto = (n - 1) % 26;
+      letra = String.fromCharCode(65 + resto) + letra;
+      n = Math.floor((n - 1) / 26);
+    }
+    return letra;
+  }
+
+  function renderizarVentanaExcel(datos) {
+    if (!visorOrigen) return;
+    var contenedor = document.createElement("div");
+    contenedor.className = "buscador__origen-tabla-contenedor";
+    var tabla = document.createElement("table");
+    tabla.className = "buscador__origen-tabla";
+
+    var filas = datos.filas || [];
+    var ancho = 0;
+    filas.forEach(function (fila) {
+      ancho = Math.max(ancho, (fila.celdas || []).length);
+    });
+
+    var encabezado = document.createElement("thead");
+    var filaHead = document.createElement("tr");
+    var thNumero = document.createElement("th");
+    thNumero.scope = "col";
+    thNumero.textContent = "Fila";
+    filaHead.appendChild(thNumero);
+    for (var indice = 0; indice < ancho; indice += 1) {
+      var th = document.createElement("th");
+      th.scope = "col";
+      th.textContent = letraColumna(indice);
+      filaHead.appendChild(th);
+    }
+    encabezado.appendChild(filaHead);
+    tabla.appendChild(encabezado);
+
+    var cuerpo = document.createElement("tbody");
+    filas.forEach(function (fila) {
+      var tr = document.createElement("tr");
+      if (fila.objetivo) tr.dataset.objetivo = "1";
+      var tdNumero = document.createElement("td");
+      tdNumero.className = "buscador__origen-numero";
+      tdNumero.textContent = String(fila.numero);
+      tr.appendChild(tdNumero);
+      var celdas = fila.celdas || [];
+      for (var columna = 0; columna < ancho; columna += 1) {
+        var td = document.createElement("td");
+        td.textContent = columna < celdas.length ? celdas[columna] : "";
+        tr.appendChild(td);
+      }
+      cuerpo.appendChild(tr);
+    });
+    tabla.appendChild(cuerpo);
+    contenedor.appendChild(tabla);
+
+    visorOrigen.replaceChildren(contenedor);
+    mostrar(visorOrigen);
+    var objetivo = tabla.querySelector('tr[data-objetivo="1"]');
+    if (objetivo && objetivo.scrollIntoView) {
+      objetivo.scrollIntoView({ block: "center" });
+    }
+    if (origenAviso) {
+      var partes = [];
+      if (datos.hoja) partes.push('hoja "' + datos.hoja + '"');
+      if (datos.fila_objetivo) partes.push("fila " + datos.fila_objetivo);
+      origenAviso.textContent = partes.length
+        ? "Mostrando " + partes.join(", ") + " del catálogo."
+        : "";
+      origenAviso.hidden = !partes.length;
+    }
+  }
+
+  function verEnCatalogo() {
+    if (!detalleActual) return;
+    var catalogo = detalleActual.catalogo;
+    if (!origenSoportado(catalogo)) return;
+    var producto = detalleActual.producto || {};
+    var url =
+      "/api/v1/inventario/archivos/" +
+      encodeURIComponent(catalogo.id) +
+      "/contenido";
+
+    if (origenTipo === "pdf") {
+      var origen = producto.origen_ubicacion || {};
+      var pagina = Number(origen.pagina);
+      var fragmento = pagina > 0 ? "#page=" + pagina : "";
+      if (origen.texto_ancla) {
+        fragmento +=
+          (fragmento ? "&" : "#") + "search=" + encodeURIComponent(origen.texto_ancla);
+      }
+      var marco = document.createElement("iframe");
+      marco.className = "buscador__origen-marco";
+      marco.src = url + fragmento;
+      marco.title = "Catálogo original: " + (catalogo.nombre || "");
+      marco.setAttribute("loading", "lazy");
+      if (visorOrigen) {
+        visorOrigen.replaceChildren(marco);
+        mostrar(visorOrigen);
+      }
+      if (origenAviso) {
+        origenAviso.textContent =
+          pagina > 0
+            ? "Mostrando la página " + pagina + " del PDF."
+            : "No se registró la página exacta; se abre el inicio del PDF.";
+        mostrar(origenAviso);
+      }
+      return;
+    }
+
+    var solicitud = ++origenSolicitud;
+    if (botonVerOrigen) {
+      botonVerOrigen.disabled = true;
+      botonVerOrigen.textContent = "Abriendo…";
+    }
+    if (origenAviso) {
+      origenAviso.textContent = "Buscando la fila en el Excel…";
+      mostrar(origenAviso);
+    }
+    Fipca.pedir(
+      "/api/v1/inventario/productos/" +
+        encodeURIComponent(producto.id) +
+        "/contexto"
+    )
+      .then(function (datos) {
+        if (solicitud !== origenSolicitud || !dialogoDetalle.open) return;
+        if (botonVerOrigen) {
+          botonVerOrigen.disabled = false;
+          botonVerOrigen.textContent = "Ver en el catálogo";
+        }
+        if (!datos.disponible) {
+          if (origenAviso) {
+            origenAviso.textContent =
+              datos.motivo || "No se pudo ubicar el producto en el archivo.";
+            mostrar(origenAviso);
+          }
+          return;
+        }
+        renderizarVentanaExcel(datos);
+      })
+      .catch(function (falla) {
+        if (solicitud !== origenSolicitud) return;
+        if (botonVerOrigen) {
+          botonVerOrigen.disabled = false;
+          botonVerOrigen.textContent = "Ver en el catálogo";
+        }
+        if (origenAviso) {
+          origenAviso.textContent = motivoDeFallo(falla);
+          mostrar(origenAviso);
+        }
+      });
   }
 
   function mostrarDetalle(idProducto, nombre) {
@@ -1214,7 +1430,12 @@
     });
     dialogoDetalle.addEventListener("close", function () {
       solicitudDetalle += 1;
+      limpiarOrigen();
     });
+  }
+
+  if (botonVerOrigen) {
+    botonVerOrigen.addEventListener("click", verEnCatalogo);
   }
 
 })();

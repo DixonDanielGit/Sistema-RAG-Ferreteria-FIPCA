@@ -936,7 +936,11 @@ def _leer_precio(valor: Any, *, campo: str = "precio") -> Decimal:
 
 
 def _producto_desde_fila(
-    fila: Iterable[Any], columnas: dict[str, int], numero_fila: int
+    fila: Iterable[Any],
+    columnas: dict[str, int],
+    numero_fila: int,
+    *,
+    origen: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     valores = list(fila)
 
@@ -1056,6 +1060,12 @@ def _producto_desde_fila(
             raise ErrorIngesta(
                 f"Fila {numero_fila}: indique si el precio incluye IVA"
             )
+    # La ubicacion (pagina en PDF, hoja/fila en XLSX) viaja con la ficha para
+    # que el visor pueda abrir el catalogo en el punto exacto del producto.
+    if origen:
+        producto["origen_ubicacion"] = {
+            clave: valor for clave, valor in origen.items() if valor is not None
+        }
     return producto
 
 
@@ -1067,6 +1077,7 @@ def _extraer_filas(
     precio_indice: int | None = None,
     columnas_forzadas: dict[str, int] | None = None,
     indice_cabecera_forzado: int | None = None,
+    origen_base: dict[str, Any] | None = None,
 ) -> tuple[list[dict[str, Any]], int, list[str]]:
     iterador = iter(filas)
     prefijo: list[list[Any]] = []
@@ -1137,7 +1148,14 @@ def _extraer_filas(
                     f"Fila {indice}: el orden posicional admite maximo "
                     f"{len(TXT_COLUMNAS_POSICIONALES)} columnas"
                 )
-            productos.append(_producto_desde_fila(fila, columnas, indice))
+            origen = (
+                {**origen_base, "fila": indice}
+                if origen_base is not None
+                else None
+            )
+            productos.append(
+                _producto_desde_fila(fila, columnas, indice, origen=origen)
+            )
         except ErrorIngesta as exc:
             cantidad_errores += 1
             if len(errores) < MAX_ERRORES_DETALLE:
@@ -1240,6 +1258,20 @@ def _inferir_columnas(filas: list[Iterable[Any]], inicio: int, indice_precio: in
     return {"codigo": indice_codigo, "nombre": indice_nombre, "precio": indice_precio}
 
 
+def _origen_xlsx(hoja: Any, indice_hoja: int, indice_cabecera: int) -> dict[str, Any]:
+    """Contexto de hoja para la ubicacion de las fichas de un XLSX.
+
+    El numero de fila real lo agrega ``_extraer_filas``: su ``indice`` coincide
+    con la fila de Excel porque las filas se leen como una lista desde la fila
+    1. Aqui solo se aporta la hoja y su fila de cabecera (1-based).
+    """
+    return {
+        "hoja": hoja.title,
+        "hoja_indice": indice_hoja,
+        "cabecera": indice_cabecera + 1,
+    }
+
+
 def _extraer_xlsx(
     contenido: bytes,
     selecciones_precio: dict[int, int] | None = None,
@@ -1302,6 +1334,7 @@ def _extraer_xlsx(
                     precio_indice=indice_precio,
                     columnas_forzadas=columnas,
                     indice_cabecera_forzado=indice_cabecera,
+                    origen_base=_origen_xlsx(hoja, indice_hoja, indice_cabecera),
                 )
                 productos.extend(filas_hoja)
                 errores += errores_hoja
@@ -1336,6 +1369,7 @@ def _extraer_xlsx(
                     precio_indice=indice_precio,
                     columnas_forzadas=columnas,
                     indice_cabecera_forzado=indice_cabecera,
+                    origen_base=_origen_xlsx(hoja, indice_hoja, indice_cabecera),
                 )
             except CabeceraIngestaAusente:
                 continue
@@ -1942,6 +1976,10 @@ def _extraer_pdf_cuadros(
                         [codigo, nombre, precio],
                         {"codigo": 0, "nombre": 1, "precio": 2},
                         numero_fila,
+                        origen={
+                            "pagina": numero_pagina,
+                            "texto_ancla": codigo,
+                        },
                     )
                 )
             except ErrorIngesta as exc:
@@ -2528,14 +2566,22 @@ def _extraer_pdf_tabla_dolar(
         return [], 0, []
     productos: list[dict[str, Any]] = []
     errores: list[str] = []
-    for pagina in paginas:
+    for numero_pagina, pagina in enumerate(paginas, start=1):
         try:
             fichas = _fichas_tabla_dolar_pagina(pagina)
         except Exception as exc:
             logger.info("No se pudo leer una pagina del PDF: %s", exc)
             continue
         for codigo, nombre, precio, marca in fichas:
-            _agregar_ficha_pdf(productos, errores, codigo, nombre, precio, marca)
+            _agregar_ficha_pdf(
+                productos,
+                errores,
+                codigo,
+                nombre,
+                precio,
+                marca,
+                origen={"pagina": numero_pagina, "texto_ancla": codigo},
+            )
     return productos, len(errores), errores[:MAX_ERRORES_DETALLE]
 
 
@@ -2547,14 +2593,22 @@ def _extraer_pdf_columnas(
         return [], 0, []
     productos: list[dict[str, Any]] = []
     errores: list[str] = []
-    for pagina in paginas:
+    for numero_pagina, pagina in enumerate(paginas, start=1):
         try:
             fichas = _fichas_columnas_pagina(pagina)
         except Exception as exc:
             logger.info("No se pudo leer una pagina del PDF: %s", exc)
             continue
         for codigo, nombre, precio, marca in fichas:
-            _agregar_ficha_pdf(productos, errores, codigo, nombre, precio, marca)
+            _agregar_ficha_pdf(
+                productos,
+                errores,
+                codigo,
+                nombre,
+                precio,
+                marca,
+                origen={"pagina": numero_pagina, "texto_ancla": codigo},
+            )
     return productos, len(errores), errores[:MAX_ERRORES_DETALLE]
 
 
@@ -2566,7 +2620,7 @@ def _extraer_pdf_etiquetas(
         return [], 0, []
     productos: list[dict[str, Any]] = []
     errores: list[str] = []
-    for pagina in paginas:
+    for numero_pagina, pagina in enumerate(paginas, start=1):
         try:
             fichas = _fichas_etiquetas_pagina(pagina)
         except Exception as exc:
@@ -2581,6 +2635,7 @@ def _extraer_pdf_etiquetas(
                 precio,
                 marca,
                 existencia=existencia,
+                origen={"pagina": numero_pagina, "texto_ancla": codigo},
             )
     return productos, len(errores), errores[:MAX_ERRORES_DETALLE]
 
@@ -2593,6 +2648,8 @@ def _agregar_ficha_pdf(
     precio: str,
     marca: str | None,
     existencia: int | None = None,
+    *,
+    origen: dict[str, Any] | None = None,
 ) -> None:
     """Valida y agrega una ficha leida por columnas; nunca inventa el nombre."""
     numero_fila = len(productos) + len(errores) + 1
@@ -2614,7 +2671,9 @@ def _agregar_ficha_pdf(
         fila.append(str(existencia))
         columnas["cantidad_disponible_proveedor"] = len(fila) - 1
     try:
-        productos.append(_producto_desde_fila(fila, columnas, numero_fila))
+        productos.append(
+            _producto_desde_fila(fila, columnas, numero_fila, origen=origen)
+        )
     except ErrorIngesta as exc:
         errores.append(str(exc))
 
@@ -2953,7 +3012,7 @@ def _extraer_pdf_espacial(paginas: list[_PaginaPlana]) -> tuple[list[dict[str, A
     errores: list[str] = []
     numero_fila = 0
 
-    for pagina in paginas:
+    for numero_pagina, pagina in enumerate(paginas, start=1):
         fragmentos: list[tuple[float, float, str]] = [
             (float(p["x0"]), float(p["top"]), str(p["text"]))
             for p in pagina.palabras
@@ -3072,6 +3131,10 @@ def _extraer_pdf_espacial(paginas: list[_PaginaPlana]) -> tuple[list[dict[str, A
                                     [codigo, descripcion, precio],
                                     {"codigo": 0, "nombre": 1, "precio": 2},
                                     numero_fila,
+                                    origen={
+                                        "pagina": numero_pagina,
+                                        "texto_ancla": codigo,
+                                    },
                                 ),
                                 descripcion_ficha,
                                 notas.pop(banda, None),
@@ -3147,6 +3210,10 @@ def _extraer_pdf_espacial(paginas: list[_PaginaPlana]) -> tuple[list[dict[str, A
                                         ],
                                         {"codigo": 0, "nombre": 1, "precio": 2},
                                         numero_fila,
+                                        origen={
+                                            "pagina": numero_pagina,
+                                            "texto_ancla": pendiente["codigo"],
+                                        },
                                     ),
                                     descripcion,
                                     notas.pop(banda, None),
@@ -3180,7 +3247,7 @@ def _extraer_pdf_fichas(paginas: list[_PaginaPlana]) -> tuple[list[dict[str, Any
     patron_precio_dolar = re.compile(r"^\s*\$\s*([\d.,]+)\s*$")
     metadatos = ("politica", "cantidad", "marca", "unidad")
 
-    for pagina in paginas:
+    for numero_pagina, pagina in enumerate(paginas, start=1):
         lineas = [
             linea.strip()
             for linea in (pagina.texto or "").splitlines()
@@ -3236,6 +3303,10 @@ def _extraer_pdf_fichas(paginas: list[_PaginaPlana]) -> tuple[list[dict[str, Any
                     [coincidencia.group(1), nombre, precio.group(1), marca],
                     {"codigo": 0, "nombre": 1, "precio": 2, "marca": 3},
                     numero,
+                    origen={
+                        "pagina": numero_pagina,
+                        "texto_ancla": coincidencia.group(1),
+                    },
                 )
                 for linea in metadatos_ficha:
                     cantidad = re.search(
@@ -4965,26 +5036,34 @@ def _productos_inferidos_pdf(
     crudos: list[dict[str, Any]] = []
     seccion = None
     perfil_tarjetas = _perfil_tarjetas_etiquetadas_pdf(texto)
-    for pagina in paginas:
+    for numero_pagina, pagina in enumerate(paginas, start=1):
+        nuevas: list[dict[str, Any]] = []
         if perfil_tarjetas is not None:
             for ficha in _fichas_tarjetas_etiquetadas_pagina(pagina, perfil_tarjetas):
                 ficha["codigo_rotulado"] = True
-                crudos.append(ficha)
+                nuevas.append(ficha)
         if "tabla_inferida" in formatos:
             fichas, seccion = _fichas_tabla_inferida_pagina(pagina, seccion)
-            crudos.extend(fichas)
+            nuevas.extend(fichas)
         if "bloques_etiquetados" in formatos:
-            crudos.extend(_fichas_bloques_etiquetados_pagina(pagina))
+            nuevas.extend(_fichas_bloques_etiquetados_pagina(pagina))
         if "bloques_precio" in formatos:
-            crudos.extend(_fichas_precio_igual_pagina(pagina))
+            nuevas.extend(_fichas_precio_igual_pagina(pagina))
         if "bloques_codigo_etiqueta" in formatos:
-            crudos.extend(_fichas_codigo_etiqueta_pagina(pagina))
+            nuevas.extend(_fichas_codigo_etiqueta_pagina(pagina))
         if "tarjetas" in formatos:
-            crudos.extend(_fichas_tarjetas_pagina(pagina))
+            nuevas.extend(_fichas_tarjetas_pagina(pagina))
         if "filas_redevenca" in formatos:
-            crudos.extend(_fichas_redevenca_pagina(pagina))
+            nuevas.extend(_fichas_redevenca_pagina(pagina))
         if "filas_codigo" in formatos:
-            crudos.extend(_fichas_filas_codigo_pagina(pagina))
+            nuevas.extend(_fichas_filas_codigo_pagina(pagina))
+        # Cada ficha del lector inferido se marca con la pagina donde se leyo.
+        for ficha in nuevas:
+            ficha["origen_ubicacion"] = {
+                "pagina": numero_pagina,
+                "texto_ancla": (ficha.get("codigo") or "").strip() or None,
+            }
+            crudos.append(ficha)
 
     productos: list[dict[str, Any]] = []
     vistos: set[str] = set()
@@ -5000,6 +5079,7 @@ def _productos_inferidos_pdf(
                 [codigo, nombre, crudo["precio"], crudo.get("presentacion")],
                 {"codigo": 0, "nombre": 1, "precio": 2, "presentacion": 3},
                 indice,
+                origen=crudo.get("origen_ubicacion"),
             )
         except ErrorIngesta:
             continue
@@ -5241,6 +5321,7 @@ def _unir_estrategias_pdf(
                 "descuento_oferta",
                 "iva_oferta",
                 "iva_incluido",
+                "origen_ubicacion",
             ):
                 if elegido.get(campo) is None and complemento.get(campo) is not None:
                     elegido[campo] = complemento[campo]
@@ -5275,6 +5356,35 @@ def _texto_pdf_pymupdf(contenido: bytes) -> str:
         )
     finally:
         doc.close()
+
+
+def _completar_paginas_pdf(
+    productos: list[dict[str, Any]], paginas: list[_PaginaPlana]
+) -> None:
+    """Completa la pagina de las fichas leidas solo desde texto plano.
+
+    Las estrategias que trabajan sobre el texto concatenado (``tabla`` y
+    ``generica``) no conocen la pagina. Si la ficha cita un codigo, se busca su
+    primera aparicion en el texto de cada pagina. No inventa datos: si el
+    codigo no aparece en ninguna pagina, la ubicacion queda como estaba.
+    """
+    if not paginas:
+        return
+    for producto in productos:
+        origen = producto.get("origen_ubicacion") or {}
+        if origen.get("pagina"):
+            continue
+        codigo = str(producto.get("codigo") or "").strip()
+        if not codigo:
+            continue
+        for numero, pagina in enumerate(paginas, start=1):
+            if codigo in (pagina.texto or ""):
+                producto["origen_ubicacion"] = {
+                    **origen,
+                    "pagina": numero,
+                    "texto_ancla": codigo,
+                }
+                break
 
 
 def _extraer_pdf(contenido: bytes) -> tuple[list[dict[str, Any]], int, list[str]]:
@@ -5364,6 +5474,7 @@ def _extraer_pdf(contenido: bytes) -> tuple[list[dict[str, Any]], int, list[str]
     productos, errores, detalles = _aplicar_lector_inferido_pdf(
         contenido, texto, paginas, productos, errores, detalles
     )
+    _completar_paginas_pdf(productos, paginas)
     # El catalogo puede aclarar el IVA una sola vez para todos sus productos.
     iva_catalogo = _iva_del_catalogo_pdf(texto)
     if iva_catalogo is not None:
@@ -5537,6 +5648,13 @@ def _consolidar_codigos(
                 len(producto.get("nombre") or ""),
             ),
         )
+        # La ubicacion pertenece a la ficha elegida; si esta no la trae, se
+        # conserva la de cualquier variante del grupo que si la tenga.
+        if elegido.get("origen_ubicacion") is None:
+            for producto in grupo:
+                if producto.get("origen_ubicacion") is not None:
+                    elegido["origen_ubicacion"] = producto["origen_ubicacion"]
+                    break
         unicos.append(elegido)
         detalles.append(
             f"Codigo {codigo} aparece {len(grupo)} veces con datos diferentes; "
@@ -5567,6 +5685,28 @@ def _extraer(
         }
         productos, filas_error, detalles = extractores[extension](contenido)
     return _normalizar_nombres_extraidos(productos, filas_error, detalles)
+
+
+def extraer_productos_con_ubicacion(
+    nombre: str, contenido: bytes
+) -> list[dict[str, Any]]:
+    """Extrae los productos de un catalogo conservando su ubicacion.
+
+    Reutiliza el lector determinista del ETL y no escribe nada. La usa el
+    script de mantenimiento que rellena ``origen_ubicacion`` en catalogos
+    cargados antes de la migracion 17_0.
+    """
+    nombre = _nombre_seguro(nombre)
+    extension = Path(nombre).suffix.lower()
+    if extension not in EXTENSIONES_PERMITIDAS:
+        raise ErrorIngesta("Formato no permitido; use PDF, XLSX, DOCX o TXT")
+    paginas_docx = None
+    if extension == ".docx":
+        paginas_docx = _contar_paginas_docx(contenido)
+    productos, _filas_error, _detalles = _extraer(
+        nombre, contenido, None, paginas_docx
+    )
+    return productos
 
 
 def previsualizar_archivo(

@@ -386,6 +386,25 @@ servidor devuelve. -#}
         id="observacion-catalogo"
         aria-live="polite"
       ></div>
+      {% if usuario and 'catalogos:ingestar' in usuario.permisos %}
+      <div class="buscador__origen" id="origen-catalogo" hidden>
+        <div class="buscador__origen-acciones">
+          <button class="btn-fipca" type="button" id="boton-ver-origen">
+            Ver en el catálogo
+          </button>
+          <a
+            class="accion__atajo"
+            id="descargar-origen"
+            href="#"
+            hidden
+          >
+            Descargar original
+          </a>
+        </div>
+        <p class="buscador__origen-aviso" id="origen-aviso" hidden></p>
+        <div class="buscador__origen-visor" id="visor-origen" hidden></div>
+      </div>
+      {% endif %}
     </section>
     <section class="buscador__detalle-seccion" aria-labelledby="titulo-seccion-ofertas">
       <h3 id="titulo-seccion-ofertas"></h3>

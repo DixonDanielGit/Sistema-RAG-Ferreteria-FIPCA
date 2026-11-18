@@ -23,6 +23,7 @@ from fastapi import (
     Request,
     UploadFile,
 )
+from fastapi.responses import FileResponse
 from pydantic import TypeAdapter, ValidationError
 from starlette.concurrency import run_in_threadpool
 
@@ -38,6 +39,7 @@ from app.schemas.inventario_schema import (
     LIMITE_MAXIMO_BUSQUEDA,
     LONGITUD_MAXIMA_BUSQUEDA,
     LONGITUD_MINIMA_BUSQUEDA,
+    ContextoProducto,
     MetadatosCatalogo,
     DetalleProducto,
     RespuestaExtraccion,
@@ -51,7 +53,7 @@ from app.schemas.inventario_schema import (
     SolicitudObservacionCatalogo,
     SolicitudObservacionProducto,
 )
-from app.services import etl_service
+from app.services import etl_service, visor_service
 
 router = APIRouter(prefix="/inventario", tags=["Inventario"])
 
@@ -917,3 +919,142 @@ async def eliminar_archivo(
         id_usuario=usuario["id"],
     )
     return resultado
+
+
+@router.get(
+    "/archivos/{id_archivo}/contenido",
+    summary="Abrir el catalogo original de un producto",
+    responses={
+        403: {"description": "Se requiere permiso para cargar catalogos"},
+        404: {"description": "El catalogo no tiene un original disponible"},
+    },
+)
+def contenido_archivo(
+    request: Request,
+    id_archivo: int = Path(ge=1, description="Identificador del archivo subido"),
+    descarga: bool = Query(
+        default=False,
+        description="Fuerza la descarga del archivo en vez de mostrarlo",
+    ),
+    usuario: dict[str, Any] = Depends(requiere_permiso("catalogos:ingestar")),
+) -> FileResponse:
+    """Sirve el catálogo original (PDF o XLSX) sin exponer ``UPLOADS_DIR``.
+
+    La ruta se resuelve desde la base y se confina a ``UPLOADS_DIR``; nunca se
+    acepta una ruta del cliente. Solo se sirven catálogos ya procesados. El
+    visor nativo del navegador acepta ``#page=N`` para posicionar el PDF;
+    ``?descarga=1`` fuerza la descarga del archivo.
+    """
+    archivo = inventario_model.obtener_archivo_para_entrega(id_archivo)
+    if archivo is None:
+        raise HTTPException(
+            status_code=404,
+            detail="El catalogo no tiene un archivo original disponible",
+        )
+    try:
+        ruta = visor_service.resolver_original(archivo["ruta"])
+    except visor_service.ErrorVisor as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    if not ruta.is_file():
+        raise HTTPException(
+            status_code=404, detail="El archivo original no esta disponible"
+        )
+
+    es_pdf = ruta.suffix.lower() == ".pdf"
+    respuesta = FileResponse(
+        ruta,
+        media_type=visor_service.tipo_mime(str(ruta)),
+        filename=visor_service.nombre_descarga(archivo["nombre"]),
+        content_disposition_type=(
+            "inline" if es_pdf and not descarga else "attachment"
+        ),
+    )
+    respuesta.headers["X-Content-Type-Options"] = "nosniff"
+    respuesta.headers["Cache-Control"] = "private, no-store"
+    registrar_evento(
+        request,
+        f"apertura de catalogo original: {archivo['nombre']}",
+        id_usuario=usuario["id"],
+        detalle={
+            "id_archivo": id_archivo,
+            "tipo": archivo["tipo"],
+            "tamano_bytes": archivo["tamano_bytes"],
+        },
+    )
+    return respuesta
+
+
+@router.get(
+    "/productos/{id_producto}/contexto",
+    response_model=ContextoProducto,
+    summary="Leer la ventana del catalogo original alrededor del producto",
+    responses={
+        403: {"description": "Se requiere permiso para cargar catalogos"},
+        404: {"description": "Producto no encontrado"},
+    },
+)
+def contexto_producto(
+    request: Request,
+    id_producto: int = Path(ge=1),
+    usuario: dict[str, Any] = Depends(requiere_permiso("catalogos:ingestar")),
+) -> ContextoProducto:
+    """Filas del XLSX de origen alrededor del producto, para pintarlas en HTML.
+
+    La posición exacta solo existe para Excel. En otros formatos, o cuando el
+    ETL no registró la ubicación, la respuesta llega con ``disponible=False``
+    y el buscador ofrece la descarga simple del original.
+    """
+
+    datos = inventario_model.datos_contexto_producto(id_producto)
+    if datos is None:
+        raise HTTPException(status_code=404, detail="Producto no encontrado")
+
+    def _sin_disponible(motivo: str) -> ContextoProducto:
+        return ContextoProducto(
+            disponible=False,
+            motivo=motivo,
+            catalogo=datos["archivo"],
+        )
+
+    if (datos["tipo"] or "").lower() != "xlsx":
+        return _sin_disponible(
+            "La ubicacion exacta solo esta disponible para catalogos Excel"
+        )
+    if not datos["original_disponible"]:
+        return _sin_disponible("El catalogo no tiene un original disponible")
+
+    origen = datos["origen_ubicacion"] or {}
+    hoja_indice = origen.get("hoja_indice")
+    fila = origen.get("fila")
+    if not isinstance(hoja_indice, int) or not isinstance(fila, int):
+        return _sin_disponible("El producto no tiene una ubicacion registrada")
+
+    try:
+        ruta = visor_service.resolver_original(datos["ruta"])
+        if not ruta.is_file():
+            return _sin_disponible("El archivo original no esta disponible")
+        ventana = visor_service.ventana_xlsx(
+            ruta,
+            hoja_indice=hoja_indice,
+            fila=fila,
+            cabecera=origen.get("cabecera"),
+        )
+    except visor_service.ErrorVisor as exc:
+        return _sin_disponible(str(exc))
+
+    registrar_evento(
+        request,
+        f"consulta de ubicacion en catalogo: {datos['codigo'] or id_producto}",
+        id_usuario=usuario["id"],
+        detalle={
+            "id_producto": id_producto,
+            "id_archivo": datos["id_archivo"],
+            "hoja_indice": hoja_indice,
+            "fila": fila,
+        },
+    )
+    return ContextoProducto(
+        disponible=True,
+        catalogo=datos["archivo"],
+        **ventana,
+    )
