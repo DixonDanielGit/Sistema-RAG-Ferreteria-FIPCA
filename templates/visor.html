@@ -1,0 +1,35 @@
+{% extends "base.html" %} {% block titulo %}Catálogo de origen{% endblock %} {% block
+navegacion %} {% set activo = 'search' %} {% include "_navbar.html" %} {% endblock %}
+{% block contenido %}
+<div class="visor" data-producto-id="{{ id_producto }}">
+  <header class="visor__cabecera">
+    <div>
+      <p class="visor__ceja">Catálogo de origen</p>
+      <h1 id="visor-titulo">Ubicando el producto…</h1>
+      <p class="visor__subtitulo" id="visor-subtitulo" hidden></p>
+    </div>
+    <div class="visor__acciones">
+      <a class="accion__atajo" id="visor-descargar" href="#" hidden>
+        Descargar original
+      </a>
+      <a class="btn-fipca btn-fipca--fantasma" href="/search">
+        Volver al buscador
+      </a>
+    </div>
+  </header>
+
+  <p class="visor__estado" id="visor-estado" role="status" aria-live="polite">
+    <span class="spinner" aria-hidden="true"></span>
+    Buscando el producto en el catálogo…
+  </p>
+  <p
+    class="fipca-campo__error visor__error"
+    id="visor-error"
+    role="alert"
+    hidden
+  ></p>
+  <div class="visor__cuerpo" id="visor-cuerpo"></div>
+</div>
+{% endblock %} {% block scripts %}
+<script src="/static/js/visor.js?v={{ version }}" defer></script>
+{% endblock %}

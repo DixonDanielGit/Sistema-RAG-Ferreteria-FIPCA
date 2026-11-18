@@ -167,6 +167,32 @@ def buscador(request: Request) -> HTMLResponse:
     return _html(request, "buscador.html", _contexto(request, usuario))
 
 
+@router.get(
+    "/catalogo/{id_producto}",
+    response_class=HTMLResponse,
+    summary="Visor del catalogo de origen",
+)
+def visor_catalogo(request: Request, id_producto: int) -> HTMLResponse:
+    """Pagina del visor de Excel, abierta en una pestana nueva.
+
+    Pinta la ventana de filas del catalogo original alrededor del producto.
+    Exige la misma capacidad que cargar catalogos; el dato en si lo entrega
+    ``/api/v1/inventario/productos/{id}/contexto``, que ademas se audita.
+    """
+    if id_producto < 1:
+        return _redirigir("/dashboard")
+    usuario = _sesion(request)
+    if usuario is None:
+        return _redirigir("/login")
+    cambio = _redirigir_por_cambio_obligatorio(usuario)
+    if cambio is not None:
+        return cambio
+    if "catalogos:ingestar" not in usuario.get("permisos", []):
+        return _redirigir("/dashboard")
+    contexto = {**_contexto(request, usuario), "id_producto": id_producto}
+    return _html(request, "visor.html", contexto)
+
+
 @router.get("/usuarios", response_class=HTMLResponse, summary="Gestion de usuarios")
 def usuarios(request: Request) -> HTMLResponse:
     usuario = _sesion(request)

@@ -237,6 +237,8 @@ def test_contexto_devuelve_la_fila_registrada(navegador, crear_cuenta, catalogo_
     assert respuesta.status_code == 200
     datos = respuesta.json()
     assert datos["disponible"] is True
+    assert datos["id_archivo"] == catalogo_xlsx["id_archivo"]
+    assert datos["tipo"] == "xlsx"
     assert datos["fila_objetivo"] == 6
     objetivo = [fila for fila in datos["filas"] if fila["objetivo"]]
     assert len(objetivo) == 1
@@ -263,6 +265,37 @@ def test_contexto_de_pdf_no_esta_disponible(navegador, crear_cuenta, catalogo_pd
 
     assert respuesta.status_code == 200
     assert respuesta.json()["disponible"] is False
+
+
+# ---------------------------------------------------------------------
+# Pagina del visor (pestana nueva)
+# ---------------------------------------------------------------------
+
+def test_visor_exige_sesion(cliente):
+    respuesta = cliente.get("/catalogo/1", follow_redirects=False)
+
+    assert respuesta.status_code == 303
+    assert respuesta.headers["location"] == "/login"
+
+
+def test_visor_redirige_al_panel_sin_permiso(navegador, crear_cuenta, catalogo_xlsx):
+    ingresar(navegador, crear_cuenta(usuario="vendedor", rol="ventas"))
+
+    respuesta = navegador.get(
+        "/catalogo/%d" % catalogo_xlsx["id_con_ubicacion"], follow_redirects=False
+    )
+
+    assert respuesta.status_code == 303
+    assert respuesta.headers["location"] == "/dashboard"
+
+
+def test_visor_renderiza_para_quien_puede_cargar(navegador, crear_cuenta, catalogo_xlsx):
+    ingresar(navegador, crear_cuenta())
+
+    respuesta = navegador.get("/catalogo/%d" % catalogo_xlsx["id_con_ubicacion"])
+
+    assert respuesta.status_code == 200
+    assert 'data-producto-id="%d"' % catalogo_xlsx["id_con_ubicacion"] in respuesta.text
 
 
 # ---------------------------------------------------------------------

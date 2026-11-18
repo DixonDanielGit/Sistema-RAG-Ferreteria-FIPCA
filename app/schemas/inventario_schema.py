@@ -311,6 +311,8 @@ class ContextoProducto(BaseModel):
 
     disponible: bool
     motivo: str | None = None
+    id_archivo: int | None = None
+    tipo: str | None = None
     hoja: str | None = None
     hoja_indice: int | None = None
     cabecera: int | None = None

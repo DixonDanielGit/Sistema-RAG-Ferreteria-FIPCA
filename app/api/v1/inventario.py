@@ -1013,6 +1013,8 @@ def contexto_producto(
         return ContextoProducto(
             disponible=False,
             motivo=motivo,
+            id_archivo=datos["id_archivo"],
+            tipo=datos["tipo"],
             catalogo=datos["archivo"],
         )
 
@@ -1055,6 +1057,8 @@ def contexto_producto(
     )
     return ContextoProducto(
         disponible=True,
+        id_archivo=datos["id_archivo"],
+        tipo=datos["tipo"],
         catalogo=datos["archivo"],
         **ventana,
     )

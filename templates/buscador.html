@@ -389,9 +389,15 @@ servidor devuelve. -#}
       {% if usuario and 'catalogos:ingestar' in usuario.permisos %}
       <div class="buscador__origen" id="origen-catalogo" hidden>
         <div class="buscador__origen-acciones">
-          <button class="btn-fipca" type="button" id="boton-ver-origen">
+          <a
+            class="btn-fipca"
+            id="boton-ver-origen"
+            target="_blank"
+            rel="noopener"
+            hidden
+          >
             Ver en el catálogo
-          </button>
+          </a>
           <a
             class="accion__atajo"
             id="descargar-origen"
@@ -402,7 +408,6 @@ servidor devuelve. -#}
           </a>
         </div>
         <p class="buscador__origen-aviso" id="origen-aviso" hidden></p>
-        <div class="buscador__origen-visor" id="visor-origen" hidden></div>
       </div>
       {% endif %}
     </section>

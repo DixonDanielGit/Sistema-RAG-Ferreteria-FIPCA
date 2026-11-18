@@ -466,11 +466,12 @@ informa; con `--aplicar` guarda los cambios).
 Al abrir la ficha de un producto, quien tenga la capacidad `catalogos:ingestar`
 —la misma que permite cargar catálogos— ve el botón **Ver en el catálogo**:
 
-- **PDF:** se muestra en el visor del navegador, posicionado en la página del
-  producto y resaltando el código cuando el visor lo admite (`#page=N&search=…`).
-- **XLSX:** no hay visor nativo, así que el servidor arma en HTML una ventana de
-  filas alrededor del producto, con la fila objetivo resaltada. Hay un enlace
-  para descargar el original.
+- **PDF:** se abre en una pestaña nueva, en el visor del navegador, posicionado
+  en la página del producto y resaltando el código cuando el visor lo admite
+  (`#page=N&search=…`).
+- **XLSX:** se abre en una pestaña nueva con una página (`/catalogo/{id}`) que
+  muestra una ventana de filas alrededor del producto, con la fila objetivo
+  resaltada y un enlace para descargar el original.
 - DOCX y TXT no se posicionan.
 
 El original nunca se expone como carpeta: se sirve por `id_archivo`, solo para
