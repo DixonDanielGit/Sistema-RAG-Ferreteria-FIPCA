@@ -3539,7 +3539,14 @@ def _nombre_inferido_verosimil_pdf(valor: str) -> bool:
         re.IGNORECASE,
     ):
         return False
-    if len(re.findall(r"\d+[.,]\d{2}", texto)) >= 2:
+    sin_medidas = re.sub(
+        r"\d+(?:[.,]\d+)?\s*(?:mts|mm|cm|cal|kgs|kg|gr|in|pul|m|g|\"|\'|x|\*)",
+        "",
+        texto,
+        flags=re.IGNORECASE,
+    )
+    sin_medidas = re.sub(r"[xX\*]\s*\d+(?:[.,]\d+)?", "", sin_medidas)
+    if len(re.findall(r"\d+[.,]\d{2}", sin_medidas)) >= 2:
         return False
     return True
 
@@ -4978,6 +4985,131 @@ def _separar_nombre_precios_pdf(texto: str) -> tuple[str, list[str]]:
     return " ".join(nombre).strip(), precios
 
 
+# --- Lectores de catalogos de hierros y perfiles sin codigo -----------------
+
+PATRON_MINIMO_FICHA = re.compile(
+    r"\(\s*(?:MINIMOS?|M[IÍ]NIMOS?)\s+[^)]+\)", re.IGNORECASE
+)
+
+
+def _fichas_filas_minimo_pagina(pagina: _PaginaPlana) -> list[dict[str, Any]]:
+    fichas: list[dict[str, Any]] = []
+    seccion = None
+    for l in (pagina.texto or "").splitlines():
+        linea = " ".join(l.split())
+        if not linea:
+            continue
+        clave = _clave(linea)
+        if clave in {
+            "listadeprecioalmayor",
+            "precio",
+            "producto",
+            "unitario",
+            "ventasalmayor",
+            "productoprecio",
+            "productounidadesminimasde",
+            "unidadesminimasde",
+            "unidadesminimasdeventasalmayor",
+        }:
+            continue
+        if re.match(r"^\d+$", linea) or re.match(r"^\d{1,2}/\d{1,2}/\d{2,4}$", linea):
+            continue
+
+        tokens = linea.split()
+        if len(tokens) >= 2 and _es_precio_inferido_pdf(tokens[-1]):
+            precio = tokens[-1]
+            resto = " ".join(tokens[:-1]).strip()
+            m_min = PATRON_MINIMO_FICHA.search(resto)
+            politica = None
+            if m_min:
+                politica = m_min.group(0).strip("() ")
+                nombre = (resto[: m_min.start()] + " " + resto[m_min.end() :]).strip()
+            else:
+                nombre = resto
+            nombre = " ".join(nombre.split())
+            if _nombre_inferido_verosimil_pdf(nombre):
+                fichas.append(
+                    {
+                        "codigo": None,
+                        "nombre": nombre,
+                        "precio": precio,
+                        "politica_ventas": politica,
+                        "descripcion": f"Categoría: {seccion}" if seccion else None,
+                    }
+                )
+        else:
+            if len(linea) < 60 and sum(c.isalpha() for c in linea) >= 3:
+                seccion = linea
+    return fichas
+
+
+def _fichas_dos_columnas_caliven_pagina(
+    pagina: _PaginaPlana,
+) -> list[dict[str, Any]]:
+    if not pagina.palabras:
+        return []
+    fichas: list[dict[str, Any]] = []
+    corte_x = 305.0
+    for _col_idx, x_filter in [(1, lambda x: x < corte_x), (2, lambda x: x >= corte_x)]:
+        words = [w for w in pagina.palabras if x_filter(float(w["x0"]))]
+        lines_by_top: dict[float, list[dict[str, Any]]] = {}
+        for w in words:
+            top_val = float(w["top"])
+            matched_top = None
+            for t in lines_by_top:
+                if abs(t - top_val) < 3.0:
+                    matched_top = t
+                    break
+            if matched_top is None:
+                matched_top = top_val
+                lines_by_top[matched_top] = []
+            lines_by_top[matched_top].append(w)
+
+        seccion = None
+        for t in sorted(lines_by_top.keys()):
+            lw = sorted(lines_by_top[t], key=lambda x: float(x["x0"]))
+            l_str = " ".join(str(w["text"]) for w in lw).strip()
+            if not l_str:
+                continue
+            if re.match(r"^\d+\s+de\s+\d+$", l_str):
+                continue
+            if re.match(r"^\d{1,2}\s+de\s+\w+\s+de\s+\d{4}$", l_str):
+                continue
+            if l_str in {
+                "LISTA DE PRECIOS",
+                "Mejora de precio",
+                "Material en promoción",
+                "Nuevo inventario",
+                "GRAN",
+                "MAYOR",
+                "GRAN MAYOR",
+                "Disponibilidad y precio vigente.",
+                "Verifique los costos antes de realizar su pago.",
+                "Consulte disponibilidad y caraterísticas del material.",
+            }:
+                continue
+
+            tokens = l_str.split()
+            if not tokens:
+                continue
+            if len(tokens) >= 2 and _es_precio_inferido_pdf(tokens[-1]):
+                precio = tokens[-1]
+                nombre = " ".join(tokens[:-1]).strip()
+                if _nombre_inferido_verosimil_pdf(nombre):
+                    fichas.append(
+                        {
+                            "codigo": None,
+                            "nombre": nombre,
+                            "precio": precio,
+                            "descripcion": f"Categoría: {seccion}" if seccion else None,
+                        }
+                    )
+            else:
+                if len(l_str) < 60 and sum(c.isalpha() for c in l_str) >= 2:
+                    seccion = l_str
+    return fichas
+
+
 # --- Deteccion, orquestacion y compuerta ------------------------------------
 
 
@@ -5010,6 +5142,16 @@ def _detectar_formatos_inferidos_pdf(texto: str) -> set[str]:
         re.findall(r"(?m)\s{2,}\d[\d.,]*\s*$", texto)
     ) >= 20:
         formatos.add("filas_codigo")
+    if len(re.findall(r"\(\s*MINIMOS?\s+[^)]+\)", texto, re.I)) >= 10:
+        formatos.add("filas_minimo")
+    if (
+        len(re.findall(r"Disponibilidad\s+y\s+precio\s+vigente", texto, re.I)) >= 2
+        or (
+            len(re.findall(r"Material\s+en\s+promoci[oó]n", texto, re.I)) >= 2
+            and len(re.findall(r"Mejora\s+de\s+precio", texto, re.I)) >= 2
+        )
+    ):
+        formatos.add("dos_columnas_caliven")
     for linea in texto.splitlines():
         k = _clave(linea)
         if (
@@ -5057,11 +5199,18 @@ def _productos_inferidos_pdf(
             nuevas.extend(_fichas_redevenca_pagina(pagina))
         if "filas_codigo" in formatos:
             nuevas.extend(_fichas_filas_codigo_pagina(pagina))
+        if "filas_minimo" in formatos:
+            nuevas.extend(_fichas_filas_minimo_pagina(pagina))
+        if "dos_columnas_caliven" in formatos:
+            nuevas.extend(_fichas_dos_columnas_caliven_pagina(pagina))
         # Cada ficha del lector inferido se marca con la pagina donde se leyo.
         for ficha in nuevas:
             ficha["origen_ubicacion"] = {
                 "pagina": numero_pagina,
-                "texto_ancla": (ficha.get("codigo") or "").strip() or None,
+                "texto_ancla": (
+                    (ficha.get("codigo") or ficha.get("nombre") or "").strip()[:40]
+                    or None
+                ),
             }
             crudos.append(ficha)
 
@@ -5085,6 +5234,10 @@ def _productos_inferidos_pdf(
             continue
         if crudo.get("codigo_rotulado"):
             producto["codigo_rotulado"] = True
+        if crudo.get("politica_ventas"):
+            producto["politica_ventas"] = crudo["politica_ventas"]
+        if crudo.get("descripcion") and not producto.get("descripcion"):
+            producto["descripcion"] = crudo["descripcion"]
         vistos.add(codigo)
         productos.append(producto)
     detalles = []
