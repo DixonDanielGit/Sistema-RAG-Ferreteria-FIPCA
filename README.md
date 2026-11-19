@@ -9,8 +9,7 @@ proveedores.
 - **Frontend:** Jinja2 + Bootstrap 5 + JavaScript vanilla (fetch/AJAX)
 - **Interfaz:** SweetAlert2 global y DataTables Responsive en tablas; recursos
   locales en `app/static/vendor/` sin dependencia de CDN
-- **Ingesta:** ETL 100 % local y determinista (pandas/openpyxl, pdfplumber,
-  python-docx y lectura de texto plano), sin modelos de IA ni servicios externos
+- **Ingesta:** ETL 100 % local y determinista (openpyxl, PyMuPDF, python-docx y lectura de texto plano), sin modelos de IA ni servicios externos
 - **Infraestructura:** Docker + Docker Compose
 
 > Estado actual: **Fase 1 — Buscador Comercial de Proveedores y Productos**. La
@@ -179,7 +178,7 @@ cabecera legible, se activa un lector inferido según su formato (columnas de
 presentación, bloques `PRECIO =`, códigos con etiqueta o rejillas de tarjetas);
 sus resultados solo sustituyen al lector estándar cuando aportan al menos cinco
 fichas creíbles. Un catálogo sin ninguna señal de precio se rechaza en lugar de
-cargar medidas o modelos como productos. Los productos, sus ofertas y el historial
+cargar medidas o modelos como productos. TOTAL TOOLS usa un lector por columnas que vincula el SKU, el nombre y el precio de cada producto sin tomar sus especificaciones técnicas como códigos. Los productos, sus ofertas y el historial
 se guardan en una única transacción; si falla una oferta, se revierte el lote
 completo. Los PDF escaneados sin capa de texto no se procesan porque todavía no
 hay OCR. Un archivo con errores no detiene los demás. El panel muestra el

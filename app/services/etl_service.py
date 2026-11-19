@@ -434,6 +434,11 @@ PATRON_MEDIDA_CODIGO = re.compile(
     rf"|(?:{UNIDADES_NOMBRE})\s+{_NUMERO_NOMBRE})[)\]]?$",
     re.IGNORECASE,
 )
+PATRON_UNIDAD_SOLA = re.compile(
+    r"^(?:mm|cm|m|mts?|km|kg|kgs|gr|g|mg|lb|lbs|oz|ml|cc|lt|lts|l|"
+    r"gal|psi|rpm|hz|w|kw|v|a|hp|bar|pulg(?:adas?)?)\.?$",
+    re.IGNORECASE,
+)
 ENVASES_NOMBRE = (
     "tambor|tambores|paila|pailas|garrafa|garrafas|garrafon|saco|sacos|"
     "litro|litros|granel|galon|galones|gal|caja|cajas|bolsa|bolsas|cubeta|"
@@ -519,6 +524,8 @@ def motivo_nombre_invalido(valor: Any) -> str | None:
     if PATRON_NOMBRE_CODIGO.fullmatch(plano):
         return "codigo"
     if PATRON_MEDIDA_SOLA.fullmatch(plano):
+        return "medida"
+    if PATRON_UNIDAD_SOLA.fullmatch(plano):
         return "medida"
     if PATRON_SOLO_PRESENTACION.fullmatch(plano):
         return "presentacion"
@@ -5540,6 +5547,229 @@ def _completar_paginas_pdf(
                 break
 
 
+PATRON_CODIGO_TOTAL_TOOLS = re.compile(
+    r"^(?=[A-Z0-9._/-]*[A-Z])(?=[A-Z0-9._/-]*\d)[A-Z0-9][A-Z0-9._/-]{5,}$",
+    re.IGNORECASE,
+)
+
+
+def _es_catalogo_total_tools(texto: str) -> bool:
+    """Detecta el formato de tarjetas en columnas de TOTAL TOOLS."""
+    if not re.search(r"\bTOTAL\s+TOOLS\b", texto, re.IGNORECASE):
+        return False
+    cabeceras = sum(
+        1
+        for linea in texto.splitlines()
+        if all(
+            etiqueta in _clave(linea)
+            for etiqueta in ("unit", "unimin", "unipack", "precio")
+        )
+    )
+    return cabeceras >= 5
+
+
+def _nombre_total_tools(
+    lineas: list[tuple[float, list[dict[str, Any]]]],
+    indice_codigo: int,
+    x_codigo: float,
+) -> str:
+    """Obtiene el título más cercano al SKU, separando títulos contiguos."""
+    y_codigo = lineas[indice_codigo][0]
+    anteriores = [
+        (top, palabras)
+        for top, palabras in lineas[:indice_codigo]
+        if 0 < y_codigo - top <= 35
+    ]
+    if not anteriores:
+        return ""
+    _top, palabras = max(anteriores, key=lambda renglon: renglon[0])
+
+    grupos: list[list[dict[str, Any]]] = []
+    grupo: list[dict[str, Any]] = []
+    for palabra in palabras:
+        if (
+            grupo
+            and float(palabra["x0"]) - float(grupo[-1].get("x1", grupo[-1]["x0"]))
+            > 8
+        ):
+            grupos.append(grupo)
+            grupo = []
+        grupo.append(palabra)
+    if grupo:
+        grupos.append(grupo)
+    if not grupos:
+        return ""
+
+    grupo_elegido = min(
+        grupos,
+        key=lambda actual: abs(
+            (float(actual[0]["x0"]) + float(actual[-1].get("x1", actual[-1]["x0"])))
+            / 2
+            - x_codigo
+        ),
+    )
+    return " ".join(str(palabra["text"]) for palabra in grupo_elegido).strip()
+
+
+def _precio_total_tools(
+    lineas: list[tuple[float, list[dict[str, Any]]]],
+    *,
+    y_codigo: float,
+    y_siguiente_codigo: float,
+    ancla_precio: float,
+    x_minimo: float,
+    x_maximo: float,
+) -> Decimal | None:
+    """Lee el importe de la columna de precio del mismo producto."""
+    for top, palabras in lineas:
+        if not y_codigo < top < y_siguiente_codigo:
+            continue
+        celda = [
+            palabra
+            for palabra in palabras
+            if x_minimo <= float(palabra["x0"]) < x_maximo
+            and abs(float(palabra["x0"]) - ancla_precio) <= 35
+        ]
+        for indice, palabra in enumerate(celda):
+            texto = str(palabra["text"]).strip()
+            coincidencia = re.fullmatch(r"\$\s*([\d.,]+)", texto)
+            if coincidencia is None and texto == "$" and indice + 1 < len(celda):
+                coincidencia = re.fullmatch(
+                    r"([\d.,]+)", str(celda[indice + 1]["text"]).strip()
+                )
+            if coincidencia:
+                try:
+                    return _leer_precio(coincidencia.group(1))
+                except ErrorIngesta:
+                    return None
+    return None
+
+
+def _extraer_pdf_total_tools(
+    paginas: list[_PaginaPlana],
+) -> tuple[list[dict[str, Any]], int, list[str]]:
+    """Asocia SKU, título y precio por columna en las tarjetas del catálogo."""
+    productos: list[dict[str, Any]] = []
+    errores: list[str] = []
+    fichas_leidas = 0
+
+    for numero_pagina, pagina in enumerate(paginas, start=1):
+        lineas = _renglones_visuales_inferidos_pdf(pagina)
+        anclas_precio = _agrupar_anclas_pdf(
+            float(palabra["x0"])
+            for _top, palabras in lineas
+            if {"unit", "unimin", "unipack", "precio"}
+            <= {_clave(palabra["text"]) for palabra in palabras}
+            for palabra in palabras
+            if _clave(palabra["text"]) == "precio"
+        )
+        if len(anclas_precio) < 2:
+            continue
+
+        cortes = [
+            (izquierda + derecha) / 2
+            for izquierda, derecha in zip(anclas_precio, anclas_precio[1:])
+        ]
+        candidatos: list[tuple[int, float, str, int, float, float]] = []
+        for indice_linea, (top, palabras) in enumerate(lineas):
+            for palabra in palabras:
+                codigo = str(palabra["text"]).strip()
+                if (
+                    not PATRON_CODIGO_TOTAL_TOOLS.fullmatch(codigo)
+                    or re.search(r"\.{2,}$", codigo)
+                ):
+                    continue
+                x_codigo = float(palabra["x0"])
+                columna = sum(x_codigo >= corte for corte in cortes)
+                ancla = anclas_precio[columna]
+                if abs(x_codigo - ancla) > 65:
+                    continue
+                x_minimo = float("-inf") if columna == 0 else cortes[columna - 1]
+                x_maximo = (
+                    float("inf") if columna == len(anclas_precio) - 1
+                    else cortes[columna]
+                )
+                celda = [
+                    token
+                    for token in palabras
+                    if x_minimo <= float(token["x0"]) < x_maximo
+                ]
+                if any(
+                    token is not palabra
+                    and _clave(token["text"]) not in {"cod", "codigo", "sku"}
+                    for token in celda
+                ):
+                    continue
+                candidatos.append(
+                    (indice_linea, top, codigo, columna, ancla, x_codigo)
+                )
+
+        por_columna: dict[
+            int, list[tuple[int, float, str, int, float, float]]
+        ] = {}
+        for candidato in candidatos:
+            por_columna.setdefault(candidato[3], []).append(candidato)
+        for candidatos_columna in por_columna.values():
+            candidatos_columna.sort(key=lambda ficha: ficha[1])
+            columna = candidatos_columna[0][3]
+            x_minimo = float("-inf") if columna == 0 else cortes[columna - 1]
+            x_maximo = (
+                float("inf")
+                if columna == len(anclas_precio) - 1
+                else cortes[columna]
+            )
+            for indice, (
+                indice_linea, top, codigo, _, ancla, x_codigo
+            ) in enumerate(
+                candidatos_columna
+            ):
+                fichas_leidas += 1
+                if fichas_leidas > MAX_FILAS_ARCHIVO:
+                    raise ErrorIngesta(
+                        f"El archivo supera el maximo de {MAX_FILAS_ARCHIVO} filas"
+                    )
+                siguiente_top = (
+                    candidatos_columna[indice + 1][1]
+                    if indice + 1 < len(candidatos_columna)
+                    else float("inf")
+                )
+                nombre = _nombre_total_tools(lineas, indice_linea, x_codigo)
+                precio = _precio_total_tools(
+                    lineas,
+                    y_codigo=top,
+                    y_siguiente_codigo=siguiente_top,
+                    ancla_precio=ancla,
+                    x_minimo=x_minimo,
+                    x_maximo=x_maximo,
+                )
+                if not nombre or precio is None:
+                    errores.append(
+                        f"Pagina {numero_pagina}: la ficha {codigo} no tiene "
+                        + ("nombre" if not nombre else "precio")
+                    )
+                    continue
+                try:
+                    productos.append(
+                        _producto_desde_fila(
+                            [codigo, nombre, precio],
+                            {"codigo": 0, "nombre": 1, "precio": 2},
+                            fichas_leidas,
+                            origen={
+                                "pagina": numero_pagina,
+                                "texto_ancla": codigo,
+                            },
+                        )
+                    )
+                except ErrorIngesta as exc:
+                    errores.append(str(exc))
+
+    detalles = [
+        "Se aplico el lector por columnas de SKU y precio de TOTAL TOOLS"
+    ]
+    detalles.extend(errores[:MAX_ERRORES_DETALLE])
+    return productos, len(errores), detalles[:MAX_ERRORES_DETALLE]
+
+
 def _extraer_pdf(contenido: bytes) -> tuple[list[dict[str, Any]], int, list[str]]:
     """Extrae productos de un PDF abriendolo UNA SOLA VEZ con PyMuPDF.
 
@@ -5551,6 +5781,17 @@ def _extraer_pdf(contenido: bytes) -> tuple[list[dict[str, Any]], int, list[str]
     texto = texto_completo.strip()
     if not texto:
         raise ErrorIngesta("El PDF no contiene texto legible; no se admite OCR")
+
+    if _es_catalogo_total_tools(texto):
+        productos_total_tools, errores, detalles = _extraer_pdf_total_tools(paginas)
+        if len(productos_total_tools) >= 5:
+            _completar_paginas_pdf(productos_total_tools, paginas)
+            iva_catalogo = _iva_del_catalogo_pdf(texto)
+            if iva_catalogo is not None:
+                for producto in productos_total_tools:
+                    if producto.get("iva_incluido") is None:
+                        producto["iva_incluido"] = iva_catalogo
+            return productos_total_tools, errores, detalles
 
     resultados: list[tuple[str, list[dict[str, Any]], int, list[str]]] = []
 

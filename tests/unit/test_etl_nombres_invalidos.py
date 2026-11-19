@@ -24,6 +24,8 @@ from app.services import etl_service
         ("500ML", "medida"),
         ("4 Gal", "medida"),
         ("20,00 Kg", "medida"),
+        ("MM", "medida"),
+        ("rpm", "medida"),
         ("12", "sin_letras"),
         ("4,13", "sin_letras"),
         ("PZA", "etiqueta"),
@@ -80,15 +82,16 @@ def test_descarta_nombres_que_no_son_productos():
         _producto("A-2", "100 KG"),
         _producto("A-3", "12"),
         _producto("A-4", "PZA"),
-        _producto("A-5", "MARTILLO 1/2"),
+        _producto("10-45", "MM"),
+        _producto("A-6", "MARTILLO 1/2"),
     ]
 
     limpios, errores, detalles = etl_service._normalizar_nombres_extraidos(
         productos, 0, []
     )
 
-    assert [producto["codigo"] for producto in limpios] == ["A-5"]
-    assert errores == 4
+    assert [producto["codigo"] for producto in limpios] == ["A-6"]
+    assert errores == 5
     assert any("sin nombre util" in detalle for detalle in detalles)
 
 
