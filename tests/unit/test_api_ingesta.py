@@ -1,12 +1,14 @@
 """Pruebas de caja negra de las rutas HTTP de ingesta."""
 
 import json
+from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.api.deps import usuario_actual
 from app.api.v1 import inventario
+from app.config import get_settings
 
 # La ingesta se autoriza por capacidad, no por rol fijo: una cuenta puede
 # tener `catalogos:ingestar` sin ser administradora (modelo de roles de 6_0).
@@ -321,6 +323,121 @@ def test_previsualizacion_registra_el_archivo_pendiente_con_su_token(
     assert creado["token_confirmacion"] == cuerpo["token"]
     assert creado["crear_proveedor"] is False
     assert creado["nombre"] == "catalogo.txt"
+
+
+def test_previsualizacion_reutiliza_la_fila_pendiente_del_mismo_archivo(monkeypatch):
+    """Repetir la previsualizacion de un Excel no crea una segunda fila.
+
+    El catalogo Excel pide elegir la columna de precio y el cliente vuelve a
+    previsualizar el mismo archivo. Si se insertara otra fila, el historial
+    mostraria el mismo catalogo dos veces (una rechazada y una cargada).
+    """
+    token_previo = "11111111-1111-1111-1111-111111111111"
+    reutilizada = {}
+
+    # El extractor escribe el JSON en modo exclusivo: la previsualizacion
+    # repetida debe borrar el anterior para poder reescribirlo.
+    directorio = get_settings().uploads_dir.resolve()
+    directorio.mkdir(parents=True, exist_ok=True)
+    json_anterior = directorio / f"{token_previo}.productos.json"
+    json_anterior.write_text("[]", encoding="utf-8")
+
+    def previsualizar(nombre, contenido, selecciones, ruta_json):
+        assert not Path(ruta_json).exists()
+        Path(ruta_json).write_text('[{"codigo": "SKU-1"}]', encoding="utf-8")
+        return {
+            "productos_detectados": 1,
+            "filas_error": 0,
+            "muestra": [{"codigo": "SKU-1", "nombre": "Martillo", "precio": "2.50"}],
+            "detalle": None,
+            "seleccion_pendiente": False,
+            "opciones_precio": [],
+        }
+
+    monkeypatch.setattr(
+        inventario.etl_service, "previsualizar_archivo", previsualizar
+    )
+    monkeypatch.setattr(
+        inventario.inventario_model,
+        "archivo_previsualizacion",
+        lambda token, id_usuario: {
+            "id_archivo": 77,
+            "ruta": "anterior.xlsx",
+            "token_confirmacion": token,
+        },
+    )
+
+    def reutilizar(id_archivo, id_usuario, **datos):
+        reutilizada.update(datos, id_archivo=id_archivo, id_usuario=id_usuario)
+        return {"id_archivo": id_archivo}
+
+    def no_crear(**_datos):
+        raise AssertionError("no debe crear otra fila para el mismo archivo")
+
+    monkeypatch.setattr(
+        inventario.inventario_model, "reutilizar_previsualizacion", reutilizar
+    )
+    monkeypatch.setattr(inventario.inventario_model, "crear_archivo", no_crear)
+    cliente = TestClient(_app())
+
+    respuesta = cliente.post(
+        "/api/v1/inventario/previsualizacion",
+        files=[("archivo", ("catalogo.xlsx", b"contenido", "application/vnd.ms-excel"))],
+        data={"token_previo": token_previo, "selecciones_precio": '{"0": 2}'},
+    )
+
+    assert respuesta.status_code == 200, respuesta.text
+    cuerpo = respuesta.json()
+    assert cuerpo["id_archivo"] == 77
+    assert cuerpo["token"] == token_previo
+    assert reutilizada["id_archivo"] == 77
+    assert reutilizada["token_confirmacion"] == token_previo
+    assert reutilizada["ruta"] == token_previo + ".xlsx"
+
+
+def test_previsualizacion_ignora_un_token_previo_que_ya_no_esta_pendiente(
+    monkeypatch,
+):
+    """Un token ajeno o ya confirmado no impide registrar la previsualizacion."""
+    token_previo = "22222222-2222-2222-2222-222222222222"
+    creado = {}
+
+    monkeypatch.setattr(
+        inventario.etl_service,
+        "previsualizar_archivo",
+        lambda nombre, contenido, selecciones, ruta_json: {
+            "productos_detectados": 1,
+            "filas_error": 0,
+            "muestra": [{"codigo": "SKU-1", "nombre": "Martillo", "precio": "2.50"}],
+            "detalle": None,
+            "seleccion_pendiente": False,
+            "opciones_precio": [],
+        },
+    )
+    monkeypatch.setattr(
+        inventario.inventario_model,
+        "archivo_previsualizacion",
+        lambda token, id_usuario: None,
+    )
+
+    def crear_archivo(**datos):
+        creado.update(datos)
+        return {"id_archivo": 88}
+
+    monkeypatch.setattr(inventario.inventario_model, "crear_archivo", crear_archivo)
+    cliente = TestClient(_app())
+
+    respuesta = cliente.post(
+        "/api/v1/inventario/previsualizacion",
+        files=[("archivo", ("catalogo.xlsx", b"contenido", "application/vnd.ms-excel"))],
+        data={"token_previo": token_previo},
+    )
+
+    assert respuesta.status_code == 200, respuesta.text
+    cuerpo = respuesta.json()
+    assert cuerpo["id_archivo"] == 88
+    assert cuerpo["token"] != token_previo
+    assert creado["token_confirmacion"] == cuerpo["token"]
 
 
 def test_ingesta_por_token_reusa_los_productos_pre_extraidos(monkeypatch, tmp_path):

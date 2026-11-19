@@ -328,6 +328,83 @@ def eliminar_archivo_por_token(token: str) -> dict[str, Any] | None:
     )
 
 
+def archivo_previsualizacion(
+    token: str, id_usuario: int
+) -> dict[str, Any] | None:
+    """Fila pendiente de una previsualizacion del mismo usuario.
+
+    Se usa para reciclar el registro cuando el cliente repite la
+    previsualizacion del mismo archivo (por ejemplo, al elegir la columna de
+    precio de un Excel). Asi no queda una segunda fila del mismo catalogo en
+    el historial.
+    """
+    return consultar_uno(
+        """
+        SELECT id_archivo, ruta, token_confirmacion
+          FROM archivos_subidos
+         WHERE token_confirmacion = %s::uuid
+           AND estado = 'pendiente'
+           AND id_usuario = %s
+        """,
+        (token, id_usuario),
+        rag=True,
+    )
+
+
+def reutilizar_previsualizacion(
+    id_archivo: int,
+    id_usuario: int,
+    *,
+    nombre: str,
+    tipo: str,
+    ruta: str,
+    hash_sha256: str,
+    tamano_bytes: int,
+    token_confirmacion: str,
+) -> dict[str, Any] | None:
+    """Actualiza la fila pendiente de una previsualizacion repetida.
+
+    Devuelve ``None`` si la fila dejo de estar pendiente entre la consulta y
+    la actualizacion (por ejemplo, si otra peticion ya la confirmo).
+    """
+    return ejecutar(
+        """
+        UPDATE archivos_subidos
+           SET nombre = %s,
+               tipo = %s,
+               ruta = %s,
+               hash_sha256 = %s,
+               tamano_bytes = %s,
+               token_confirmacion = %s::uuid,
+               estado = 'pendiente',
+               filas_ok = 0,
+               filas_error = 0,
+               detalle = NULL,
+               terminado_en = NULL
+         WHERE id_archivo = %s
+           AND estado = 'pendiente'
+           AND id_usuario = %s
+        RETURNING id_archivo, nombre, tipo, fecha_de_subida, tamano_bytes,
+                  estado, filas_ok, filas_error, detalle, moneda,
+                  vendedor_nombre AS vendedor,
+                  token_confirmacion,
+                  (SELECT nombre FROM proveedores
+                    WHERE id_proveedores = archivos_subidos.id_proveedor) AS proveedor
+        """,
+        (
+            nombre,
+            tipo,
+            ruta,
+            hash_sha256,
+            tamano_bytes,
+            token_confirmacion,
+            id_archivo,
+            id_usuario,
+        ),
+        rag=True,
+    )
+
+
 def _retirar_archivos_y_ofertas(
     cursor: Any, ids_archivos: list[int]
 ) -> dict[int, int]:
@@ -1196,7 +1273,12 @@ def actualizar_observacion_catalogo(
 
 
 def listar_archivos(limite: int = 100) -> list[dict[str, Any]]:
-    """Devuelve los lotes mas recientes sin incluir rutas internas ni hashes."""
+    """Devuelve los lotes mas recientes sin incluir rutas internas ni hashes.
+
+    Las previsualizaciones que aun no se confirman o que se cancelaron no son
+    catalogos: se excluyen para que el panel no muestre dos veces el mismo
+    archivo (una fila rechazada de la previsualizacion y la carga definitiva).
+    """
     return consultar_todos(
         """
         SELECT a.id_archivo, a.nombre, a.tipo, a.fecha_de_subida, a.tamano_bytes,
@@ -1204,6 +1286,11 @@ def listar_archivos(limite: int = 100) -> list[dict[str, Any]]:
                a.vendedor_nombre AS vendedor, p.nombre AS proveedor
           FROM archivos_subidos AS a
           LEFT JOIN proveedores AS p ON p.id_proveedores = a.id_proveedor
+         WHERE a.estado <> 'pendiente'
+           AND NOT (
+                 a.estado = 'rechazado'
+                 AND a.token_confirmacion IS NOT NULL
+               )
          ORDER BY fecha_de_subida DESC, id_archivo DESC
          LIMIT %s
         """,

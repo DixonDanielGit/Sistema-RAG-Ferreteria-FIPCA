@@ -92,6 +92,40 @@ def _leer_selecciones_precio(valor: str | None) -> dict[int, int]:
     return {int(clave): valor_columna for clave, valor_columna in opciones.items()}
 
 
+def _token_uuid(valor: str | None) -> str | None:
+    """Normaliza un token de previsualizacion recibido del cliente.
+
+    Un valor ausente o mal formado se descarta: la previsualizacion sigue
+    creando una fila nueva en lugar de fallar por un dato accesorio.
+    """
+    if not valor:
+        return None
+    try:
+        return str(uuid.UUID(valor))
+    except (ValueError, AttributeError, TypeError):
+        return None
+
+
+def _descartar_previsualizacion(
+    previa: dict[str, Any] | None,
+    token: str,
+    *rutas: PathLib,
+) -> None:
+    """Borra los restos de una previsualizacion que no pudo completarse.
+
+    Si la fila ya existia (previsualizacion repetida), se marca como
+    ``rechazado`` para que no quede pendiente apuntando a un archivo borrado.
+    """
+    for ruta in rutas:
+        ruta.unlink(missing_ok=True)
+    if not previa:
+        return
+    try:
+        inventario_model.eliminar_archivo_por_token(token)
+    except Exception:  # noqa: BLE001 - la limpieza no oculta el error original
+        logger.exception("No se pudo descartar la previsualizacion %s", token)
+
+
 @router.get(
     "/archivos",
     response_model=list[ArchivoIngesta],
@@ -665,6 +699,10 @@ def _actualizar_archivo_con_proveedor(
 async def previsualizacion(
     archivo: UploadFile = File(description="PDF, XLSX, DOCX o TXT"),
     selecciones_precio: str | None = Form(default=None),
+    token_previo: str | None = Form(
+        default=None,
+        description="Token de la previsualizacion anterior del mismo archivo",
+    ),
     usuario: dict[str, Any] = Depends(requiere_permiso("catalogos:ingestar")),
 ) -> dict[str, Any]:
     """Analiza el archivo y guarda el resultado para una ingesta diferida.
@@ -672,15 +710,32 @@ async def previsualizacion(
     El original se conserva en disco y los productos extraidos se escriben
     en un archivo JSON hermano. La ingesta posterior solo necesita el
     ``token`` devuelto para completar la operacion sin releer el catalogo.
+
+    Cuando el cliente repite la previsualizacion del mismo archivo (un Excel
+    que exige elegir la columna de precio), manda ``token_previo``: la fila
+    pendiente se reutiliza y actualiza en lugar de crear otra, para que el
+    historial no muestre el mismo catalogo dos veces.
     """
     t0 = time.perf_counter()
     contenido = await archivo.read(etl_service.MAX_ARCHIVO_BYTES + 1)
     t1 = time.perf_counter()
     await archivo.close()
     selecciones = _leer_selecciones_precio(selecciones_precio)
-    token = uuid.uuid4().hex
     nombre_original = archivo.filename or "catalogo"
     extension = PathLib(nombre_original).suffix.lower()
+
+    previa = None
+    token_anterior = _token_uuid(token_previo)
+    if token_anterior:
+        previa = inventario_model.archivo_previsualizacion(
+            token_anterior, usuario["id"]
+        )
+    # Reutiliza el token de la fila pendiente: los archivos de la
+    # previsualizacion anterior se sobrescriben y la confirmacion sigue
+    # apuntando al mismo registro.
+    token = (
+        str(previa["token_confirmacion"]) if previa else uuid.uuid4().hex
+    )
 
     # Guardar el original en uploads/
     directorio = get_settings().uploads_dir
@@ -688,8 +743,18 @@ async def previsualizacion(
     directorio.mkdir(parents=True, exist_ok=True)
     ruta_original = directorio / f"{token}{extension}"
     ruta_json = directorio / f"{token}.productos.json"
+    if previa:
+        # Si la extension cambio entre intentos, el original viejo quedaria
+        # huerfano con el mismo token. El JSON se reescribe: el extractor lo
+        # crea en modo exclusivo y fallaria si el anterior siguiera en disco.
+        for resto in directorio.glob(f"{token}.*"):
+            if resto not in (ruta_original, ruta_json):
+                resto.unlink(missing_ok=True)
+        ruta_json.unlink(missing_ok=True)
     try:
-        descriptor = os.open(ruta_original, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        banderas = os.O_WRONLY | os.O_CREAT
+        banderas |= os.O_TRUNC if previa else os.O_EXCL
+        descriptor = os.open(ruta_original, banderas, 0o600)
         with os.fdopen(descriptor, "wb") as archivo_orig:
             archivo_orig.write(contenido)
     except OSError as exc:
@@ -709,31 +774,56 @@ async def previsualizacion(
             nombre_original, len(contenido), token, t1 - t0, t2 - t1,
         )
     except etl_service.ErrorIngesta as exc:
-        ruta_original.unlink(missing_ok=True)
-        ruta_json.unlink(missing_ok=True)
+        _descartar_previsualizacion(previa, token, ruta_original, ruta_json)
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except Exception:
-        ruta_original.unlink(missing_ok=True)
-        ruta_json.unlink(missing_ok=True)
+        _descartar_previsualizacion(previa, token, ruta_original, ruta_json)
         raise
 
-    # Crear registro pendiente en archivos_subidos (sin proveedor aun)
+    # Registrar la fila pendiente en archivos_subidos (sin proveedor aun).
+    # Si ya existia una para este mismo archivo, se actualiza esa.
     try:
         import hashlib
         hash_sha256 = hashlib.sha256(contenido).hexdigest()
-        archivo_db = inventario_model.crear_archivo(
-            nombre=nombre_original,
-            tipo=extension.lstrip(".") or "desconocido",
-            ruta=token + extension,  # nombre relativo
-            hash_sha256=hash_sha256,
-            tamano_bytes=len(contenido),
-            id_usuario=usuario["id"],
-            token_confirmacion=token,
-            crear_proveedor=False,
-        )
+        archivo_db = None
+        if previa:
+            archivo_db = inventario_model.reutilizar_previsualizacion(
+                previa["id_archivo"],
+                usuario["id"],
+                nombre=nombre_original,
+                tipo=extension.lstrip(".") or "desconocido",
+                ruta=token + extension,  # nombre relativo
+                hash_sha256=hash_sha256,
+                tamano_bytes=len(contenido),
+                token_confirmacion=token,
+            )
+            if archivo_db is None:
+                # La fila se confirmo entre la consulta y la actualizacion:
+                # no se borra el original (ya es el de ese catalogo), solo el
+                # JSON de esta previsualizacion.
+                ruta_json.unlink(missing_ok=True)
+                raise HTTPException(
+                    status_code=409,
+                    detail=(
+                        "La previsualizacion anterior ya fue confirmada; "
+                        "vuelva a cargar el archivo"
+                    ),
+                )
+        if archivo_db is None:
+            archivo_db = inventario_model.crear_archivo(
+                nombre=nombre_original,
+                tipo=extension.lstrip(".") or "desconocido",
+                ruta=token + extension,  # nombre relativo
+                hash_sha256=hash_sha256,
+                tamano_bytes=len(contenido),
+                id_usuario=usuario["id"],
+                token_confirmacion=token,
+                crear_proveedor=False,
+            )
+    except HTTPException:
+        raise
     except Exception as exc:
-        ruta_original.unlink(missing_ok=True)
-        ruta_json.unlink(missing_ok=True)
+        _descartar_previsualizacion(previa, token, ruta_original, ruta_json)
         raise HTTPException(status_code=500, detail="No se pudo registrar la previsualizacion") from exc
 
     resultado["token"] = token

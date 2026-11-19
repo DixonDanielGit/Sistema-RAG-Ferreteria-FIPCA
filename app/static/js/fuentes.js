@@ -604,18 +604,15 @@
 
     async function previsualizar(archivo, selecciones) {
       var formulario = new FormData();
-      /* Si ya existe un token de una previsualizacion anterior y estamos
-         re-seleccionando precio (selecciones no vacio), primero cancelamos
-         la previsualizacion anterior para liberar recursos. */
-      if (archivo.tokenPrevisualizacion && Object.keys(selecciones).length > 0) {
-        Fipca.pedir("/api/v1/inventario/previsualizacion/" + archivo.tokenPrevisualizacion, {
-          metodo: "DELETE",
-        }).catch(function () {});
-        delete archivo.tokenPrevisualizacion;
-        delete archivo.idArchivoPreview;
-      }
+      /* La previsualizacion de un Excel puede repetirse cuando hay que elegir
+         la columna de precio. Se manda el token anterior para que el servidor
+         reutilice esa fila pendiente en vez de crear un registro nuevo: asi
+         el historial no muestra el mismo catalogo dos veces. */
       formulario.append("archivo", archivo.archivo, archivo.nombre);
       formulario.append("selecciones_precio", JSON.stringify(selecciones));
+      if (archivo.tokenPrevisualizacion) {
+        formulario.append("token_previo", archivo.tokenPrevisualizacion);
+      }
       var respuesta = await Fipca.pedir("/api/v1/inventario/previsualizacion", {
         metodo: "POST",
         cuerpo: formulario,
@@ -1621,6 +1618,12 @@
     async function cargarHistorial() {
       try {
         var nuevosArchivos = await Fipca.pedir("/api/v1/inventario/archivos");
+        /* Defensa para registros creados antes del arreglo: las filas de una
+           previsualizacion (pendiente o rechazada) no son catalogos y no se
+           pintan, para no duplicar el mismo archivo en el panel. */
+        nuevosArchivos = nuevosArchivos.filter(function (archivo) {
+          return archivo.estado !== "pendiente" && archivo.estado !== "rechazado";
+        });
         var idsDisponibles = Object.create(null);
         nuevosArchivos.forEach(function (archivo) {
           idsDisponibles[String(archivo.id_archivo)] = true;
