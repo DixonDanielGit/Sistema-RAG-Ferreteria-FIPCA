@@ -36,13 +36,8 @@
     return "No identificado";
   }
 
-  function detalleVisible(detalle) {
-    if (detalle === null || detalle === undefined || detalle === "") return "—";
-    try {
-      return JSON.stringify(detalle);
-    } catch (error) {
-      return texto(detalle);
-    }
+  function moduloVisible(nombre) {
+    return nombre === "inventario" ? "Búsqueda" : texto(nombre);
   }
 
   function fila(evento) {
@@ -51,9 +46,8 @@
       fecha_orden: String(evento.fecha || "") + "T" + String(evento.hora || ""),
       usuario: usuarioVisible(evento),
       accion: texto(evento.accion),
-      modulo: texto(evento.modulo),
+      modulo: moduloVisible(evento.modulo),
       ip: texto(evento.ip),
-      detalle: detalleVisible(evento.detalle),
     };
   }
 
@@ -70,7 +64,6 @@
       { data: "accion", render: renderTexto },
       { data: "modulo", render: renderTexto },
       { data: "ip", render: renderTexto },
-      { data: "detalle", render: renderTexto },
     ];
   }
 
@@ -82,7 +75,7 @@
       autoWidth: false,
       deferRender: true,
       order: [[0, "desc"]],
-      pageLength: 25,
+      pageLength: 10,
       lengthMenu: [10, 25, 50, 100],
       language: {
         emptyTable: "No hay eventos para los filtros seleccionados.",
@@ -174,7 +167,7 @@
       modulos.forEach(function (nombre) {
         var opcion = document.createElement("option");
         opcion.value = nombre;
-        opcion.textContent = nombre;
+        opcion.textContent = moduloVisible(nombre);
         modulo.appendChild(opcion);
       });
     } catch (error) {

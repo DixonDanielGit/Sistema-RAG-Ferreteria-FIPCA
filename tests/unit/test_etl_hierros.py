@@ -65,6 +65,51 @@ def test_fichas_filas_minimo_extrae_productos_y_politica():
     assert fichas[1]["descripcion"] == "Categoría: TUBO GALVANIZADO ASTM A53"
 
 
+def test_fichas_filas_minimo_ignora_numero_pagina_al_final():
+    """El ultimo token de la linea puede ser un numero de pagina, no el precio.
+
+    Linea real del catalogo ABREU:
+        TUBO 2 1/2 X 1 1/2 CAL 1,4MM ( MINIMO 06 UNID) 22,20 3
+    El "3" es el numero de pagina; el precio real es "22,20".
+    """
+    texto_pagina = (
+        "LISTA DE PRECIO AL MAYOR\n"
+        "3\n"
+        "BARRAS\n"
+        "TUBO 2 1/2 X 1 1/2 CAL 1,4MM ( MINIMO 06 UNID) 22,20 3\n"
+        "TUBO 3 X 1 CAL 0.80 ( MINIMO 10 UNID) 11,40 3\n"
+    )
+    pagina = etl_service._PaginaPlana(palabras=[], dibujos=[], texto=texto_pagina)
+    fichas = etl_service._fichas_filas_minimo_pagina(pagina)
+
+    assert len(fichas) == 2
+    assert fichas[0]["nombre"] == "TUBO 2 1/2 X 1 1/2 CAL 1,4MM"
+    assert fichas[0]["precio"] == "22,20"
+    assert fichas[0]["politica_ventas"] == "MINIMO 06 UNID"
+    assert fichas[1]["nombre"] == "TUBO 3 X 1 CAL 0.80"
+    assert fichas[1]["precio"] == "11,40"
+    assert fichas[1]["politica_ventas"] == "MINIMO 10 UNID"
+
+
+def test_fichas_filas_minimo_ignora_encabezado_de_seccion_con_numero_pagina():
+    """Un encabezado de seccion seguido de un numero de pagina no se toma como producto.
+
+    Linea real del catalogo ABREU:
+        TUBO REDONDO HP   4
+    El "4" es el numero de pagina; "TUBO REDONDO HP" es una seccion, no un producto.
+    """
+    texto_pagina = (
+        "TUBO REDONDO HP 4\n"
+        "TUBO REDONDO HP 1 1/4 X 0.90 X 6 MTS ( MINIMO 6 UNID) 9,10\n"
+    )
+    pagina = etl_service._PaginaPlana(palabras=[], dibujos=[], texto=texto_pagina)
+    fichas = etl_service._fichas_filas_minimo_pagina(pagina)
+
+    assert len(fichas) == 1
+    assert fichas[0]["nombre"] == "TUBO REDONDO HP 1 1/4 X 0.90 X 6 MTS"
+    assert fichas[0]["precio"] == "9,10"
+
+
 def test_fichas_dos_columnas_caliven_extrae_ambas_columnas():
     # Simulamos palabras con coordenadas X < 305 y X >= 305
     palabras = [
@@ -131,5 +176,5 @@ def test_extraccion_memoria_dismetal_jpeg_rechazado_con_mensaje_claro():
     resultado = etl_service.extraer_catalogo_en_memoria("DISMETAL.jpeg", contenido)
 
     assert resultado["estado"] == "rechazado"
-    assert "Formato no admitido" in resultado["detalle"]
+    assert "Formato no permitido" in resultado["detalle"]
     assert resultado["filas_ok"] == 0

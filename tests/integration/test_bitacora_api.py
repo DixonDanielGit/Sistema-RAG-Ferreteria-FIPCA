@@ -29,7 +29,7 @@ def _login_web(cliente, cuenta: dict) -> None:
 def _registrar_eventos(cuenta: dict) -> None:
     bitacora.registrar(
         id_usuario=cuenta["id"],
-        accion="carga de catalogo de prueba",
+        accion="alta de producto de prueba",
         ip="10.0.0.1",
         modulo="inventario",
     )
@@ -44,12 +44,16 @@ def _registrar_eventos(cuenta: dict) -> None:
 class TestPermisos:
     def test_admin_puede_consultar(self, cliente, crear_cuenta, token_de):
         cuenta = crear_cuenta(rol="admin")
+        _registrar_eventos(cuenta)
         respuesta = cliente.get(RUTA, headers=_cabecera(token_de(cuenta)))
 
         assert respuesta.status_code == 200
         eventos = respuesta.json()
         assert isinstance(eventos, list)
-        assert any("login exitoso" in evento["accion"] for evento in eventos)
+        assert all("login exitoso" not in evento["accion"] for evento in eventos)
+        assert [evento["accion"] for evento in eventos] == [
+            "alta de producto de prueba"
+        ]
         assert {"id_bitacora", "fecha", "hora", "accion"} <= set(eventos[0])
 
     def test_rol_sin_capacidad_recibe_403(self, cliente, crear_cuenta, token_de):
@@ -94,7 +98,7 @@ class TestFiltros:
 
         assert respuesta.status_code == 200
         assert [evento["accion"] for evento in respuesta.json()] == [
-            "carga de catalogo de prueba"
+            "alta de producto de prueba"
         ]
 
     def test_filtra_por_usuario(self, cliente, crear_cuenta, token_de):
@@ -107,7 +111,7 @@ class TestFiltros:
         )
 
         assert respuesta.status_code == 200
-        assert len(respuesta.json()) == 3
+        assert len(respuesta.json()) == 1
 
     def test_filtra_por_ip(self, cliente, crear_cuenta, token_de):
         cuenta = crear_cuenta(rol="admin")
@@ -119,9 +123,31 @@ class TestFiltros:
         )
 
         assert respuesta.status_code == 200
-        assert [evento["accion"] for evento in respuesta.json()] == [
-            "consulta de permisos del sistema"
-        ]
+        assert respuesta.json() == []
+        assert any(
+            evento["accion"] == "consulta de permisos del sistema"
+            for evento in bitacora.listar(limite=10)
+        )
+
+    def test_apertura_de_catalogo_se_guarda_pero_no_se_muestra(
+        self, cliente, crear_cuenta, token_de
+    ):
+        cuenta = crear_cuenta(rol="admin")
+        token = token_de(cuenta)
+        accion = "apertura de catalogo original: PANAMERICANA.pdf"
+        bitacora.registrar(
+            id_usuario=cuenta["id"],
+            accion=accion,
+            modulo="inventario",
+        )
+
+        respuesta = cliente.get(RUTA, headers=_cabecera(token))
+
+        assert respuesta.status_code == 200
+        assert all(evento["accion"] != accion for evento in respuesta.json())
+        assert any(
+            evento["accion"] == accion for evento in bitacora.listar(limite=10)
+        )
 
     def test_filtra_por_fechas(self, cliente, crear_cuenta, token_de):
         cuenta = crear_cuenta(rol="admin")
@@ -157,8 +183,26 @@ class TestFiltros:
 
         assert respuesta.status_code == 200
         eventos = respuesta.json()
-        assert eventos[0]["accion"] == "consulta de permisos del sistema"
-        assert eventos[1]["accion"] == "carga de catalogo de prueba"
+        assert eventos[0]["accion"] == "alta de producto de prueba"
+
+    def test_limite_predeterminado_de_diez_solo_muestra_modificaciones(
+        self, cliente, crear_cuenta, token_de
+    ):
+        cuenta = crear_cuenta(rol="admin")
+        token = token_de(cuenta)
+        for indice in range(15):
+            bitacora.registrar(
+                id_usuario=cuenta["id"],
+                accion=f"alta de producto {indice}",
+                modulo="inventario",
+            )
+
+        respuesta = cliente.get(RUTA, headers=_cabecera(token))
+
+        assert respuesta.status_code == 200
+        eventos = respuesta.json()
+        assert len(eventos) == 10
+        assert all(evento["accion"].startswith("alta de producto") for evento in eventos)
 
     def test_lista_modulos(self, cliente, crear_cuenta, token_de):
         cuenta = crear_cuenta(rol="admin")
@@ -170,7 +214,7 @@ class TestFiltros:
         assert respuesta.status_code == 200
         modulos = respuesta.json()
         assert "inventario" in modulos
-        assert "auth" in modulos
+        assert "auth" not in modulos
 
 
 class TestValidacion:
@@ -219,6 +263,7 @@ class TestVistaWeb:
 
         assert respuesta.status_code == 200
         assert "Bitácora" in respuesta.text
+        assert "Detalle" not in respuesta.text
 
     def test_rol_sin_capacidad_redirige_al_panel(self, cliente, crear_cuenta):
         cuenta = crear_cuenta(rol="ventas")

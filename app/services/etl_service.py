@@ -5030,8 +5030,26 @@ def _fichas_filas_minimo_pagina(pagina: _PaginaPlana) -> list[dict[str, Any]]:
             politica = None
             if m_min:
                 politica = m_min.group(0).strip("() ")
-                nombre = (resto[: m_min.start()] + " " + resto[m_min.end() :]).strip()
+                nombre_base = (
+                    resto[: m_min.start()] + " " + resto[m_min.end() :]
+                ).strip()
+                # Doble precio: el ultimo token de la linea es un numero de
+                # pagina y el precio real quedo en el penultimo token.
+                # Ej: ...( MINIMO 06 UNID) 22,20 3 -> 3=pagina, 22,20=precio
+                if len(tokens) >= 3 and _es_precio_inferido_pdf(tokens[-2]):
+                    precio = tokens[-2]
+                    nombre = nombre_base.rsplit(tokens[-2], 1)[0].rstrip()
+                else:
+                    nombre = nombre_base
             else:
+                # Sin patron MINIMO: el ultimo token podria ser un numero de
+                # pagina o un precio real. Solo aceptamos si tiene separador
+                # decimal para evitar que encabezados de seccion seguidos de
+                # un numero de pagina se tomen como productos.
+                if not re.search(r"[,.]\d{1,2}$", tokens[-1]):
+                    if len(linea) < 60 and sum(c.isalpha() for c in linea) >= 3:
+                        seccion = linea
+                    continue
                 nombre = resto
             nombre = " ".join(nombre.split())
             if _nombre_inferido_verosimil_pdf(nombre):
@@ -5041,7 +5059,7 @@ def _fichas_filas_minimo_pagina(pagina: _PaginaPlana) -> list[dict[str, Any]]:
                         "nombre": nombre,
                         "precio": precio,
                         "politica_ventas": politica,
-                        "descripcion": f"Categoría: {seccion}" if seccion else None,
+                                "descripcion": f"Categoría: {seccion}" if seccion else None,
                     }
                 )
         else:

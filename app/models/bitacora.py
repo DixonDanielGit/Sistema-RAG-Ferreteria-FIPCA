@@ -13,6 +13,31 @@ from psycopg2.extras import Json
 
 from app.db.session import consultar_todos, ejecutar
 
+_FILTRO_MODIFICACIONES = """
+(
+    b.accion ILIKE 'alta de %%'
+    OR b.accion ILIKE 'crear rol%%'
+    OR b.accion ILIKE 'rol %% creado %%'
+    OR b.accion ILIKE 'rol %% actualizado %%'
+    OR b.accion ILIKE 'rol %% eliminado%%'
+    OR b.accion ILIKE 'actualizacion de %%'
+    OR b.accion ILIKE 'eliminacion de %%'
+    OR b.accion ILIKE 'ingesta de catalogo:%%'
+    OR b.accion ILIKE 'ingesta diferida de catalogo:%%'
+    OR b.accion ILIKE 'datos y rol de usuario %% actualizados%%'
+    OR b.accion ILIKE 'contrasena actualizada%%'
+    OR b.accion ILIKE 'contrasena restablecida%%'
+    OR b.accion ILIKE 'contrasena temporal asignada%%'
+    OR b.accion ILIKE 'imagen de usuario %% actualizada%%'
+    OR b.accion ILIKE 'imagen de usuario %% eliminada%%'
+    OR b.accion ILIKE 'imagen de perfil actualizada%%'
+    OR b.accion ILIKE 'imagen de perfil eliminada%%'
+    OR b.accion ILIKE 'perfil actualizado%%'
+    OR b.accion ILIKE 'usuario %% activado'
+    OR b.accion ILIKE 'usuario %% desactivado'
+)
+"""
+
 
 def registrar(
     *,
@@ -56,11 +81,14 @@ def listar(
     modulo: str | None = None,
     ip: str | None = None,
     limite: int = 100,
+    solo_modificaciones: bool = False,
 ) -> list[dict[str, Any]]:
     """Consulta la bitacora con los filtros del visor de auditoria (RF-05.2)."""
     condiciones: list[str] = []
     parametros: list[Any] = []
 
+    if solo_modificaciones:
+        condiciones.append(_FILTRO_MODIFICACIONES)
     if desde:
         condiciones.append("b.fecha >= %s")
         parametros.append(desde)
@@ -100,12 +128,13 @@ def listar(
 
 
 def modulos() -> list[str]:
-    """Modulos con al menos un evento, para el filtro del visor."""
+    """Modulos con eventos de modificacion, para el filtro del visor."""
     filas = consultar_todos(
-        """
+        f"""
         SELECT DISTINCT modulo
-          FROM bitacora
+          FROM bitacora b
          WHERE modulo IS NOT NULL
+           AND {_FILTRO_MODIFICACIONES}
          ORDER BY modulo
         """
     )

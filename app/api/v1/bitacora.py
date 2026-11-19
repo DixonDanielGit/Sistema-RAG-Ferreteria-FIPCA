@@ -35,7 +35,7 @@ def consultar(
     id_usuario: int | None = Query(default=None, ge=1),
     modulo: str | None = Query(default=None, max_length=50),
     ip: str | None = Query(default=None, max_length=45),
-    limite: int = Query(default=200, ge=1, le=500),
+    limite: int = Query(default=10, ge=1, le=500),
     _: dict[str, Any] = Depends(requiere_permiso(CAPACIDAD)),
 ) -> list[dict[str, Any]]:
     """Devuelve los eventos mas recientes que cumplen los filtros."""
@@ -53,6 +53,7 @@ def consultar(
         modulo=modulo,
         ip=ip,
         limite=limite,
+        solo_modificaciones=True,
     )
 
 
