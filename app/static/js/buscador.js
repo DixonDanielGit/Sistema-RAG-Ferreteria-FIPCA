@@ -614,16 +614,23 @@
   }
 
   /* Ver en el catalogo: PDF y Excel se abren en una pestana nueva, no dentro
-     del dialogo (incrustados se ven muy pequenos). El PDF va al visor del
-     navegador posicionado en la pagina del producto; el Excel va a la pagina
-     del visor, que pinta la ventana de filas con el producto resaltado. Solo
-     se ofrece a quien puede cargar catalogos (el bloque ni se renderiza sin
-     ese permiso) y cuando el original esta disponible. */
+     del dialogo (incrustados se ven muy pequenos). El PDF va al visor PDF.js
+     servido por la aplicacion, posicionado en la pagina del producto y con el
+     codigo resaltado; el Excel va a la pagina del visor, que pinta la ventana
+     de filas con el producto resaltado. Solo se ofrece a quien puede cargar
+     catalogos (el bloque ni se renderiza sin ese permiso) y cuando el
+     original esta disponible. */
   function origenSoportado(catalogo) {
     if (!catalogo || !catalogo.original_disponible) return false;
     var tipo = String(catalogo.tipo || "").toLowerCase();
     return tipo === "pdf" || tipo === "xlsx";
   }
+
+  /* Visor PDF.js local (Apache-2.0, en app/static/vendor/pdfjs). El visor
+     nativo solo respeta #page/#search en Firefox; con PDF.js el PDF se
+     dibuja y se busca igual en Chrome, Edge, Opera GX y Firefox. El original
+     se pide al mismo origen, asi que la cookie de sesion viaja sola. */
+  var VISOR_PDF = "/static/vendor/pdfjs/web/viewer.html";
 
   function urlDelOriginal(catalogo) {
     return (
@@ -646,7 +653,14 @@
         "search=" +
         encodeURIComponent(origen.texto_ancla);
     }
-    return urlDelOriginal(catalogo) + fragmento;
+    /* El visor espera el PDF en ?file=; el fragmento #page/#search lo
+       interpreta el propio visor, no el navegador. */
+    return (
+      VISOR_PDF +
+      "?file=" +
+      encodeURIComponent(urlDelOriginal(catalogo)) +
+      fragmento
+    );
   }
 
   function limpiarOrigen() {

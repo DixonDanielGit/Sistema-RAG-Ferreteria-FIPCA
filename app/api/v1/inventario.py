@@ -1031,9 +1031,9 @@ def contenido_archivo(
     """Sirve el catálogo original (PDF o XLSX) sin exponer ``UPLOADS_DIR``.
 
     La ruta se resuelve desde la base y se confina a ``UPLOADS_DIR``; nunca se
-    acepta una ruta del cliente. Solo se sirven catálogos ya procesados. El
-    visor nativo del navegador acepta ``#page=N`` para posicionar el PDF;
-    ``?descarga=1`` fuerza la descarga del archivo.
+    acepta una ruta del cliente. Solo se sirven catálogos ya procesados. Para
+    un PDF, el buscador abre este original en el visor PDF.js de la aplicación
+    (``#page=N&search=codigo``); ``?descarga=1`` fuerza la descarga.
     """
     archivo = inventario_model.obtener_archivo_para_entrega(id_archivo)
     if archivo is None:

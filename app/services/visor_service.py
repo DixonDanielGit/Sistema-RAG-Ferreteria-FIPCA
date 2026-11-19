@@ -8,8 +8,9 @@ Concentra lo que necesita el boton "Ver en el catalogo" del buscador:
   memoria, para pintarla en HTML cuando el navegador no puede abrir el
   original posicionado.
 
-En PDF no hace falta: el visor nativo del navegador respeta ``#page=N`` y la
-busqueda del codigo, asi que solo se sirve el archivo.
+En PDF no se genera ninguna ventana: el buscador abre el original en el visor
+PDF.js incluido en ``app/static/vendor/pdfjs`` (``#page=N&search=codigo``),
+que funciona igual en todos los navegadores.
 """
 
 from __future__ import annotations

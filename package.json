@@ -8,6 +8,7 @@
     "datatables.net-responsive": "3.0.7",
     "datatables.net-responsive-dt": "3.0.7",
     "jquery": "3.7.1",
+    "pdfjs-dist": "6.5.438",
     "sweetalert2": "11.26.25"
   }
 }

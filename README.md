@@ -21,7 +21,8 @@ Las versiones fuente de las dependencias JavaScript se fijan en `package.json`.
 Los archivos de distribución y sus licencias están incluidos en
 `app/static/vendor/`, por lo que ejecutar la interfaz no requiere Node.js ni
 conexión a un CDN. Se incluyen jQuery 3.7.1, DataTables 2.3.4, Responsive
-3.0.7 y SweetAlert2 11.26.25.
+3.0.7, SweetAlert2 11.26.25 y el visor PDF.js 6.5.438 (Apache-2.0), que dibuja
+el PDF del catálogo en cualquier navegador con el producto resaltado.
 
 ## Requisitos
 
