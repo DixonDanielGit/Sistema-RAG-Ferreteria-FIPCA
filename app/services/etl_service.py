@@ -6,7 +6,6 @@ import csv
 import hashlib
 import io
 import itertools
-import json
 import logging
 import os
 import re
@@ -14,11 +13,8 @@ import time
 import shutil
 import subprocess
 import tempfile
-import unicodedata
-import uuid
 import zipfile
-from dataclasses import dataclass, field
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from decimal import Decimal
 from pathlib import Path
 from typing import Any, Iterable
 from xml.etree.ElementTree import ParseError
@@ -34,70 +30,55 @@ from pypdf.errors import PdfReadError
 from app.config import get_settings
 from app.db.session import BaseDeDatosNoDisponible
 from app.models import inventario as inventario_model
+from app.services.etl.config import (
+    CAMPOS_PRODUCTO_EXTRAIBLE,
+    EXTENSIONES_PERMITIDAS,
+    MAX_ARCHIVO_BYTES,
+    MAX_ARCHIVO_MB,
+    MAX_ARCHIVOS_INGESTA,
+    MAX_DETALLE,
+    MAX_DESCOMPRIMIDO_ZIP,
+    MAX_ENTRADAS_ZIP,
+    MAX_ERRORES_DETALLE,
+    MAX_FILAS_ARCHIVO,
+    MAX_LINEAS_TEXTO_ARCHIVO,
+    MAX_PAGINAS_DOCX,
+    MAX_PAGINAS_PDF,
+    MAX_RAZON_COMPRESION,
+    TIEMPO_MAXIMO_PAGINACION_DOCX_SEGUNDOS,
+    TXT_COLUMNAS_POSICIONALES,
+)
+from app.services.etl.errors import (
+    ArchivoSinFilasValidas,
+    CabeceraIngestaAusente,
+    ErrorIngesta,
+    SeleccionPrecioRequerida,
+)
+from app.services.etl.domain import (
+    clave as _clave,
+    leer_precio as _leer_precio,
+    normalizar_texto as _normalizar_texto,
+    sin_tildes as _sin_tildes,
+    texto as _texto,
+)
+from app.services.etl.pdf_model import PaginaPlana
+from app.services.etl.persistence import (
+    eliminar_archivo_original as _eliminar_archivo_original,
+    eliminar_catalogo_completo,
+    eliminar_catalogos_completos,
+)
+from app.services.etl.storage import (
+    directorio_cargas_seguro as _directorio_cargas_seguro,
+    escribir_original as _escribir_original,
+    escribir_productos_json as _escribir_productos_json,
+    leer_productos_json as _leer_productos_json,
+    nombre_seguro as _nombre_seguro,
+    ruta_json_por_token as _ruta_json_por_token,
+    ruta_original as _ruta_original,
+)
 from psycopg2 import Error as ErrorPostgres
 
 logger = logging.getLogger("ferreteria.etl")
-
-EXTENSIONES_PERMITIDAS = frozenset({".pdf", ".xlsx", ".docx", ".txt"})
-MAX_ARCHIVO_MB = 100
-MAX_ARCHIVO_BYTES = MAX_ARCHIVO_MB * 1024 * 1024
-
-
-def _limite_positivo(nombre: str, defecto: int) -> int:
-    """Lee un limite entero del entorno, ignorando valores invalidos."""
-    valor = os.getenv(nombre, "").strip()
-    if not valor:
-        return defecto
-    try:
-        numero = int(valor)
-    except ValueError:
-        return defecto
-    return numero if numero > 0 else defecto
-
-
-# Archivos por lote de ingesta. Se puede ampliar por entorno para lotes
-# grandes de catalogos.
-MAX_ARCHIVOS_INGESTA = _limite_positivo("ETL_MAX_ARCHIVOS", 50)
-# Filas de catalogo (productos u ofertas) por archivo. Se puede ampliar por
-# entorno para proveedores con listados muy extensos.
-MAX_FILAS_ARCHIVO = _limite_positivo("ETL_MAX_FILAS_ARCHIVO", 20_000)
-# Techo de lineas de texto que se recorren al parsear un PDF o un TXT. Un PDF
-# grande produce muchas mas lineas que productos, asi que este guardavias es
-# mucho mas alto que MAX_FILAS_ARCHIVO y evita rechazar catalogos validos.
-MAX_LINEAS_TEXTO_ARCHIVO = _limite_positivo("ETL_MAX_LINEAS_TEXTO", 1_000_000)
-MAX_PAGINAS_PDF = _limite_positivo("ETL_MAX_PAGINAS_PDF", 500)
-MAX_PAGINAS_DOCX = _limite_positivo("ETL_MAX_PAGINAS_DOCX", 500)
-TIEMPO_MAXIMO_PAGINACION_DOCX_SEGUNDOS = 120
-MAX_ENTRADAS_ZIP = 500
-MAX_DESCOMPRIMIDO_ZIP = 100 * 1024 * 1024
-MAX_RAZON_COMPRESION = 100
-MAX_DETALLE = 4000
-MAX_ERRORES_DETALLE = 20
-
-# La cabecera de PDF/XLSX/DOCX es obligatoria. TXT puede usar el orden indicado
-# en la documentacion cuando no contiene una cabecera reconocible.
-TXT_COLUMNAS_POSICIONALES = ("codigo", "nombre", "precio", "descripcion", "marca")
-
-# Campos que todo catalogo deberia traer. La extraccion en memoria siempre
-# devuelve esta forma, con ``None`` donde el archivo no trajo el dato, para que
-# se pueda revisar columna por columna sin adivinar el origen de cada ficha.
-CAMPOS_PRODUCTO_EXTRAIBLE = (
-    "codigo",
-    "nombre",
-    "marca",
-    "precio",
-    "descuentos",
-    "descripcion",
-    "descuento_oferta",
-    "cantidad_disponible_proveedor",
-    "politica_ventas",
-    "proveedor",
-    "telefono",
-    "correo",
-    "moneda",
-    "iva_oferta",
-    "iva_incluido",
-)
 
 SINONIMOS = {
     "codigo": {
@@ -144,46 +125,7 @@ _POR_SINONIMO = {
 }
 
 
-class ErrorIngesta(ValueError):
-    """Error de formato o contenido que debe aislarse a un archivo."""
-
-
-class CabeceraIngestaAusente(ErrorIngesta):
-    """La hoja o tabla no contiene una cabecera de productos reconocible."""
-
-
-class ArchivoSinFilasValidas(ErrorIngesta):
-    """Todas las filas del catalogo fallaron la validacion."""
-
-    def __init__(self, cantidad: int, detalle: str) -> None:
-        self.filas_error = cantidad
-        super().__init__(detalle)
-
-
-class SeleccionPrecioRequerida(ErrorIngesta):
-    """El catalogo tiene varias columnas de precio y requiere confirmacion."""
-
-    def __init__(self, opciones: list[dict[str, Any]]) -> None:
-        self.opciones = opciones
-        super().__init__("Seleccione la columna de precio que desea importar")
-
-
-@dataclass
-class _PaginaPlana:
-    """Datos pre-extraidos de una pagina de PDF, sin depender de pdfplumber.
-
-    Se obtienen abriendo el PDF una sola vez con PyMuPDF (fitz). Todas las
-    estrategias de extraccion consumen esta estructura, evitando las 5-7
-    aperturas del archivo que ocurrian al usar pdfplumber + pypdf.
-    """
-    texto: str = ""
-    palabras: list[dict[str, Any]] = field(default_factory=list)
-    rects: list[dict[str, Any]] = field(default_factory=list)
-    lines: list[dict[str, Any]] = field(default_factory=list)
-    # Dibujos crudos de PyMuPDF (get_drawings). Se guardan aparte de
-    # ``rects``/``lines`` para poder leer las tarjetas enmarcadas y las
-    # rejillas de los catalogos, sin alterar las estrategias que ya existen.
-    dibujos: list[dict[str, Any]] = field(default_factory=list)
+_PaginaPlana = PaginaPlana
 
 
 def _palabras_a_texto(palabras_list: list[dict[str, Any]]) -> str:
@@ -307,29 +249,6 @@ def _cargar_pdf_en_paginas_planas(contenido: bytes) -> tuple[str, list[_PaginaPl
     doc.close()
     texto_completo = "\n".join(textos_pagina)
     return texto_completo, paginas
-
-
-def _texto(valor: Any) -> str:
-    if valor is None:
-        return ""
-    if isinstance(valor, float) and valor.is_integer():
-        return str(int(valor))
-    return str(valor).strip()
-
-
-def _normalizar_texto(valor: Any) -> str:
-    texto = _texto(valor)
-    if any(ord(caracter) < 32 and caracter not in "\t\r\n" for caracter in texto):
-        raise ErrorIngesta("El texto contiene caracteres de control")
-    return " ".join(texto.split())
-
-
-_TABLA_TILDES = str.maketrans("áéíóúüñÁÉÍÓÚÜÑ", "aeiouunAEIOUUN")
-
-
-def _sin_tildes(valor: str) -> str:
-    """Quita las tildes para comparar contra los patrones ("galon" = "galón")."""
-    return valor.translate(_TABLA_TILDES)
 
 
 # Rellenos que algunos catalogos escriben en la columna del nombre cuando la
@@ -771,12 +690,6 @@ def _normalizar_nombres_extraidos(
     return limpios, filas_error, detalles[:MAX_ERRORES_DETALLE]
 
 
-def _clave(valor: Any) -> str:
-    texto = unicodedata.normalize("NFKD", _texto(valor).casefold())
-    sin_tildes = "".join(caracter for caracter in texto if not unicodedata.combining(caracter))
-    return re.sub(r"[^a-z0-9]+", "", sin_tildes)
-
-
 def _es_fila_de_cabecera(fila: Iterable[Any]) -> bool:
     """Heuristica: la fila usa palabras de cabecera, no valores del catalogo.
 
@@ -895,51 +808,6 @@ def _filas_delimitadas(texto: str) -> list[list[str]]:
         if not any(separador in linea for linea in lineas):
             return [[linea.strip()] for linea in lineas]
     return [next(csv.reader([linea], delimiter=separador, skipinitialspace=True)) for linea in lineas]
-
-
-def _leer_precio(valor: Any, *, campo: str = "precio") -> Decimal:
-    if isinstance(valor, bool):
-        raise ErrorIngesta(f"{campo.capitalize()} invalido")
-    if isinstance(valor, (int, float, Decimal)):
-        texto = str(valor)
-    else:
-        texto = _texto(valor)
-    if "(" in texto or ")" in texto:
-        raise ErrorIngesta(f"{campo.capitalize()} no puede usar notacion negativa")
-    texto = re.sub(r"(?i)(?:US\$|USD|VES|BS(?:\.F)?\.?)", "", texto)
-    texto = texto.replace("$", "").replace(" ", "").replace("\u00a0", "")
-    if re.search(r"[^0-9,.\-]", texto):
-        raise ErrorIngesta(f"{campo.capitalize()} invalido")
-    texto = re.sub(r"[^0-9,.\-]", "", texto)
-    if not texto or texto.startswith("-") or "-" in texto:
-        raise ErrorIngesta(f"{campo.capitalize()} vacio o negativo")
-
-    coma = texto.rfind(",")
-    punto = texto.rfind(".")
-    if coma >= 0 and punto >= 0:
-        decimal_sep = "," if coma > punto else "."
-        millares = "." if decimal_sep == "," else ","
-        texto = texto.replace(millares, "").replace(decimal_sep, ".")
-    elif coma >= 0 or punto >= 0:
-        separador = "," if coma >= 0 else "."
-        partes = texto.split(separador)
-        if len(partes) > 2:
-            if all(len(parte) == 3 for parte in partes[1:]):
-                texto = "".join(partes)
-            else:
-                raise ErrorIngesta(f"{campo.capitalize()} tiene separadores invalidos")
-        elif len(partes) == 2 and len(partes[1]) == 3 and partes[0]:
-            texto = "".join(partes)
-        else:
-            texto = ".".join(partes)
-
-    try:
-        numero = Decimal(texto).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-    except (InvalidOperation, ValueError) as exc:
-        raise ErrorIngesta(f"{campo.capitalize()} invalido") from exc
-    if not numero.is_finite() or numero < 0 or numero > Decimal("99999999.99"):
-        raise ErrorIngesta(f"{campo.capitalize()} fuera del rango permitido")
-    return numero
 
 
 def _producto_desde_fila(
@@ -1561,8 +1429,9 @@ def _contar_paginas_docx(contenido: bytes) -> int:
                 raise ErrorIngesta(
                     "No se pudo determinar la cantidad de paginas del documento Word"
                 )
-            with archivo_pdf.open("rb") as archivo:
-                paginas = len(PdfReader(archivo, strict=True).pages)
+            contenido_pdf = archivo_pdf.read_bytes()
+            with pymupdf.open(stream=contenido_pdf, filetype="pdf") as documento_pdf:
+                paginas = documento_pdf.page_count
     except ErrorIngesta:
         raise
     except subprocess.TimeoutExpired as exc:
@@ -5916,76 +5785,11 @@ def _extraer_txt(contenido: bytes) -> tuple[list[dict[str, Any]], int, list[str]
     return _extraer_filas(filas, permitir_posicional=True)
 
 
-def _nombre_seguro(nombre: str) -> str:
-    nombre = nombre.replace("\\", "/").rsplit("/", 1)[-1]
-    nombre = "".join(caracter for caracter in nombre if caracter.isprintable())
-    nombre = nombre.strip()
-    if not nombre or len(nombre) > 255:
-        raise ErrorIngesta("El nombre del archivo esta vacio o supera 255 caracteres")
-    return nombre
-
-
 def nombre_proveedor_desde_archivo(nombre_archivo: str) -> str:
     """Deriva el proveedor del nombre base del archivo, sin su extension."""
     nombre = nombre_archivo.replace("\\", "/").rsplit("/", 1)[-1]
     punto = nombre.rfind(".")
     return nombre[:punto] if punto > 0 else nombre
-
-
-def _directorio_cargas_seguro() -> Path:
-    """Devuelve ``UPLOADS_DIR`` resuelto y fuera del directorio de estaticos."""
-    directorio = get_settings().uploads_dir.resolve()
-    estaticos = (Path(__file__).resolve().parents[1] / "static").resolve()
-    if directorio == estaticos or estaticos in directorio.parents:
-        raise RuntimeError("UPLOADS_DIR no puede estar dentro del directorio de estaticos")
-    return directorio
-
-
-def _ruta_json_por_token(token: str) -> Path:
-    """Devuelve la ruta del JSON de productos pre-extraidos para un token."""
-    directorio = _directorio_cargas_seguro()
-    return directorio / f"{token}.productos.json"
-
-
-def _escribir_productos_json(ruta: Path, productos: list[dict[str, Any]]) -> None:
-    """Guarda la lista de productos extraidos en un archivo JSON."""
-    directorio = ruta.parent
-    directorio.mkdir(parents=True, exist_ok=True)
-    try:
-        descriptor = os.open(ruta, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        with os.fdopen(descriptor, "w", encoding="utf-8") as archivo:
-            json.dump(productos, archivo, ensure_ascii=False, default=str)
-    except OSError:
-        ruta.unlink(missing_ok=True)
-        raise
-
-
-def _leer_productos_json(ruta: Path) -> list[dict[str, Any]]:
-    """Lee la lista de productos guardada durante la previsualizacion."""
-    with open(ruta, "r", encoding="utf-8") as archivo:
-        return json.load(archivo)
-
-
-def _ruta_original(nombre: str) -> tuple[Path, str]:
-    directorio = _directorio_cargas_seguro()
-    directorio.mkdir(parents=True, exist_ok=True)
-    extension = Path(nombre).suffix.lower()
-    nombre_archivo = f"{uuid.uuid4().hex}{extension}"
-    ruta = directorio / nombre_archivo
-    ruta_resuelta = ruta.resolve()
-    if ruta_resuelta.parent != directorio:
-        raise RuntimeError("La ruta configurada para cargas no es segura")
-    return ruta, nombre_archivo
-
-
-def _escribir_original(ruta: Path, contenido: bytes) -> None:
-    try:
-        descriptor = os.open(ruta, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        with os.fdopen(descriptor, "wb") as archivo:
-            archivo.write(contenido)
-    except OSError:
-        ruta.unlink(missing_ok=True)
-        raise
 
 
 def _detalle(errores: list[str]) -> str | None:
@@ -6683,78 +6487,3 @@ def _insertar_y_verificar(
     return dict(resultado)
 
 
-def _eliminar_archivo_original(ruta_relativa: str | None) -> bool:
-    """Quita el original del disco; el nombre nunca proviene del cliente.
-
-    La ruta guardada en la base es un nombre generado con UUID. Se resuelve
-    y se exige que siga siendo hijo directo de ``UPLOADS_DIR`` antes de
-    borrar; cualquier otra ruta se ignora.
-    """
-    if not ruta_relativa or not ruta_relativa.strip():
-        return False
-
-    try:
-        directorio = _directorio_cargas_seguro()
-    except RuntimeError as exc:
-        logger.warning("No se elimina el original: %s", exc)
-        return False
-
-    try:
-        ruta = (directorio / ruta_relativa).resolve()
-    except (OSError, ValueError):
-        logger.warning("Ruta de original invalida: %r", ruta_relativa[:255])
-        return False
-    if ruta.parent != directorio:
-        logger.warning(
-            "Ruta de original fuera de %s; no se elimina: %r",
-            directorio,
-            ruta_relativa[:255],
-        )
-        return False
-
-    try:
-        ruta.unlink(missing_ok=True)
-    except OSError as exc:
-        logger.warning("No se pudo eliminar el original %s: %s", ruta.name, exc)
-        return False
-    return True
-
-
-def eliminar_catalogo_completo(id_archivo: int) -> dict[str, Any] | None:
-    """Retira un catalogo del sistema, haya sido procesado o no.
-
-    Elimina en una transaccion los productos cargados por ese archivo y su
-    registro en ``archivos_subidos``; despues borra el original del disco.
-    Devuelve ``None`` cuando el catalogo no existe.
-    """
-    resultado_base = inventario_model.eliminar_catalogo(id_archivo)
-    if resultado_base is None:
-        return None
-
-    ruta_original = resultado_base.pop("ruta_original")
-    archivo_original_eliminado = _eliminar_archivo_original(ruta_original)
-    return {
-        "id_archivo": resultado_base["id_archivo"],
-        "nombre": resultado_base["nombre"],
-        "productos_eliminados": resultado_base["productos_eliminados"],
-        "archivo_original_eliminado": archivo_original_eliminado,
-    }
-
-
-def eliminar_catalogos_completos(ids_archivos: list[int]) -> dict[str, Any]:
-    """Elimina catalogos existentes del lote y reporta los IDs ausentes."""
-    resultado_base = inventario_model.eliminar_catalogos(ids_archivos)
-    eliminados = []
-    for catalogo in resultado_base["catalogos"]:
-        ruta_original = catalogo.pop("ruta_original")
-        archivo_original_eliminado = _eliminar_archivo_original(ruta_original)
-        eliminados.append(
-            {
-                **catalogo,
-                "archivo_original_eliminado": archivo_original_eliminado,
-            }
-        )
-    return {
-        "eliminados": eliminados,
-        "ids_no_encontrados": resultado_base["ids_no_encontrados"],
-    }
