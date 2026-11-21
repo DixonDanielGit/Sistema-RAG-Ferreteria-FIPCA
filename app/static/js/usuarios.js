@@ -93,7 +93,7 @@ import { inicializarValidacionFormulario } from "/static/js/expresionesRegulares
     var selector = formulario && formulario.elements.rol;
     if (!selector) return;
 
-    var puedeAsignarAdmin = formulario.dataset.puedeAsignarAdmin === "1";
+    var puedeAsignarAdmin = selector.dataset.puedeAsignarAdmin === "1";
     selector.replaceChildren();
     roles.forEach(function (rol) {
       if (rol.nombre === "admin" && !puedeAsignarAdmin) return;

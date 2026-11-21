@@ -15,6 +15,70 @@
       })
     : null;
 
+  /* Bootstrap atrapa el foco dentro del modal abierto y lo devuelve ahi en
+     cada `focusin`. Las alertas de SweetAlert2 se dibujan fuera del modal, de
+     modo que al abrir una alerta desde un modal el foco vuelve al formulario y
+     no se puede escribir en sus campos. Se libera esa trampa mientras la
+     alerta esta visible y se restaura al cerrarla. */
+  function liberarFocoDeModales() {
+    var trampas = [];
+    if (!window.bootstrap || !window.bootstrap.Modal) {
+      return function () {};
+    }
+
+    document.querySelectorAll(".modal.show").forEach(function (elemento) {
+      var instancia = window.bootstrap.Modal.getInstance(elemento);
+      var trampa = instancia && instancia._focustrap;
+      if (!trampa || typeof trampa.deactivate !== "function") return;
+      trampa.deactivate();
+      trampas.push({ trampa: trampa, elemento: elemento });
+    });
+
+    return function restaurar() {
+      trampas.forEach(function (registro) {
+        // Si el modal se cerro mientras la alerta estaba abierta, no se
+        // reactiva: la trampa devolveria el foco a un formulario invisible.
+        if (!registro.elemento.classList.contains("show")) return;
+        if (typeof registro.trampa.activate === "function") {
+          registro.trampa.activate();
+        }
+      });
+    };
+  }
+
+  if (
+    window.Swal &&
+    typeof window.Swal.fire === "function" &&
+    !window.Swal.__fipcaFoco
+  ) {
+    var fuegoOriginal = window.Swal.fire;
+    window.Swal.fire = function () {
+      var restaurar = liberarFocoDeModales();
+      var pendiente;
+      try {
+        pendiente = fuegoOriginal.apply(this, arguments);
+      } catch (error) {
+        restaurar();
+        throw error;
+      }
+      if (!pendiente || typeof pendiente.then !== "function") {
+        restaurar();
+        return pendiente;
+      }
+      return pendiente.then(
+        function (resultado) {
+          restaurar();
+          return resultado;
+        },
+        function (error) {
+          restaurar();
+          throw error;
+        }
+      );
+    };
+    window.Swal.__fipcaFoco = true;
+  }
+
   Fipca.mostrarLoaderVista = function () {
     if (!loaderVistas) return;
     loaderVistas.hidden = false;
@@ -302,13 +366,17 @@
       confirmButtonText: opciones.boton || "Confirmar",
       cancelButtonText: "Cancelar",
       reverseButtons: true,
-      focusCancel: true,
       buttonsStyling: false,
       customClass: {
         popup: "fipca-alerta",
         confirmButton: "btn-fipca",
         cancelButton: "btn-fipca btn-fipca--fantasma",
         actions: "fipca-alerta__acciones",
+      },
+      // Sin `focusCancel` el cursor debe quedar en el campo, no en "Cancelar".
+      didOpen: function () {
+        var entrada = window.Swal.getInput();
+        if (entrada) entrada.focus();
       },
       inputValidator: function (valor) {
         if (!valor) return "Ingrese su contraseña actual.";

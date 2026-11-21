@@ -639,6 +639,9 @@ CREATE TABLE usuarios (
     -- TRUE cuando un administrador entrego una clave temporal: la persona
     -- debe cambiarla antes de seguir usando el sistema (migracion 15.0).
     debe_cambiar_clave BOOLEAN NOT NULL DEFAULT FALSE,
+    -- Version de sesion: los JWT llevan este valor y dejan de servir cuando
+    -- sube (cambio de clave, restablecimiento o cierre de todas las sesiones).
+    token_version INTEGER NOT NULL DEFAULT 0,
     imagen_perfil BYTEA,
 
     CONSTRAINT fk_usuarios_rol

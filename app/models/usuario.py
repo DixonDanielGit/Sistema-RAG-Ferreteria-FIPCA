@@ -23,6 +23,7 @@ COLUMNAS_USUARIO = """
     u.correo,
     u.activo,
     u.debe_cambiar_clave,
+    u.token_version,
     (u.imagen_perfil IS NOT NULL) AS tiene_imagen,
     r.nombre AS rol,
     r.descripcion AS rol_descripcion,
@@ -165,29 +166,48 @@ def actualizar_password(
     password_hash: str,
     *,
     debe_cambiar_clave: bool | None = None,
+    revocar_sesiones: bool = False,
 ) -> bool:
     """Guarda un hash nuevo.
 
     ``debe_cambiar_clave`` solo se modifica cuando se indica de forma
-    explicita; asi los usos previos (rehash del login, recuperacion por
-    enlace) conservan la bandera de la cuenta.
+    explicita; asi los usos previos (rehash del login) conservan la bandera de
+    la cuenta. Con ``revocar_sesiones`` sube ``token_version`` en la misma
+    sentencia: todos los JWT anteriores dejan de servir.
     """
-    if debe_cambiar_clave is None:
-        fila = ejecutar(
-            "UPDATE usuarios SET password = %s WHERE id = %s RETURNING id",
-            (password_hash, id_usuario),
-        )
-    else:
-        fila = ejecutar(
-            """
-            UPDATE usuarios
-               SET password = %s, debe_cambiar_clave = %s
-             WHERE id = %s
-            RETURNING id
-            """,
-            (password_hash, debe_cambiar_clave, id_usuario),
-        )
+    asignaciones = ["password = %s"]
+    parametros: list[Any] = [password_hash]
+
+    if debe_cambiar_clave is not None:
+        asignaciones.append("debe_cambiar_clave = %s")
+        parametros.append(debe_cambiar_clave)
+    if revocar_sesiones:
+        asignaciones.append("token_version = token_version + 1")
+
+    parametros.append(id_usuario)
+    fila = ejecutar(
+        f"UPDATE usuarios SET {', '.join(asignaciones)} WHERE id = %s RETURNING id",
+        parametros,
+    )
     return fila is not None
+
+
+def incrementar_token_version(id_usuario: int) -> int | None:
+    """Sube la version de sesion y devuelve la nueva.
+
+    Es la revocacion global de una cuenta: cualquier JWT emitido antes lleva
+    una version menor y ``usuario_de_token`` lo rechaza.
+    """
+    fila = ejecutar(
+        """
+        UPDATE usuarios
+           SET token_version = token_version + 1
+         WHERE id = %s
+        RETURNING token_version
+        """,
+        (id_usuario,),
+    )
+    return int(fila["token_version"]) if fila else None
 
 
 def restablecer_password_admin(
@@ -224,7 +244,9 @@ def restablecer_password_admin(
         cur.execute(
             """
             UPDATE usuarios
-               SET password = %s, debe_cambiar_clave = TRUE
+               SET password = %s,
+                   debe_cambiar_clave = TRUE,
+                   token_version = token_version + 1
              WHERE id = %s
             """,
             (password_hash, id_usuario),
@@ -479,6 +501,20 @@ def actualizar_estado_admin(
 
         cur.execute("UPDATE usuarios SET activo = %s WHERE id = %s", (activo, id_usuario))
     return "actualizado"
+
+
+def correos_admins_activos() -> list[str]:
+    """Correos de las cuentas administradoras activas, para alertas."""
+    filas = consultar_todos(
+        """
+        SELECT u.correo
+          FROM usuarios u
+          JOIN rol r ON r.id_rol = u.id_rol
+         WHERE u.activo AND LOWER(r.nombre) = 'admin'
+         ORDER BY LOWER(u.correo)
+        """
+    )
+    return [str(fila["correo"]) for fila in filas]
 
 
 def listar_roles() -> list[dict[str, Any]]:

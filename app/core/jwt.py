@@ -48,6 +48,7 @@ def crear_token(
     usuario: str,
     rol: str,
     *,
+    token_version: int = 0,
     minutos: int | None = None,
     emitido_en: datetime | None = None,
     settings: Settings | None = None,
@@ -68,6 +69,9 @@ def crear_token(
     if not rol or not str(rol).strip():
         raise ValueError("rol no puede estar vacio")
 
+    if not isinstance(token_version, int) or token_version < 0:
+        raise ValueError("token_version debe ser un entero no negativo")
+
     duracion = config.jwt_expiracion_minutos if minutos is None else int(minutos)
     if duracion < 0:
         raise ValueError("La duracion del token no puede ser negativa")
@@ -82,6 +86,9 @@ def crear_token(
         "usuario": str(usuario),
         "rol": str(rol),
         "tipo": TIPO_TOKEN,
+        # Version de sesion de la cuenta. Si sube en la base, este token deja
+        # de ser aceptado aunque su firma y su expiracion sigan siendo validas.
+        "ver": int(token_version),
         "iss": config.jwt_emisor,
         "iat": int(emision.timestamp()),
         "nbf": int(emision.timestamp()),

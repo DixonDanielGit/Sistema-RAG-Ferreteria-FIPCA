@@ -28,7 +28,7 @@ RAIZ = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RAIZ))
 
 from app.config import get_settings  # noqa: E402  (tras ajustar sys.path)
-from app.services.etl_service import (  # noqa: E402
+from app.services.etl.service import (  # noqa: E402
     _limpiar_nombre_producto,
     _quitar_numeros_extra_al_final,
     _separar_codigo_y_nombre,

@@ -146,6 +146,7 @@ def restablecer(token: str, password_nueva: str) -> dict[str, Any]:
         id_usuario,
         hash_password(password_nueva),
         debe_cambiar_clave=False,
+        revocar_sesiones=True,
     )
     modelo.invalidar_de_usuario(id_usuario)
 

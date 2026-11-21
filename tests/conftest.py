@@ -110,7 +110,7 @@ def bases_de_prueba():
             with conexion_usuarios.cursor() as cur:
                 # Las migraciones de busqueda (9_0 en adelante) pertenecen a
                 # ferreteria_rag; la base de usuarios solo recibe las propias.
-                for version in ("5_0", "6_0", "15_0", "16_0"):
+                for version in ("5_0", "6_0", "15_0", "16_0", "18_0"):
                     migracion = RAIZ / "scripts" / f"migracion_{version}.sql"
                     cur.execute(migracion.read_text(encoding="utf-8"))
                 # La base de desarrollo puede tener permisos asignados a mano
@@ -199,6 +199,20 @@ def sesion_limpia(request):
     cliente_http.cookies.clear()
     yield
     cliente_http.cookies.clear()
+
+
+@pytest.fixture(autouse=True)
+def limitador_login_limpio():
+    """Reinicia el freno de fuerza bruta del login entre pruebas.
+
+    Todas las pruebas comparten el cliente y, por tanto, la misma IP; sin esta
+    limpieza los intentos fallidos de una prueba bloquearian a la siguiente.
+    """
+    from app.services import login_service
+
+    login_service.limitador.reiniciar()
+    yield
+    login_service.limitador.reiniciar()
 
 
 @pytest.fixture(autouse=True)

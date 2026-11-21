@@ -17,6 +17,12 @@ import { inicializarValidacionFormulario } from "/static/js/expresionesRegulares
   var campoArchivo = document.getElementById("archivo-perfil");
   var botonQuitar = document.getElementById("quitar-imagen");
   var notaImagen = document.getElementById("nota-imagen-perfil");
+  var campoPasswordConfirmacion = document.getElementById(
+    "perfil-password-confirmacion"
+  );
+  var correoInicial = form.elements["correo"]
+    ? form.elements["correo"].value
+    : "";
   var avatarPredeterminado = "/static/img/avatar-default.svg";
   var urlTemporal = null;
   var archivoSeleccionado = null;
@@ -64,6 +70,19 @@ import { inicializarValidacionFormulario } from "/static/js/expresionesRegulares
 
     var boton = form.querySelector('button[type="submit"]');
     var giro = boton.querySelector(".spinner-border");
+
+    var correoNuevo = (form.elements["correo"].value || "").trim().toLowerCase();
+    var cambioCorreo = correoNuevo !== correoInicial.trim().toLowerCase();
+    if (cambioCorreo && !campoPasswordConfirmacion.value) {
+      await window.Fipca.aviso(
+        null,
+        "Para cambiar el correo electrónico confirme su contraseña actual.",
+        "error"
+      );
+      campoPasswordConfirmacion.focus();
+      return;
+    }
+
     var datos = {};
     new FormData(form).forEach(function (valor, clave) {
       datos[clave] = valor;
@@ -84,6 +103,8 @@ import { inicializarValidacionFormulario } from "/static/js/expresionesRegulares
       document.getElementById("perfil-resumen-usuario").textContent = usuario.usuario;
       document.getElementById("perfil-resumen-cedula").textContent = usuario.cedula;
       document.getElementById("perfil-resumen-correo").textContent = usuario.correo;
+      correoInicial = usuario.correo;
+      campoPasswordConfirmacion.value = "";
 
       var nombreNav = document.querySelector(".fipca-nav__usuario strong");
       if (nombreNav) nombreNav.textContent = usuario.nombre + " " + usuario.apellido;
@@ -218,6 +239,43 @@ import { inicializarValidacionFormulario } from "/static/js/expresionesRegulares
   window.addEventListener("beforeunload", function () {
     if (urlTemporal) URL.revokeObjectURL(urlTemporal);
   });
+
+  /* --------------------- Cierre de todas las sesiones ------------------- */
+  var botonCerrarSesiones = document.getElementById("btn-cerrar-sesiones");
+  if (botonCerrarSesiones) {
+    botonCerrarSesiones.addEventListener("click", async function () {
+      var confirmacion = await window.Swal.fire({
+        icon: "warning",
+        title: "¿Cerrar todas las sesiones?",
+        text: "Se cerrará la sesión en todos los dispositivos, incluido este.",
+        showCancelButton: true,
+        confirmButtonText: "Cerrar sesiones",
+        cancelButtonText: "Cancelar",
+        reverseButtons: true,
+        focusCancel: true,
+        buttonsStyling: false,
+        customClass: {
+          popup: "fipca-alerta",
+          confirmButton: "btn-fipca",
+          cancelButton: "btn-fipca btn-fipca--fantasma",
+          actions: "fipca-alerta__acciones",
+        },
+      });
+      if (!confirmacion.isConfirmed) return;
+
+      botonCerrarSesiones.disabled = true;
+      try {
+        await window.Fipca.pedir("/api/v1/auth/logout-todos", {
+          metodo: "POST",
+          cuerpo: {},
+        });
+        window.location.assign("/login");
+      } catch (error) {
+        await window.Fipca.aviso(null, error.message, "error");
+        botonCerrarSesiones.disabled = false;
+      }
+    });
+  }
 
   /* ------------------------- Cambio de contrasena ------------------------ */
   var formPassword = document.getElementById("form-password");

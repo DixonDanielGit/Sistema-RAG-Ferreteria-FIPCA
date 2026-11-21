@@ -101,3 +101,59 @@ def enviar_enlace_recuperacion(
 
     logger.info("Enlace de recuperacion enviado a %s", destinatario)
     return ResultadoEnvio(enviado=True, modo="smtp")
+
+
+def enviar_alerta_seguridad(
+    *,
+    destinatarios: list[str] | tuple[str, ...],
+    asunto: str,
+    cuerpo: str,
+    settings: Settings | None = None,
+) -> ResultadoEnvio:
+    """Envia una alerta de seguridad a cada destinatario por separado.
+
+    Se envia uno a uno para no exponer las direcciones del resto del equipo.
+    Sin SMTP configurado el contenido queda en el log, igual que el enlace de
+    recuperacion, para que el flujo se pueda probar en desarrollo.
+    """
+    config = settings or get_settings()
+    lista = [correo.strip() for correo in destinatarios if correo.strip()]
+    if not lista:
+        return ResultadoEnvio(enviado=False, modo="error")
+
+    if not config.smtp_configurado:
+        logger.warning(
+            "SMTP no configurado: alerta de seguridad para %s -> %s",
+            ", ".join(lista),
+            cuerpo,
+        )
+        return ResultadoEnvio(enviado=True, modo="consola")
+
+    fallo = False
+    for destinatario in lista:
+        mensaje = EmailMessage()
+        mensaje["Subject"] = asunto
+        mensaje["From"] = formataddr((config.empresa, config.smtp_remitente))
+        mensaje["To"] = destinatario
+        mensaje.set_content(cuerpo)
+        try:
+            with smtplib.SMTP(
+                config.smtp_host,
+                config.smtp_puerto,
+                timeout=TIEMPO_ESPERA_SEGUNDOS,
+            ) as servidor:
+                servidor.ehlo()
+                if config.smtp_tls:
+                    servidor.starttls()
+                    servidor.ehlo()
+                if config.smtp_usuario:
+                    servidor.login(config.smtp_usuario, config.smtp_password)
+                servidor.send_message(mensaje)
+        except (smtplib.SMTPException, OSError) as exc:
+            fallo = True
+            logger.error("No se pudo enviar la alerta a %s: %s", destinatario, exc)
+
+    if fallo:
+        return ResultadoEnvio(enviado=False, modo="error")
+    logger.info("Alerta de seguridad enviada a %d destinatario(s)", len(lista))
+    return ResultadoEnvio(enviado=True, modo="smtp")

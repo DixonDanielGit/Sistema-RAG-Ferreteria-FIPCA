@@ -20,6 +20,7 @@ Uso:
     ./venv/Scripts/python.exe scripts/aplicar_migracion.py 15_0
     ./venv/Scripts/python.exe scripts/aplicar_migracion.py 16_0
     ./venv/Scripts/python.exe scripts/aplicar_migracion.py 17_0
+    ./venv/Scripts/python.exe scripts/aplicar_migracion.py 18_0
 """
 
 from __future__ import annotations
@@ -54,6 +55,7 @@ MIGRACIONES = {
     "15_0": ("database_url_usuarios", "ferreteria_usuarios"),
     "16_0": ("database_url_usuarios", "ferreteria_usuarios"),
     "17_0": ("database_url_rag", "ferreteria_rag"),
+    "18_0": ("database_url_usuarios", "ferreteria_usuarios"),
 }
 
 

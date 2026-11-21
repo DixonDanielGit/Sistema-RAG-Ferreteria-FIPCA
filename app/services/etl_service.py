@@ -67,6 +67,23 @@ from app.services.etl.persistence import (
     eliminar_catalogo_completo,
     eliminar_catalogos_completos,
 )
+from app.services.etl.parsers.txt import extraer_txt as _extraer_txt_desacoplado
+from app.services.etl.parsers.xlsx import extraer_xlsx as _extraer_xlsx_desacoplado
+from app.services.etl.parsers.docx import (
+    contar_paginas_docx as _contar_paginas_docx_desacoplado,
+    extraer_docx as _extraer_docx_desacoplado,
+    validar_paginas_docx as _validar_paginas_docx_desacoplado,
+)
+from app.services.etl.pdf.layout import (
+    cargar_pdf_en_paginas,
+    palabras_a_texto,
+)
+from app.services.etl.pdf.tables import (
+    es_codigo_pdf as _es_codigo_pdf_desacoplado,
+    es_precio_pdf as _es_precio_pdf_desacoplado,
+    extraer_pdf_tabla as _extraer_pdf_tabla_desacoplado,
+    filas_pdf as _filas_pdf_desacoplado,
+)
 from app.services.etl.storage import (
     directorio_cargas_seguro as _directorio_cargas_seguro,
     escribir_original as _escribir_original,
@@ -129,126 +146,11 @@ _PaginaPlana = PaginaPlana
 
 
 def _palabras_a_texto(palabras_list: list[dict[str, Any]]) -> str:
-    """Reconstruye texto plano desde palabras con posicion, agrupando por fila.
-
-    pdfplumber hace esto internamente en ``extract_text()``: agrupa palabras
-    por su posicion vertical (``top``) para formar lineas completas, y
-    conserva los espacios entre columnas (multiples espacios) para que las
-    estrategias de tabla (``_filas_pdf``, ``_extraer_pdf_tabla``) puedan
-    detectar la separacion entre codigo, descripcion y precio.
-
-    La heuristica de separacion: si el hueco entre dos palabras consecutivas
-    supera 8 puntos tipograficos, se considera un salto de columna y se
-    insertan al menos 3 espacios (``\\s{3,}``) para que los detectores de
-    tabla puedan identificar las columnas.
-    """
-    if not palabras_list:
-        return ""
-    agrupadas: list[list[dict[str, Any]]] = []
-    ordenadas = sorted(palabras_list, key=lambda p: (round(p["top"]), p["x0"]))
-    for palabra in ordenadas:
-        if agrupadas and abs(round(agrupadas[-1][0]["top"]) - round(palabra["top"])) <= 2:
-            agrupadas[-1].append(palabra)
-        else:
-            agrupadas.append([palabra])
-    SALTO_COLUMNA_PTS = 8.0
-    lineas: list[str] = []
-    for grupo in agrupadas:
-        ordenadas_x = sorted(grupo, key=lambda x: x["x0"])
-        partes: list[str] = []
-        for i, palabra in enumerate(ordenadas_x):
-            if i > 0:
-                hueco = palabra["x0"] - ordenadas_x[i - 1]["x1"]
-                if hueco > SALTO_COLUMNA_PTS:
-                    partes.append("   ")  # 3+ espacios = salto de columna
-                else:
-                    partes.append(" ")
-            partes.append(palabra["text"])
-        lineas.append("".join(partes))
-    return "\n".join(lineas)
+    return palabras_a_texto(palabras_list)
 
 
 def _cargar_pdf_en_paginas_planas(contenido: bytes) -> tuple[str, list[_PaginaPlana]]:
-    """Abre el PDF una sola vez con PyMuPDF y extrae datos de cada pagina.
-
-    Devuelve ``(texto_completo, lista_de_paginas)``. ``texto_completo`` se
-    reconstruye agrupando palabras por posicion vertical (igual que pdfplumber),
-    para que las estrategias basadas en texto (tabla, generica) funcionen
-    correctamente. Cada ``_PaginaPlana`` contiene el texto, las palabras
-    (formato ``{x0, top, x1, bottom, text}``) y los dibujos (rects y lines)
-    de esa pagina.
-    """
-    try:
-        doc = pymupdf.open(stream=contenido, filetype="pdf")
-    except Exception as exc:
-        raise ErrorIngesta("No se pudo abrir el PDF") from exc
-
-    if len(doc) > MAX_PAGINAS_PDF:
-        doc.close()
-        raise ErrorIngesta(
-            f"El PDF supera el maximo de {MAX_PAGINAS_PDF} paginas"
-        )
-
-    textos_pagina: list[str] = []
-    paginas: list[_PaginaPlana] = []
-
-    for pagina_num in range(len(doc)):
-        pagina = doc[pagina_num]
-
-        # Palabras con posicion: (x0, y0, x1, y1, palabra, ...)
-        palabras_raw = pagina.get_text("words") or []
-        palabras_list: list[dict[str, Any]] = []
-        for palabra in palabras_raw:
-            x0, y0, x1, y1 = float(palabra[0]), float(palabra[1]), float(palabra[2]), float(palabra[3])
-            word = str(palabra[4])
-            palabras_list.append({
-                "x0": x0, "top": y0, "x1": x1, "bottom": y1,
-                "text": word, "width": x1 - x0, "height": y1 - y0,
-            })
-
-        # Texto plano reconstruido desde palabras (como pdfplumber)
-        texto = _palabras_a_texto(palabras_list)
-        textos_pagina.append(texto)
-
-        # Dibujos: rects y lines
-        rects_list: list[dict[str, Any]] = []
-        lines_list: list[dict[str, Any]] = []
-        dibujos_list: list[dict[str, Any]] = []
-        for dibujo in pagina.get_drawings() or []:
-            r = dibujo.get("rect")
-            if r is not None:
-                items = dibujo.get("items") or []
-                primer = str(items[0][0]) if items and items[0] else ""
-                dibujos_list.append({
-                    "tipo": str(dibujo.get("type") or ""),
-                    "item": primer,
-                    "x0": r.x0, "top": r.y0, "x1": r.x1, "bottom": r.y1,
-                })
-            if dibujo.get("type") == "rect":
-                r = dibujo["rect"]
-                rects_list.append({
-                    "x0": r.x0, "top": r.y0, "x1": r.x1, "bottom": r.y1,
-                    "width": r.width, "height": r.height,
-                })
-            elif dibujo.get("type") == "line":
-                puntos = dibujo.get("points")
-                if puntos and len(puntos) >= 2:
-                    lines_list.append({
-                        "x0": puntos[0][0], "top": puntos[0][1],
-                        "x1": puntos[1][0], "bottom": puntos[1][1],
-                    })
-
-        paginas.append(_PaginaPlana(
-            texto=texto,
-            palabras=palabras_list,
-            rects=rects_list,
-            lines=lines_list,
-            dibujos=dibujos_list,
-        ))
-
-    doc.close()
-    texto_completo = "\n".join(textos_pagina)
-    return texto_completo, paginas
+    return cargar_pdf_en_paginas(contenido)
 
 
 # Rellenos que algunos catalogos escriben en la columna del nombre cuando la
@@ -1151,117 +1053,7 @@ def _extraer_xlsx(
     contenido: bytes,
     selecciones_precio: dict[int, int] | None = None,
 ) -> tuple[list[dict[str, Any]], int, list[str]]:
-    _validar_paquete(contenido)
-    try:
-        libro = load_workbook(
-            io.BytesIO(contenido), read_only=True, data_only=True, keep_links=False
-        )
-    except (InvalidFileException, zipfile.BadZipFile, OSError, ValueError, KeyError) as exc:
-        raise ErrorIngesta("No se pudo leer el archivo Excel") from exc
-
-    productos: list[dict[str, Any]] = []
-    errores = 0
-    detalles: list[str] = []
-    opciones_pendientes: list[dict[str, Any]] = []
-    selecciones_precio = selecciones_precio or {}
-    try:
-        for indice_hoja, hoja in enumerate(libro.worksheets):
-            filas = list(hoja.iter_rows(values_only=True))
-            encontrada = next(
-                (
-                    (indice, _mapear_cabecera(fila), list(fila))
-                    for indice, fila in enumerate(filas[:100])
-                    if _mapear_cabecera(fila) is not None
-                ),
-                None,
-            )
-            if encontrada is None:
-                encontrada = next(
-                    (
-                        (
-                            indice,
-                            _mapear_cabecera(cabecera),
-                            cabecera,
-                        )
-                        for indice in range(min(100, len(filas)))
-                        for cabecera in [_cabecera_compuesta(filas, indice)]
-                        if _mapear_cabecera(cabecera) is not None
-                    ),
-                    None,
-                )
-            if encontrada is None:
-                fila_precio = next(
-                    (
-                        (indice, precios[0])
-                        for indice, fila in enumerate(filas[:100])
-                        if (precios := _columnas_precio(fila))
-                    ),
-                    None,
-                )
-                if fila_precio is None:
-                    continue
-                indice_cabecera, indice_precio = fila_precio
-                columnas = _inferir_columnas(filas, indice_cabecera, indice_precio)
-                if columnas is None:
-                    continue
-                filas_hoja, errores_hoja, detalle_hoja = _extraer_filas(
-                    filas,
-                    precio_indice=indice_precio,
-                    columnas_forzadas=columnas,
-                    indice_cabecera_forzado=indice_cabecera,
-                    origen_base=_origen_xlsx(hoja, indice_hoja, indice_cabecera),
-                )
-                productos.extend(filas_hoja)
-                errores += errores_hoja
-                detalles.extend(detalle_hoja)
-                continue
-            indice_cabecera, columnas, cabecera = encontrada
-            precios = _columnas_precio(cabecera)
-            indice_precio = selecciones_precio.get(indice_hoja)
-            if len(precios) > 1 and indice_precio is None:
-                # Se acumulan todas las hojas ambiguas para preguntar una sola
-                # vez; antes se abortaba en la primera y el usuario tenia que
-                # repetir la seleccion hoja por hoja.
-                opciones_pendientes.extend(
-                    {
-                        "hoja": hoja.title,
-                        "hoja_indice": indice_hoja,
-                        "columna": _texto(cabecera[indice]),
-                        "columna_indice": indice,
-                    }
-                    for indice in precios
-                )
-                continue
-            if indice_precio is not None and indice_precio not in precios:
-                raise ErrorIngesta(
-                    f"La columna de precio seleccionada no existe en la hoja {hoja.title}"
-                )
-            if len(precios) == 1:
-                indice_precio = precios[0]
-            try:
-                filas_hoja, errores_hoja, detalle_hoja = _extraer_filas(
-                    filas,
-                    precio_indice=indice_precio,
-                    columnas_forzadas=columnas,
-                    indice_cabecera_forzado=indice_cabecera,
-                    origen_base=_origen_xlsx(hoja, indice_hoja, indice_cabecera),
-                )
-            except CabeceraIngestaAusente:
-                continue
-            productos.extend(filas_hoja)
-            errores += errores_hoja
-            detalles.extend(detalle_hoja)
-            if len(productos) + errores > MAX_FILAS_ARCHIVO:
-                raise ErrorIngesta(
-                    f"El archivo supera el maximo de {MAX_FILAS_ARCHIVO} filas"
-                )
-    finally:
-        libro.close()
-    if opciones_pendientes:
-        raise SeleccionPrecioRequerida(opciones_pendientes)
-    if not productos:
-        raise ErrorIngesta("El libro no contiene una tabla con codigo, nombre y precio")
-    return productos, errores, detalles
+    return _extraer_xlsx_desacoplado(contenido, selecciones_precio)
 
 
 def _extraer_fichas_etiquetadas(texto: str) -> tuple[list[dict[str, Any]], int, list[str]]:
@@ -1324,149 +1116,21 @@ def _extraer_fichas_etiquetadas(texto: str) -> tuple[list[dict[str, Any]], int, 
 def _extraer_docx(
     contenido: bytes, paginas: int | None = None
 ) -> tuple[list[dict[str, Any]], int, list[str]]:
-    _validar_paquete(contenido)
-    paginas = _contar_paginas_docx(contenido) if paginas is None else paginas
-    _validar_paginas_docx(paginas)
-    try:
-        documento = Document(io.BytesIO(contenido))
-    except (PackageNotFoundError, zipfile.BadZipFile, OSError, ValueError) as exc:
-        raise ErrorIngesta("No se pudo leer el documento Word") from exc
-
-    productos: list[dict[str, Any]] = []
-    errores = 0
-    detalles: list[str] = []
-    for tabla in documento.tables:
-        try:
-            productos_tabla, errores_tabla, detalle_tabla = _extraer_filas(
-                ([celda.text for celda in fila.cells] for fila in tabla.rows)
-            )
-        except CabeceraIngestaAusente:
-            continue
-        productos.extend(productos_tabla)
-        errores += errores_tabla
-        detalles.extend(detalle_tabla)
-        if len(productos) + errores > MAX_FILAS_ARCHIVO:
-            raise ErrorIngesta(
-                f"El archivo supera el maximo de {MAX_FILAS_ARCHIVO} filas"
-            )
-    if not productos:
-        texto = "\n".join(
-            parrafo.text.strip()
-            for parrafo in documento.paragraphs
-            if parrafo.text.strip()
-        )
-        productos, errores, detalles = _extraer_fichas_etiquetadas(texto)
-    if not productos:
-        if errores:
-            raise ArchivoSinFilasValidas(
-                errores,
-                "No se encontro ninguna ficha valida: " + "; ".join(detalles),
-            )
-        raise ErrorIngesta(
-            "El documento no contiene tablas ni fichas con codigo, descripcion y precio"
-        )
-    return productos, errores, detalles
+    if paginas is None:
+        paginas = _contar_paginas_docx(contenido)
+    return _extraer_docx_desacoplado(contenido, paginas)
 
 
 def _validar_paginas_docx(paginas: int) -> None:
-    if paginas > MAX_PAGINAS_DOCX:
-        raise ErrorIngesta(
-            f"El documento Word supera el maximo de {MAX_PAGINAS_DOCX} paginas"
-        )
+    _validar_paginas_docx_desacoplado(paginas)
 
 
 def _contar_paginas_docx(contenido: bytes) -> int:
-    """Renderiza el DOCX aislado y cuenta sus páginas PDF resultantes."""
-    ejecutable = shutil.which("libreoffice") or shutil.which("soffice")
-    if not ejecutable:
-        raise ErrorIngesta(
-            "No esta disponible el conversor de documentos Word para validar sus paginas"
-        )
-
-    try:
-        with tempfile.TemporaryDirectory(prefix="fipca-docx-") as temporal:
-            directorio = Path(temporal)
-            entrada = directorio / "documento.docx"
-            salida = directorio / "convertido"
-            perfil = directorio / "perfil-libreoffice"
-            salida.mkdir()
-            entrada.write_bytes(contenido)
-            cache = directorio / "cache"
-            configuracion = directorio / "config"
-            cache.mkdir()
-            configuracion.mkdir()
-            entorno = os.environ.copy()
-            entorno.update(
-                {
-                    "HOME": str(directorio),
-                    "XDG_CACHE_HOME": str(cache),
-                    "XDG_CONFIG_HOME": str(configuracion),
-                }
-            )
-            conversion = subprocess.run(
-                [
-                    ejecutable,
-                    "--headless",
-                    f"-env:UserInstallation={perfil.as_uri()}",
-                    "--convert-to",
-                    "pdf",
-                    "--outdir",
-                    str(salida),
-                    str(entrada),
-                ],
-                capture_output=True,
-                text=True,
-                env=entorno,
-                timeout=TIEMPO_MAXIMO_PAGINACION_DOCX_SEGUNDOS,
-                check=False,
-            )
-            archivo_pdf = salida / "documento.pdf"
-            if conversion.returncode != 0 or not archivo_pdf.is_file():
-                logger.warning(
-                    "No se pudo paginar el documento Word con LibreOffice: %s",
-                    conversion.stderr.strip() or conversion.stdout.strip(),
-                )
-                raise ErrorIngesta(
-                    "No se pudo determinar la cantidad de paginas del documento Word"
-                )
-            contenido_pdf = archivo_pdf.read_bytes()
-            with pymupdf.open(stream=contenido_pdf, filetype="pdf") as documento_pdf:
-                paginas = documento_pdf.page_count
-    except ErrorIngesta:
-        raise
-    except subprocess.TimeoutExpired as exc:
-        raise ErrorIngesta(
-            "La paginacion del documento Word excedio el tiempo permitido"
-        ) from exc
-    except (OSError, PdfReadError, ValueError) as exc:
-        raise ErrorIngesta(
-            "No se pudo determinar la cantidad de paginas del documento Word"
-        ) from exc
-
-    if paginas < 1:
-        raise ErrorIngesta(
-            "No se pudo determinar la cantidad de paginas del documento Word"
-        )
-    return paginas
+    return _contar_paginas_docx_desacoplado(contenido)
 
 
 def _filas_pdf(texto: str) -> list[list[str]]:
-    resultado: list[list[str]] = []
-    for numero, linea in enumerate(io.StringIO(texto), start=1):
-        if numero > MAX_LINEAS_TEXTO_ARCHIVO:
-            raise ErrorIngesta(
-                f"El archivo supera el maximo de {MAX_LINEAS_TEXTO_ARCHIVO} lineas de texto"
-            )
-        if not linea.strip():
-            continue
-        separador = _separador(linea)
-        if separador:
-            resultado.append(next(csv.reader([linea], delimiter=separador, skipinitialspace=True)))
-        elif re.search(r"\s{2,}", linea.strip()):
-            resultado.append(re.split(r"\s{2,}", linea.strip()))
-        else:
-            resultado.append(linea.split())
-    return resultado
+    return _filas_pdf_desacoplado(texto)
 
 
 # --- Lectura por coordenadas de PDF -----------------------------------------
@@ -1577,28 +1241,7 @@ PATRON_RUIDO_FICHA_PDF = re.compile(
 
 
 def _es_codigo_pdf(valor: str) -> bool:
-    """Un codigo de catalogo real: alfanumerico, con digito y sin medidas."""
-    texto = valor.strip()
-    if not PATRON_CODIGO_PDF.fullmatch(texto):
-        return False
-    # Un decimal con uno o dos decimales es un precio, nunca un codigo.
-    # Aceptarlo inventaba filas en catalogos con columnas "Uni/Pack" y precio
-    # (por ejemplo, codigo "20.00" con nombre "PZA 5").
-    if PATRON_CODIGO_DECIMAL.fullmatch(texto):
-        return False
-    # Rechazar textos que claramente no son codigos (fechas, telefonos,
-    # medidas con formato 14X1/2, etc.)
-    if PATRON_NO_CODIGO_TEXTO.fullmatch(texto):
-        return False
-    tiene_digito = any(caracter.isdigit() for caracter in texto)
-    tiene_letra = any(caracter.isalpha() for caracter in texto)
-    if not tiene_digito:
-        return False
-    # "U16" o "TA20" son codigos validos; "16" o "110" son medidas. Los
-    # codigos puramente numericos se aceptan solo si son largos (10102006).
-    if not tiene_letra and len(texto) < 5:
-        return False
-    return PATRON_MEDIDA_PDF.fullmatch(texto) is None
+    return _es_codigo_pdf_desacoplado(valor)
 
 
 def _es_codigo_cuadro_pdf(valor: str) -> bool:
@@ -1620,7 +1263,7 @@ def _es_codigo_cuadro_pdf(valor: str) -> bool:
 
 
 def _es_precio_pdf(valor: str) -> bool:
-    return PATRON_PRECIO_PDF.fullmatch(valor.replace(" ", "")) is not None
+    return _es_precio_pdf_desacoplado(valor)
 
 
 def _es_catalogo_de_cuadros(texto: str) -> bool:
@@ -3247,41 +2890,7 @@ def _extraer_pdf_fichas(paginas: list[_PaginaPlana]) -> tuple[list[dict[str, Any
 
 
 def _extraer_pdf_tabla(texto: str) -> tuple[list[dict[str, Any]], int, list[str]]:
-    filas = texto.splitlines()
-    indice_cabecera = next(
-        (
-            indice
-            for indice, linea in enumerate(filas[:100])
-            if {"codigo", "nombre", "precio"}.issubset(
-                set(_mapear_cabecera(linea.split()) or {})
-            )
-        ),
-        None,
-    )
-    if indice_cabecera is None:
-        return [], 0, []
-
-    productos: list[dict[str, Any]] = []
-    errores: list[str] = []
-    fila_producto = re.compile(
-        r"^\s*([A-Z0-9][A-Z0-9._/-]{5,})\s+(.+?)\s{2,}\$?\s*(\d[\d.,]*)\s*$",
-        re.IGNORECASE,
-    )
-    for numero, linea in enumerate(filas[indice_cabecera + 1 :], start=1):
-        coincidencia = fila_producto.match(linea)
-        if not coincidencia:
-            continue
-        try:
-            productos.append(
-                _producto_desde_fila(
-                    list(coincidencia.groups()),
-                    {"codigo": 0, "nombre": 1, "precio": 2},
-                    numero,
-                )
-            )
-        except ErrorIngesta as exc:
-            errores.append(str(exc))
-    return productos, len(errores), errores[:MAX_ERRORES_DETALLE]
+    return _extraer_pdf_tabla_desacoplado(texto)
 
 
 # --- Lectores inferidos para catalogos sin columnas etiquetadas --------------
@@ -5249,7 +4858,8 @@ def _aplicar_lector_inferido_pdf(
         _rechazar_catalogo_sin_precios_pdf(productos, texto)
         return productos, errores, detalles
     semilla = hashlib.sha1(contenido).hexdigest()[:8]
-    inferidos, detalles_inferidos = _productos_inferidos_pdf(
+    from app.services.etl.pdf.inferred import productos_inferidos_pdf
+    inferidos, detalles_inferidos = productos_inferidos_pdf(
         paginas, texto, semilla
     )
     if len(inferidos) < 5 or _calidad_inferida_pdf(inferidos) < 0.8:
@@ -5670,7 +5280,8 @@ def _extraer_pdf(contenido: bytes) -> tuple[list[dict[str, Any]], int, list[str]
         raise ErrorIngesta("El PDF no contiene texto legible; no se admite OCR")
 
     if _es_catalogo_total_tools(texto):
-        productos_total_tools, errores, detalles = _extraer_pdf_total_tools(paginas)
+        from app.services.etl.pdf.total_tools import extraer_pdf_total_tools
+        productos_total_tools, errores, detalles = extraer_pdf_total_tools(paginas)
         if len(productos_total_tools) >= 5:
             _completar_paginas_pdf(productos_total_tools, paginas)
             iva_catalogo = _iva_del_catalogo_pdf(texto)
@@ -5688,7 +5299,8 @@ def _extraer_pdf(contenido: bytes) -> tuple[list[dict[str, Any]], int, list[str]
     except Exception as exc:
         logger.info("La estrategia espacial no aplica a este PDF: %s", exc)
     try:
-        resultados.append(("fichas", *_extraer_pdf_fichas(paginas)))
+        from app.services.etl.pdf.labeled import extraer_pdf_fichas
+        resultados.append(("fichas", *extraer_pdf_fichas(paginas)))
     except Exception as exc:
         logger.info("La estrategia fichas no aplica a este PDF: %s", exc)
 
@@ -5698,7 +5310,8 @@ def _extraer_pdf(contenido: bytes) -> tuple[list[dict[str, Any]], int, list[str]
     # Estrategias condicionales sobre datos planos
     if _es_catalogo_de_cuadros(texto):
         try:
-            resultados.append(("cuadros", *_extraer_pdf_cuadros(paginas)))
+            from app.services.etl.pdf.cards import extraer_pdf_cuadros
+            resultados.append(("cuadros", *extraer_pdf_cuadros(paginas)))
         except ErrorIngesta:
             raise
         except Exception as exc:
@@ -5706,7 +5319,8 @@ def _extraer_pdf(contenido: bytes) -> tuple[list[dict[str, Any]], int, list[str]
 
     if _es_catalogo_de_columnas(texto):
         try:
-            resultados.append(("columnas", *_extraer_pdf_columnas(paginas)))
+            from app.services.etl.pdf.labeled import extraer_pdf_columnas
+            resultados.append(("columnas", *extraer_pdf_columnas(paginas)))
         except ErrorIngesta:
             raise
         except Exception as exc:
@@ -5714,7 +5328,8 @@ def _extraer_pdf(contenido: bytes) -> tuple[list[dict[str, Any]], int, list[str]
 
     if _es_catalogo_de_etiquetas(texto):
         try:
-            resultados.append(("etiquetas", *_extraer_pdf_etiquetas(paginas)))
+            from app.services.etl.pdf.labeled import extraer_pdf_etiquetas
+            resultados.append(("etiquetas", *extraer_pdf_etiquetas(paginas)))
         except ErrorIngesta:
             raise
         except Exception as exc:
@@ -5751,7 +5366,9 @@ def _extraer_pdf(contenido: bytes) -> tuple[list[dict[str, Any]], int, list[str]
             pass
         break
 
-    productos, errores, detalles = _unir_estrategias_pdf(resultados)
+    from app.services.etl.pdf.merger import unir_estrategias_pdf
+    productos, errores, detalles = unir_estrategias_pdf(resultados)
+    from app.services.etl.pdf.inferred import productos_inferidos_pdf
     productos, errores, detalles = _aplicar_lector_inferido_pdf(
         contenido, texto, paginas, productos, errores, detalles
     )
@@ -5770,19 +5387,7 @@ def _extraer_pdf(contenido: bytes) -> tuple[list[dict[str, Any]], int, list[str]
 
 
 def _extraer_txt(contenido: bytes) -> tuple[list[dict[str, Any]], int, list[str]]:
-    try:
-        texto = contenido.decode("utf-8-sig")
-    except UnicodeDecodeError as exc:
-        raise ErrorIngesta("El archivo TXT debe estar codificado en UTF-8") from exc
-    filas = _filas_delimitadas(texto)
-    primera_linea = texto.partition("\n")[0]
-    tiene_separador_no_ambiguo = bool(_separador(primera_linea))
-    tiene_cabecera = any(_mapear_cabecera(fila) for fila in filas[:100])
-    if not tiene_cabecera and not tiene_separador_no_ambiguo and "," in texto:
-        raise ErrorIngesta(
-            "El TXT posicional debe separar columnas con punto y coma, barra vertical o tabulador"
-        )
-    return _extraer_filas(filas, permitir_posicional=True)
+    return _extraer_txt_desacoplado(contenido)
 
 
 def nombre_proveedor_desde_archivo(nombre_archivo: str) -> str:
@@ -5887,19 +5492,14 @@ def _extraer(
     selecciones_precio: dict[int, int] | None = None,
     paginas_docx: int | None = None,
 ) -> tuple[list[dict[str, Any]], int, list[str]]:
-    extension = Path(nombre).suffix.lower()
-    if extension == ".xlsx":
-        productos, filas_error, detalles = _extraer_xlsx(
-            contenido, selecciones_precio
-        )
-    elif extension == ".docx":
-        productos, filas_error, detalles = _extraer_docx(contenido, paginas_docx)
-    else:
-        extractores = {
-            ".pdf": _extraer_pdf,
-            ".txt": _extraer_txt,
-        }
-        productos, filas_error, detalles = extractores[extension](contenido)
+    from app.services.etl.dispatcher import extraer_por_formato
+    productos, filas_error, detalles = extraer_por_formato(
+        nombre,
+        contenido,
+        selecciones_precio=selecciones_precio,
+        paginas_docx=paginas_docx,
+        extraer_pdf=_extraer_pdf,
+    )
     return _normalizar_nombres_extraidos(productos, filas_error, detalles)
 
 
@@ -6290,7 +5890,6 @@ def procesar_archivo(
             detalle=str(error_paginas_docx)[:MAX_DETALLE],
         )
         return dict(resultado)
-
     inventario_model.actualizar_estado_archivo(id_archivo, estado="procesando")
 
     if not contenido:
@@ -6485,5 +6084,16 @@ def _insertar_y_verificar(
         t7 - t0, len(productos), estado,
     )
     return dict(resultado)
+
+
+# Alias temporales para consumidores del paquete. Conservan la implementacion
+# legacy mientras los bloques PDF se migran modulo por modulo.
+_extraer_pdf_cuadros_legacy = _extraer_pdf_cuadros
+_extraer_pdf_fichas_legacy = _extraer_pdf_fichas
+_extraer_pdf_columnas_legacy = _extraer_pdf_columnas
+_extraer_pdf_etiquetas_legacy = _extraer_pdf_etiquetas
+_extraer_pdf_total_tools_legacy = _extraer_pdf_total_tools
+_productos_inferidos_pdf_legacy = _productos_inferidos_pdf
+_unir_estrategias_pdf_legacy = _unir_estrategias_pdf
 
 

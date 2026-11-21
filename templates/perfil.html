@@ -205,6 +205,13 @@
         </button>
       </div>
     </form>
+
+    <div class="perfil-seguridad__acciones">
+      <button class="btn-fipca btn-fipca--danger" type="button"
+              id="btn-cerrar-sesiones">
+        Cerrar todas las sesiones
+      </button>
+    </div>
   </section>
 </div>
 
@@ -264,6 +271,25 @@
                    id="error-perfil-{{ nombre }}" aria-live="polite"></p>
               </div>
               {% endfor %}
+              <div class="cuenta-campo campo-custom campo-full">
+                <label for="perfil-password-confirmacion" class="form-label">
+                  Contraseña actual
+                </label>
+                <div class="campo-input-contenedor">
+                  <input
+                    class="form-control input-custom"
+                    id="perfil-password-confirmacion"
+                    name="password_confirmacion"
+                    type="password"
+                    autocomplete="current-password"
+                    maxlength="128"
+                    aria-describedby="ayuda-perfil-password"
+                  />
+                </div>
+                <p class="perfil-seguridad__ayuda" id="ayuda-perfil-password">
+                  Obligatoria solo si cambia el correo electrónico.
+                </p>
+              </div>
             </div>
           </div>
 

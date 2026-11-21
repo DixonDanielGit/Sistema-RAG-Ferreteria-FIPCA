@@ -65,6 +65,17 @@ def usuario_de_token(token: str) -> dict[str, Any]:
             detail="La cuenta esta inactiva",
         )
 
+    # Revocacion global: si la cuenta subio su version de sesion (cambio de
+    # clave, restablecimiento o cierre de todas las sesiones), este token
+    # quedo obsoleto aunque su firma siga siendo valida. Los tokens emitidos
+    # antes de existir este claim se tratan como version 0.
+    if int(claims.get("ver", 0)) != int(usuario.get("token_version") or 0):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="La sesion fue revocada; vuelva a iniciar sesion",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
     return usuario
 
 

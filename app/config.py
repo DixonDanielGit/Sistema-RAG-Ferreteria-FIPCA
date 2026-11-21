@@ -84,8 +84,10 @@ class Settings:
     jwt_algoritmo: str = field(default_factory=lambda: os.getenv("JWT_ALGORITHM", "HS256"))
     # 0 = la sesion no vence por tiempo: solo termina al cerrar sesion o al
     # cerrar el navegador. Un valor mayor fija la vigencia en minutos (RF-01.3).
+    # El valor por defecto es finito: una sesion robada no debe servir para
+    # siempre. Se puede volver a 0 de forma explicita, aunque no se recomienda.
     jwt_expiracion_minutos: int = field(
-        default_factory=lambda: _entero("JWT_EXPIRACION_MINUTOS", 0)
+        default_factory=lambda: _entero("JWT_EXPIRACION_MINUTOS", 480)
     )
     jwt_emisor: str = field(default_factory=lambda: os.getenv("JWT_EMISOR", "ferreteria-fipca"))
 
@@ -117,6 +119,26 @@ class Settings:
     # Previsualizacion diferida (Fase 1)
     preview_expiracion_minutos: int = field(
         default_factory=lambda: _entero("PREVIEW_EXPIRACION_MINUTOS", 60)
+    )
+
+    # Proteccion del login: ventana deslizante por cuenta y por IP.
+    login_max_intentos: int = field(
+        default_factory=lambda: _entero("LOGIN_MAX_INTENTOS", 5)
+    )
+    login_ventana_minutos: int = field(
+        default_factory=lambda: _entero("LOGIN_VENTANA_MINUTOS", 15)
+    )
+
+    # Alertas de seguridad por correo a las cuentas administradoras.
+    alertas_seguridad: bool = field(
+        default_factory=lambda: _booleano("ALERTAS_SEGURIDAD", True)
+    )
+    alertas_destinatarios: tuple[str, ...] = field(
+        default_factory=lambda: tuple(
+            correo.strip()
+            for correo in os.getenv("ALERTAS_DESTINATARIOS", "").split(",")
+            if correo.strip()
+        )
     )
 
     # Recuperacion de contrasena (Adenda 1)
@@ -200,6 +222,11 @@ class Settings:
                 "JWT_EXPIRACION_MINUTOS no puede ser negativo "
                 "(0 = sesion sin vencimiento)"
             )
+
+        if self.login_max_intentos <= 0:
+            problemas.append("LOGIN_MAX_INTENTOS debe ser mayor que cero")
+        if self.login_ventana_minutos <= 0:
+            problemas.append("LOGIN_VENTANA_MINUTOS debe ser mayor que cero")
 
         if self.jwt_algoritmo not in {"HS256", "HS384", "HS512"}:
             problemas.append(

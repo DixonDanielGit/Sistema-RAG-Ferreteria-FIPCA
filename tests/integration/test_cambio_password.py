@@ -85,6 +85,9 @@ class TestCambioVoluntario:
         )
 
         assert respuesta.status_code == 200
+        # El cambio de clave revoca los tokens anteriores: se usa el nuevo.
+        nuevo_token = respuesta.json()["access_token"]
+        headers = {"Authorization": f"Bearer {nuevo_token}"}
         estado = cliente.get("/api/v1/auth/me", headers=headers)
         assert estado.status_code == 200
         assert estado.json()["debe_cambiar_clave"] is False

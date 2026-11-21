@@ -236,7 +236,8 @@ iniciar sesión y `-b cookies.txt` en las llamadas siguientes.
 | PATCH | `/api/v1/auth/usuarios/{id}/estado` | `usuarios:gestionar` | Activa o desactiva una cuenta |
 | POST | `/api/v1/auth/usuarios/{id}/restablecer-password` | `usuarios:gestionar` | Genera una clave temporal y obliga a cambiarla al entrar |
 | GET | `/api/v1/auth/configuracion/admin` | `configuracion:diagnostico` | Consulta estado de bases y límites técnicos |
-| POST | `/api/v1/auth/logout` | autenticado | Registra el cierre y borra la cookie |
+| POST | `/api/v1/auth/logout` | autenticado | Revoca las sesiones de todos los dispositivos, borra las cookies actuales y exige iniciar sesión otra vez |
+| POST | `/api/v1/auth/logout-todos` | autenticado | Revoca todos los tokens de la cuenta, incluido el actual |
 | GET | `/api/v1/auth/roles` | `usuarios:gestionar` | Catálogo de roles para asignarlos a cuentas |
 | GET | `/api/v1/auth/roles/permisos` | admin | Catálogo fijo de capacidades |
 | POST / PUT / DELETE | `/api/v1/auth/roles[/{id}]` | admin | Administra roles y sus capacidades |
@@ -257,8 +258,25 @@ iniciar sesión y `-b cookies.txt` en las llamadas siguientes.
 
 Reglas de autenticación:
 
-- El JWT expira a los `JWT_EXPIRACION_MINUTOS` (30 por defecto). Ese plazo
-  implementa el cierre de sesión por inactividad (RF-01.3).
+- El JWT expira a los `JWT_EXPIRACION_MINUTOS` (480 por defecto, 8 horas). Ese
+  plazo implementa el cierre de sesión por inactividad (RF-01.3); `0` lo
+  desactiva y no se recomienda.
+- Cada token lleva la versión de sesión (`token_version`) de la cuenta. Cambiar
+  la contraseña, restablecerla, cambiar el correo o cerrar todas las sesiones
+  sube esa versión y deja obsoletos los tokens anteriores, aunque su firma siga
+  siendo válida. El cambio voluntario de contraseña devuelve un token nuevo al
+  cliente actual.
+- El login bloquea temporalmente tras `LOGIN_MAX_INTENTOS` fallos por cuenta o
+  por IP dentro de `LOGIN_VENTANA_MINUTOS`. Los bloqueos progresan por cada
+  umbral repetido: 1, 5 y hasta 15 minutos; durante el bloqueo el endpoint
+  responde `429` con el tiempo restante en `Retry-After`. Un acceso correcto
+  reinicia el contador y el nivel progresivo. El estado se guarda en memoria:
+  se pierde al reiniciar la API y no se comparte entre varios procesos o
+  instancias; este limitador corresponde al piloto de un solo proceso.
+- Los eventos sensibles (alta de administrador, cambio de rol o correo,
+  restablecimiento de contraseña, desactivación y bloqueo de login) generan una
+  alerta por correo a los administradores activos o a `ALERTAS_DESTINATARIOS`.
+  Sin SMTP configurado la alerta queda en el registro del servidor.
 - El token incluye el rol; la cuenta y sus capacidades vigentes se releen de la
   base en cada petición. Un cambio o revocación de permisos tiene efecto sin
   renovar el JWT, y desactivar una cuenta invalida sus tokens de inmediato.
@@ -396,7 +414,12 @@ venv\Scripts\python.exe scripts\aplicar_migracion.py 14_0
 venv\Scripts\python.exe scripts\aplicar_migracion.py 15_0
 venv\Scripts\python.exe scripts\aplicar_migracion.py 16_0
 venv\Scripts\python.exe scripts\aplicar_migracion.py 17_0
+venv\Scripts\python.exe scripts\aplicar_migracion.py 18_0
 ```
+
+> La migración `18_0` agrega `usuarios.token_version`, que permite revocar los
+> JWT emitidos antes de un cambio de contraseña, correo, rol o del cierre de
+> todas las sesiones.
 
 > Las migraciones `4_0` y `7_0` conservan columnas heredadas de un diseño
 > anterior con embeddings. La aplicación actual no las lee ni las escribe: toda

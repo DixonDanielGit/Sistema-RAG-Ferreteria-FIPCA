@@ -12,6 +12,12 @@ from app.services.etl.storage import directorio_cargas_seguro
 logger = logging.getLogger("ferreteria.etl")
 
 
+def insertar_y_verificar(*args: Any, **kwargs: Any) -> dict[str, Any]:
+    """Delegacion temporal a la implementacion legacy de insercion."""
+    from app.services import etl_service
+    return etl_service._insertar_y_verificar(*args, **kwargs)
+
+
 def eliminar_archivo_original(ruta_relativa: str | None) -> bool:
     if not ruta_relativa or not ruta_relativa.strip():
         return False

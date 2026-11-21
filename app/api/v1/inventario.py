@@ -53,7 +53,8 @@ from app.schemas.inventario_schema import (
     SolicitudObservacionCatalogo,
     SolicitudObservacionProducto,
 )
-from app.services import etl_service, visor_service
+from app.services.etl import service as etl_service
+from app.services import visor_service
 
 router = APIRouter(prefix="/inventario", tags=["Inventario"])
 

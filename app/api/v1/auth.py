@@ -5,7 +5,7 @@ Rutas:
 * ``POST /api/v1/auth/login``      -> entrega un JWT (con o sin expiracion).
 * ``POST /api/v1/auth/register``   -> alta de cuentas (administrador).
 * ``GET  /api/v1/auth/me``         -> datos de la cuenta autenticada.
-* ``POST /api/v1/auth/logout``     -> cierra la sesion del lado del cliente.
+* ``POST /api/v1/auth/logout``     -> revoca todas las sesiones de la cuenta.
 * ``GET  /api/v1/auth/roles``      -> catalogo de roles (administrador).
 * ``POST /api/v1/auth/recuperar``  -> enlace de recuperacion por correo (Adenda 1).
 * ``POST /api/v1/auth/restablecer``-> nueva contrasena con el token del correo.
@@ -66,7 +66,13 @@ from app.schemas.usuario_schema import (
     UsuarioRegistro,
     UsuarioSalida,
 )
-from app.services import etl_service, perfil_service, recuperacion_service
+from app.services import (
+    alertas_service,
+    etl_service,
+    login_service,
+    perfil_service,
+    recuperacion_service,
+)
 
 logger = logging.getLogger("ferreteria.auth")
 
@@ -208,10 +214,38 @@ def _exigir_capacidades_asignables(
     responses={
         401: {"description": "Credenciales invalidas"},
         403: {"description": "Cuenta inactiva"},
+        429: {"description": "Demasiados intentos fallidos"},
     },
 )
 def login(datos: LoginRequest, request: Request, respuesta: Response) -> TokenRespuesta:
     """Valida las credenciales y emite un token de acceso."""
+    ip = ip_de_peticion(request)
+
+    # Freno a la fuerza bruta: se controla la cuenta y la IP de origen. Los
+    # bloqueos progresivos se limpian en cuanto el acceso es correcto.
+    if not login_service.permitir_intento(datos.identificador, ip):
+        registrar_evento(
+            request,
+            f"login bloqueado: demasiados intentos ({datos.identificador[:80]})",
+        )
+        alertas_service.notificar(
+            "bloqueo de login por intentos fallidos",
+            objetivo=datos.identificador[:80],
+            ip=ip,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=(
+                "Demasiados intentos fallidos. Espere unos minutos e intente "
+                "de nuevo"
+            ),
+            headers={
+                "Retry-After": str(
+                    login_service.segundos_de_espera(datos.identificador, ip)
+                )
+            },
+        )
+
     usuario = usuario_model.buscar_por_identificador(datos.identificador)
 
     if usuario is None:
@@ -259,10 +293,13 @@ def login(datos: LoginRequest, request: Request, respuesta: Response) -> TokenRe
         except ErrorPostgres as exc:
             logger.warning("No se pudo actualizar el hash de %s: %s", usuario["usuario"], exc)
 
+    login_service.registrar_exito(datos.identificador, ip)
+
     token = crear_token(
         id_usuario=usuario["id"],
         usuario=usuario["usuario"],
         rol=usuario["rol"],
+        token_version=int(usuario.get("token_version") or 0),
     )
 
     registrar_evento(request, f"login exitoso ({usuario['usuario']})", id_usuario=usuario["id"])
@@ -369,6 +406,13 @@ def register(
             "cuenta": _resumen_cuenta(creado),
         },
     )
+    if datos.rol == "admin":
+        alertas_service.notificar(
+            "alta de una cuenta administradora",
+            actor=autorizador,
+            objetivo=creado,
+            ip=ip_de_peticion(request),
+        )
 
     return UsuarioSalida(**creado)
 
@@ -393,6 +437,7 @@ def me(usuario: dict[str, Any] = Depends(usuario_actual)) -> UsuarioSalida:
 def cambiar_password(
     datos: CambioPasswordRequest,
     request: Request,
+    respuesta: Response,
     usuario: dict[str, Any] = Depends(usuario_actual),
 ) -> MensajeRespuesta:
     """Cambio voluntario: exige la clave actual y limpia el cambio obligatorio."""
@@ -424,13 +469,37 @@ def cambiar_password(
         usuario["id"],
         hash_password(datos.password_nueva),
         debe_cambiar_clave=False,
+        revocar_sesiones=True,
     )
     registrar_evento(
         request,
         f"contrasena actualizada por el usuario ({usuario['usuario']})",
         id_usuario=usuario["id"],
     )
-    return MensajeRespuesta(mensaje="Contrasena actualizada correctamente")
+    alertas_service.notificar(
+        "cambio de contrasena de una cuenta",
+        actor=usuario,
+        ip=ip_de_peticion(request),
+    )
+
+    # La clave nueva revoca los tokens anteriores. Se entrega uno nuevo al
+    # cliente actual para no expulsarlo de la sesion que acaba de usar.
+    actualizado = usuario_model.buscar_por_id(usuario["id"]) or usuario
+    token = crear_token(
+        id_usuario=actualizado["id"],
+        usuario=actualizado["usuario"],
+        rol=actualizado["rol"],
+        token_version=int(actualizado.get("token_version") or 0),
+    )
+    sesion.publicar_cookies_sesion(respuesta, token.token, token.segundos_restantes)
+
+    return MensajeRespuesta(
+        mensaje="Contrasena actualizada correctamente",
+        access_token=token.token,
+        expira_en=token.segundos_restantes,
+        expira_en_utc=token.expira_en,
+        usuario=UsuarioSalida(**actualizado),
+    )
 
 
 @router.get(
@@ -574,6 +643,30 @@ def actualizar_usuario_admin(
             "despues": _resumen_cuenta(actualizado),
         },
     )
+
+    cambio_rol = (objetivo.get("rol") or "").lower() != (actualizado.get("rol") or "").lower()
+    cambio_correo = (
+        (objetivo.get("correo") or "").strip().lower()
+        != (actualizado.get("correo") or "").strip().lower()
+    )
+
+    if cambio_rol or cambio_correo:
+        motivo = (
+            "cambio de rol de una cuenta"
+            if cambio_rol
+            else "cambio de correo de una cuenta"
+        )
+        alertas_service.notificar(
+            motivo,
+            actor=administrador,
+            objetivo=actualizado,
+            ip=ip_de_peticion(request),
+        )
+        # El rol se relee en cada peticion, pero revocar las sesiones obliga a
+        # la persona afectada a entrar de nuevo con las condiciones nuevas.
+        if id_usuario != administrador["id"]:
+            usuario_model.incrementar_token_version(id_usuario)
+
     return UsuarioSalida(**actualizado)
 
 
@@ -663,6 +756,12 @@ def restablecer_password_admin(
             "objetivo": _resumen_cuenta(objetivo),
             "debe_cambiar_clave": True,
         },
+    )
+    alertas_service.notificar(
+        "restablecimiento de contrasena por un administrador",
+        actor=administrador,
+        objetivo=actualizado,
+        ip=ip_de_peticion(request),
     )
 
     return PasswordTemporalRespuesta(
@@ -927,6 +1026,14 @@ def cambiar_rol(
             "despues": _resumen_cuenta(actualizado),
         },
     )
+    alertas_service.notificar(
+        "cambio de rol de una cuenta",
+        actor=administrador,
+        objetivo=actualizado,
+        ip=ip_de_peticion(request),
+    )
+    if id_usuario != administrador["id"]:
+        usuario_model.incrementar_token_version(id_usuario)
     return UsuarioSalida(**actualizado)
 
 
@@ -1014,6 +1121,16 @@ def cambiar_estado_usuario(
             "despues": _resumen_cuenta(actualizado),
         },
     )
+    if not datos.activo:
+        alertas_service.notificar(
+            "desactivacion de una cuenta",
+            actor=administrador,
+            objetivo=actualizado,
+            ip=ip_de_peticion(request),
+        )
+        # Al reactivar la cuenta no deben resucitar los tokens anteriores.
+        if id_usuario != administrador["id"]:
+            usuario_model.incrementar_token_version(id_usuario)
     return UsuarioSalida(**actualizado)
 
 
@@ -1026,8 +1143,24 @@ def cambiar_estado_usuario(
 def actualizar_perfil(
     datos: PerfilActualizar,
     request: Request,
+    respuesta: Response,
     usuario: dict[str, Any] = Depends(usuario_actual),
 ) -> UsuarioSalida:
+    cambio_correo = (
+        datos.correo.strip().lower() != (usuario.get("correo") or "").strip().lower()
+    )
+
+    # Cambiar el correo permite redirigir la recuperacion de la cuenta. Se
+    # exige la clave actual aunque la sesion ya este autenticada.
+    _confirmar_identidad(
+        request,
+        usuario,
+        datos.password_confirmacion,
+        obligatorio=cambio_correo,
+        accion="cambio de correo propio",
+        objetivo=datos.correo,
+    )
+
     duplicados = usuario_model.conflictos(
         datos.usuario,
         datos.correo,
@@ -1059,6 +1192,28 @@ def actualizar_perfil(
         raise HTTPException(status_code=404, detail="Usuario no encontrado")
 
     registrar_evento(request, f"perfil actualizado ({usuario['id']})", id_usuario=usuario["id"])
+
+    if cambio_correo:
+        alertas_service.notificar(
+            "cambio de correo de una cuenta",
+            actor=usuario,
+            objetivo=actualizado,
+            ip=ip_de_peticion(request),
+        )
+        # Un correo nuevo cambia el destino de la recuperacion: se revocan las
+        # sesiones anteriores y se entrega una nueva al navegador actual.
+        version = usuario_model.incrementar_token_version(usuario["id"])
+        actualizado = usuario_model.buscar_por_id(usuario["id"]) or actualizado
+        token = crear_token(
+            id_usuario=actualizado["id"],
+            usuario=actualizado["usuario"],
+            rol=actualizado["rol"],
+            token_version=int(version if version is not None else 0),
+        )
+        sesion.publicar_cookies_sesion(
+            respuesta, token.token, token.segundos_restantes
+        )
+
     return UsuarioSalida(**actualizado)
 
 
@@ -1142,22 +1297,48 @@ def configuracion_admin(
 @router.post(
     "/logout",
     response_model=MensajeRespuesta,
-    summary="Cerrar sesion",
+    summary="Cerrar sesion en todos los dispositivos",
 )
 def logout(
     request: Request,
     respuesta: Response,
     usuario: dict[str, Any] = Depends(usuario_actual),
 ) -> MensajeRespuesta:
-    """Registra el cierre de sesion.
-
-    El token es autocontenido: el cliente debe descartarlo. Con
-    ``JWT_EXPIRACION_MINUTOS=0`` la sesion no vence por tiempo y termina aqui o
-    al cerrar el navegador (la cookie no lleva ``Max-Age``).
-    """
+    """Revoca todas las sesiones de la cuenta y borra las cookies actuales."""
+    usuario_model.incrementar_token_version(usuario["id"])
     sesion.borrar_cookies_sesion(respuesta)
-    registrar_evento(request, f"cierre de sesion ({usuario['usuario']})", id_usuario=usuario["id"])
+    registrar_evento(
+        request,
+        f"cierre de todas las sesiones ({usuario['usuario']})",
+        id_usuario=usuario["id"],
+    )
     return MensajeRespuesta(mensaje="Sesion cerrada correctamente")
+
+
+@router.post(
+    "/logout-todos",
+    response_model=MensajeRespuesta,
+    summary="Cerrar todas las sesiones de la cuenta",
+)
+def logout_todos(
+    request: Request,
+    respuesta: Response,
+    usuario: dict[str, Any] = Depends(usuario_actual),
+) -> MensajeRespuesta:
+    """Revoca todos los JWT de la cuenta, incluido el de esta peticion."""
+    usuario_model.incrementar_token_version(usuario["id"])
+    sesion.borrar_cookies_sesion(respuesta)
+    registrar_evento(
+        request,
+        f"cierre de todas las sesiones ({usuario['usuario']})",
+        id_usuario=usuario["id"],
+    )
+    alertas_service.notificar(
+        "cierre de todas las sesiones de una cuenta",
+        actor=usuario,
+        ip=ip_de_peticion(request),
+    )
+    return MensajeRespuesta(mensaje="Todas las sesiones fueron cerradas")
 
 
 @router.get(
@@ -1383,6 +1564,11 @@ def restablecer(
         request,
         f"contrasena restablecida por enlace ({cuenta['usuario']})",
         id_usuario=cuenta["id"],
+    )
+    alertas_service.notificar(
+        "restablecimiento de contrasena por enlace de recuperacion",
+        objetivo=cuenta,
+        ip=ip_de_peticion(request),
     )
     return MensajeRespuesta(
         mensaje="Contrasena actualizada. Ya puede iniciar sesion con su nueva clave."

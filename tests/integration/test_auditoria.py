@@ -140,7 +140,7 @@ class TestAltasAuditadas:
         )
 
         evento = ultimo_evento()
-        assert "cierre de sesion" in evento["accion"]
+        assert "cierre de todas las sesiones" in evento["accion"]
         assert evento["id_usuario"] == cuenta["id"]
 
 

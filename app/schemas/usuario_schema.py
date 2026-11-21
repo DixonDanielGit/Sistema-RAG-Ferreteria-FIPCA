@@ -177,6 +177,11 @@ class PerfilActualizar(BaseModel):
     apellido: str = Field(min_length=2, max_length=100)
     usuario: str = Field(min_length=4, max_length=50)
     correo: str = Field(min_length=5, max_length=255)
+    # Obligatoria cuando se cambia el correo: evita que una sesion robada
+    # redirija la recuperacion de la cuenta a un buzon del atacante.
+    password_confirmacion: str | None = Field(
+        default=None, max_length=LONGITUD_MAXIMA
+    )
 
     @field_validator("cedula")
     @classmethod
@@ -263,6 +268,12 @@ class TokenRespuesta(BaseModel):
 class MensajeRespuesta(BaseModel):
     mensaje: str
     detalle: str | None = None
+    # Solo los cambios de clave los devuelven: al revocar las sesiones
+    # anteriores se entrega un token nuevo para no dejar al cliente fuera.
+    access_token: str | None = None
+    expira_en: int | None = None
+    expira_en_utc: datetime | None = None
+    usuario: UsuarioSalida | None = None
 
 
 class RecuperarPasswordRequest(BaseModel):

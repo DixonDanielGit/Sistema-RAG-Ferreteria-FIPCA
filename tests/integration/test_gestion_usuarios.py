@@ -18,6 +18,8 @@ def _perfil(**cambios):
         "apellido": "Perez",
         "usuario": "ana.perfil",
         "correo": "ana.perfil@ferreteria.test",
+        # La cuenta de prueba usa esta clave; solo se exige si cambia el correo.
+        "password_confirmacion": "ClaveSegura123",
     }
     datos.update(cambios)
     return datos
