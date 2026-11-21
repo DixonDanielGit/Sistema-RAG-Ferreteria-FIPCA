@@ -19,6 +19,7 @@ servidor devuelve. -#}
           class="chat__panel-boton chat__panel-boton--pc"
           type="button"
           id="alternar-fuentes-pc"
+          data-tour="buscador-fuentes"
           aria-controls="panel-fuentes"
           aria-expanded="true"
         >
@@ -43,6 +44,7 @@ servidor devuelve. -#}
           class="chat__fuentes-boton"
           type="button"
           id="abrir-fuentes"
+          data-tour="buscador-fuentes"
           aria-controls="panel-fuentes"
           aria-expanded="false"
         >
@@ -62,6 +64,8 @@ servidor devuelve. -#}
           <span class="visually-hidden">Fuentes</span>
           <span class="chat__fuentes-cuenta" id="cuenta-fuentes-movil">0</span>
         </button>
+        {% set tour_name = 'buscador' %}
+        {% include "_tour_button.html" %}
       </div>
     </div>
 
@@ -84,6 +88,7 @@ servidor devuelve. -#}
           placeholder="Ej.: manguera de riego, M1660, taladro…"
           autocomplete="off"
           aria-describedby="ayuda-buscador error-buscador"
+          data-tour="buscador-consulta"
         />
         <button
           class="btn-fipca buscador__boton"
@@ -113,6 +118,7 @@ servidor devuelve. -#}
         class="buscador__atajos"
         role="group"
         aria-label="Búsquedas de ejemplo"
+        data-tour="buscador-ejemplos"
       >
         <span class="accion__etiqueta">Ejemplos:</span>
         <button class="accion__atajo" type="button" data-buscar="martillo">
@@ -153,7 +159,8 @@ servidor devuelve. -#}
         <span>Buscando en el catálogo…</span>
       </p>
 
-      <div class="buscador__resultados" id="contenedor-resultados" hidden>
+      <div class="buscador__resultados" id="contenedor-resultados" hidden
+           data-tour="buscador-resultados">
         <div class="buscador__controles-tabla">
           <label class="buscador__limite" for="limite-resultados-buscador">
             <span>Mostrar</span>
@@ -328,11 +335,13 @@ servidor devuelve. -#}
   id="dialogo-detalle-producto"
   aria-labelledby="titulo-detalle-producto"
 >
-  <div class="buscador__detalle-cabecera">
+  <div class="buscador__detalle-cabecera" data-tour="producto-ficha">
     <div>
       <p class="buscador__detalle-ceja">Ficha comercial</p>
       <h2 id="titulo-detalle-producto">Detalle del producto</h2>
     </div>
+    {% set tour_name = 'detalle-producto' %}
+    {% include "_tour_button.html" %}
     <button
       class="buscador__detalle-cerrar"
       type="button"
@@ -371,11 +380,13 @@ servidor devuelve. -#}
         aria-live="polite"
       ></div>
     </section>
-    <section class="buscador__detalle-seccion" aria-labelledby="titulo-seccion-proveedor">
+    <section class="buscador__detalle-seccion" aria-labelledby="titulo-seccion-proveedor"
+             data-tour="producto-proveedor">
       <h3 id="titulo-seccion-proveedor">Proveedor</h3>
       <dl class="buscador__detalle-lista" id="datos-detalle-proveedor"></dl>
     </section>
-    <section class="buscador__detalle-seccion" aria-labelledby="titulo-seccion-catalogo">
+    <section class="buscador__detalle-seccion" aria-labelledby="titulo-seccion-catalogo"
+             data-tour="producto-catalogo">
       <h3 id="titulo-seccion-catalogo">Catálogo de origen</h3>
       <dl class="buscador__detalle-lista" id="datos-detalle-catalogo"></dl>
       <p class="buscador__observacion-ayuda" id="ayuda-observacion-catalogo" hidden>
@@ -411,7 +422,8 @@ servidor devuelve. -#}
       </div>
       {% endif %}
     </section>
-    <section class="buscador__detalle-seccion" aria-labelledby="titulo-seccion-ofertas">
+    <section class="buscador__detalle-seccion" aria-labelledby="titulo-seccion-ofertas"
+             data-tour="producto-ofertas">
       <h3 id="titulo-seccion-ofertas"></h3>
       <div id="ofertas-detalle-producto"></div>
     </section>

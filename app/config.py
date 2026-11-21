@@ -129,18 +129,6 @@ class Settings:
         default_factory=lambda: _entero("LOGIN_VENTANA_MINUTOS", 15)
     )
 
-    # Alertas de seguridad por correo a las cuentas administradoras.
-    alertas_seguridad: bool = field(
-        default_factory=lambda: _booleano("ALERTAS_SEGURIDAD", True)
-    )
-    alertas_destinatarios: tuple[str, ...] = field(
-        default_factory=lambda: tuple(
-            correo.strip()
-            for correo in os.getenv("ALERTAS_DESTINATARIOS", "").split(",")
-            if correo.strip()
-        )
-    )
-
     # Recuperacion de contrasena (Adenda 1)
     recuperacion_minutos: int = field(
         default_factory=lambda: _entero("RECUPERACION_MINUTOS", 30)

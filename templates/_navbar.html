@@ -15,8 +15,6 @@
 
   <nav class="fipca-nav__enlaces" id="fipca-menu-enlaces"
        aria-label="Navegación principal">
-    <a class="fipca-nav__enlace" href="/dashboard"
-       {% if activo == 'dashboard' %}aria-current="page"{% endif %}>Panel</a>
     <a class="fipca-nav__enlace" href="/search"
        {% if activo == 'search' %}aria-current="page"{% endif %}>Buscador</a>
     {% if usuario and 'usuarios:gestionar' in usuario.permisos %}
@@ -41,6 +39,39 @@
     <strong>{{ usuario.nombre }} {{ usuario.apellido }}</strong>
     <span>{{ 'Administrador' if usuario.rol == 'admin' else (usuario.rol|replace('_', ' ')|replace('-', ' ')|title) }}</span>
   </div>
+
+  {% if usuario and usuario.rol == 'admin' %}
+  <div class="fipca-nav__notificaciones" data-notificaciones>
+    <button class="fipca-nav__notificaciones-boton" type="button"
+            data-notificaciones-toggle aria-expanded="false"
+            aria-controls="panel-notificaciones" aria-label="Notificaciones"
+            title="Notificaciones">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+           stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"
+           aria-hidden="true">
+        <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" />
+        <path d="M10 21h4" />
+      </svg>
+      <span class="fipca-nav__notificaciones-contador"
+            data-notificaciones-contador hidden>0</span>
+    </button>
+    <section class="fipca-nav__notificaciones-panel" id="panel-notificaciones"
+             data-notificaciones-panel hidden aria-label="Notificaciones de seguridad">
+      <header class="fipca-nav__notificaciones-cabecera">
+        <h2>Notificaciones</h2>
+        <button class="fipca-nav__notificaciones-leer" type="button"
+                data-notificaciones-leer-todas disabled>
+          Marcar todas como leídas
+        </button>
+      </header>
+      <p class="fipca-nav__notificaciones-estado" data-notificaciones-estado
+         role="status" aria-live="polite" aria-atomic="true">
+        Cargando notificaciones…
+      </p>
+      <ul class="fipca-nav__notificaciones-lista" data-notificaciones-lista></ul>
+    </section>
+  </div>
+  {% endif %}
 
   <button class="fipca-tema" type="button" data-tema-toggle
           aria-label="Cambiar entre modo claro y oscuro" title="Cambiar tema">

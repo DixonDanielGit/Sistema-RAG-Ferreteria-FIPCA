@@ -1,0 +1,546 @@
+(function () {
+  "use strict";
+
+  window.FIPCA_TOUR_STEPS = {
+    login: [
+      {
+        element: '[data-tour="login-usuario"]',
+        popover: {
+          title: "Identifíquese",
+          description: "Ingrese el usuario o el correo asociado a su cuenta.",
+        },
+      },
+      {
+        element: '[data-tour="login-clave"]',
+        popover: {
+          title: "Contraseña",
+          description: "Escriba la contraseña de su cuenta. Puede usar el control del ojo para verla mientras la escribe.",
+        },
+      },
+      {
+        element: '[data-tour="login-enviar"]',
+        popover: {
+          title: "Entrar al sistema",
+          description: "Cuando complete los campos obligatorios, seleccione Entrar.",
+        },
+      },
+    ],
+    recuperar: [
+      {
+        element: '[data-tour="recuperar-presentacion"]',
+        popover: {
+          title: "Recuperar el acceso",
+          description: "Esta pantalla permite solicitar un enlace si el envío de correo está configurado; de lo contrario, indica cómo pedir una clave temporal al administrador.",
+        },
+      },
+      {
+        element: '[data-tour="recuperar-correo"]',
+        popover: {
+          title: "Correo registrado",
+          description: "Si aparece este campo, escriba el correo asociado a su cuenta. Es obligatorio y debe tener un formato válido.",
+        },
+      },
+      {
+        element: '[data-tour="recuperar-enviar"]',
+        popover: {
+          title: "Enviar solicitud",
+          description: "Envíe la solicitud. Por seguridad, la respuesta no revela si el correo existe.",
+        },
+      },
+    ],
+    restablecer: [
+      {
+        element: '[data-tour="restablecer-presentacion"]',
+        popover: {
+          title: "Crear una contraseña nueva",
+          description: "El enlace es de un solo uso. Si no es válido, solicite uno nuevo antes de continuar.",
+        },
+      },
+      {
+        element: '[data-tour="restablecer-clave"]',
+        popover: {
+          title: "Contraseña nueva",
+          description: "Campo obligatorio: use entre 8 y 128 caracteres, con letras y números, sin espacios al inicio ni al final.",
+        },
+      },
+      {
+        element: '[data-tour="restablecer-confirmacion"]',
+        popover: {
+          title: "Confirme la contraseña",
+          description: "Repita exactamente la contraseña nueva. Este campo es obligatorio.",
+        },
+      },
+      {
+        element: '[data-tour="restablecer-guardar"]',
+        popover: {
+          title: "Guardar la clave",
+          description: "Al guardar, el enlace queda invalidado y podrá iniciar sesión con la nueva contraseña.",
+        },
+      },
+    ],
+    buscador: [
+      {
+        element: '[data-tour="buscador-consulta"]',
+        popover: {
+          title: "Busque en el catálogo",
+          description: "Escriba el nombre, código, marca, proveedor o categoría. La búsqueda consulta el catálogo local.",
+        },
+      },
+      {
+        element: '[data-tour="buscador-ejemplos"]',
+        popover: {
+          title: "Pruebe una búsqueda",
+          description: "Estos atajos completan consultas de ejemplo para iniciar rápidamente.",
+        },
+      },
+      {
+        element: '[data-tour="buscador-resultados"]',
+        popover: {
+          title: "Resultados",
+          description: "Aquí aparecen los productos encontrados. Puede ordenar las columnas, cambiar la cantidad por página y abrir la ficha del producto.",
+        },
+      },
+      {
+        element: '[data-tour="buscador-fuentes"]',
+        popover: {
+          title: "Fuentes de catálogo",
+          description: "Consulte las cargas disponibles. Las acciones para cargar o eliminar archivos dependen de sus permisos.",
+        },
+      },
+    ],
+    fuentes: [
+      {
+        element: '[data-tour="fuentes-archivos"]',
+        popover: {
+          title: "Cargue catálogos",
+          description: "Seleccione archivos PDF, XLSX, DOCX o TXT permitidos. La vista previa se revisa antes de guardar el lote.",
+        },
+      },
+      {
+        element: '[data-tour="fuentes-lista"]',
+        popover: {
+          title: "Historial de fuentes",
+          description: "Busque, revise y gestione los catálogos según las capacidades de su cuenta.",
+        },
+      },
+      {
+        element: '[data-tour="fuentes-prueba"]',
+        popover: {
+          title: "Prueba de extracción",
+          description: "En desarrollo puede inspeccionar la extracción sin guardar archivos ni productos.",
+        },
+      },
+    ],
+    visor: [
+      {
+        element: '[data-tour="visor-producto"]',
+        popover: {
+          title: "Producto de origen",
+          description: "El título y el estado indican qué producto se está localizando en el catálogo original.",
+        },
+      },
+      {
+        element: '[data-tour="visor-origen"]',
+        popover: {
+          title: "Vista del catálogo",
+          description: "El archivo se muestra aquí cuando el tipo de catálogo permite visualizarlo en el navegador.",
+        },
+      },
+      {
+        element: '[data-tour="visor-descarga"]',
+        popover: {
+          title: "Descargar original",
+          description: "Use este enlace para guardar una copia del archivo fuente cuando esté disponible.",
+        },
+      },
+    ],
+    usuarios: [
+      {
+        element: '[data-tour="usuarios-lista"]',
+        popover: {
+          title: "Cuentas registradas",
+          description: "Revise identidad, usuario, correo, rol y estado de cada cuenta.",
+        },
+      },
+      {
+        element: '[data-tour="usuarios-crear"]',
+        popover: {
+          title: "Registrar usuario",
+          description: "Abra el formulario para crear una cuenta. Los campos obligatorios y el rol determinan su acceso.",
+        },
+      },
+    ],
+    "modal-usuario": [
+      {
+        element: '[data-tour="usuario-cedula"]',
+        popover: {
+          title: "Cédula",
+          description: "Obligatoria y única. Puede indicar el número con o sin el prefijo de nacionalidad.",
+        },
+      },
+      {
+        element: '[data-tour="usuario-nombre"]',
+        popover: {
+          title: "Nombre",
+          description: "Obligatorio: escriba el nombre de la persona.",
+        },
+      },
+      {
+        element: '[data-tour="usuario-apellido"]',
+        popover: {
+          title: "Apellido",
+          description: "Obligatorio: escriba el apellido de la persona.",
+        },
+      },
+      {
+        element: '[data-tour="usuario-usuario"]',
+        popover: {
+          title: "Nombre de usuario",
+          description: "Obligatorio y único. La persona lo usará para identificarse.",
+        },
+      },
+      {
+        element: '[data-tour="usuario-correo"]',
+        popover: {
+          title: "Correo electrónico",
+          description: "Obligatorio y único. Use una dirección con formato válido.",
+        },
+      },
+      {
+        element: '[data-tour="usuario-rol"]',
+        popover: {
+          title: "Rol de acceso",
+          description: "Obligatorio. Seleccione el perfil de permisos que tendrá la cuenta; asignar el rol protegido de administrador requiere autorización.",
+        },
+      },
+      {
+        element: '[data-tour="usuario-password"]',
+        popover: {
+          title: "Contraseña inicial",
+          description: "Obligatoria al registrar: entre 8 y 64 caracteres. Entréguela por un canal seguro.",
+        },
+      },
+      {
+        element: '[data-tour="usuario-password-confirmacion"]',
+        popover: {
+          title: "Confirmar contraseña",
+          description: "Obligatoria. Repita exactamente la contraseña inicial.",
+        },
+      },
+      {
+        element: '[data-tour="usuario-imagen"]',
+        popover: {
+          title: "Imagen de perfil",
+          description: "Opcional. Acepte JPEG, PNG o WebP de hasta 2 MB; si no elige una, se usará el avatar predeterminado.",
+        },
+      },
+    ],
+    "password-temporal": [
+      {
+        element: '[data-tour="password-temporal-aviso"]',
+        popover: {
+          title: "Clave de un solo uso",
+          description: "La contraseña temporal solo se muestra ahora. Cópiela y entréguela por un canal seguro.",
+        },
+      },
+      {
+        element: '[data-tour="password-temporal-clave"]',
+        popover: {
+          title: "Contraseña generada",
+          description: "Este campo es de solo lectura y contiene la clave temporal de la cuenta.",
+        },
+      },
+      {
+        element: '[data-tour="password-temporal-copiar"]',
+        popover: {
+          title: "Copiar la clave",
+          description: "Copie la contraseña antes de cerrar esta ventana. La persona deberá cambiarla al iniciar sesión.",
+        },
+      },
+    ],
+    roles: [
+      {
+        element: '[data-tour="roles-busqueda"]',
+        popover: {
+          title: "Buscar roles",
+          description: "Filtre por nombre, descripción o capacidad asignada.",
+        },
+      },
+      {
+        element: '[data-tour="roles-lista"]',
+        popover: {
+          title: "Roles del sistema",
+          description: "Revise los perfiles disponibles, sus capacidades y las acciones habilitadas para cada uno.",
+        },
+      },
+      {
+        element: '[data-tour="roles-crear"]',
+        popover: {
+          title: "Registrar un rol",
+          description: "Cree un perfil personalizado y asígnele solo las capacidades necesarias.",
+        },
+      },
+    ],
+    "modal-rol": [
+      {
+        element: '[data-tour="rol-nombre"]',
+        popover: {
+          title: "Nombre del rol",
+          description: "Obligatorio y único: use minúsculas, números, guiones o guiones bajos; entre 2 y 50 caracteres.",
+        },
+      },
+      {
+        element: '[data-tour="rol-descripcion"]',
+        popover: {
+          title: "Descripción",
+          description: "Opcional. Explique brevemente el uso previsto del rol; máximo 255 caracteres.",
+        },
+      },
+      {
+        element: '[data-tour="rol-capacidades"]',
+        popover: {
+          title: "Capacidades",
+          description: "Marque las acciones que podrán realizar las cuentas con este rol. El catálogo disponible es fijo y el rol administrador está protegido.",
+        },
+      },
+    ],
+    "detalle-rol": [
+      {
+        element: '[data-tour="rol-detalle-permisos"]',
+        popover: {
+          title: "Capacidades asignadas",
+          description: "Esta lista resume las acciones que puede realizar el rol seleccionado.",
+        },
+      },
+    ],
+    bitacora: [
+      {
+        element: '[data-tour="bitacora-desde"]',
+        popover: {
+          title: "Fecha inicial",
+          description: "Opcional. Limite la consulta a eventos desde esta fecha.",
+        },
+      },
+      {
+        element: '[data-tour="bitacora-hasta"]',
+        popover: {
+          title: "Fecha final",
+          description: "Opcional. Limite la consulta a eventos hasta esta fecha.",
+        },
+      },
+      {
+        element: '[data-tour="bitacora-usuario"]',
+        popover: {
+          title: "Usuario",
+          description: "Opcional. Filtre por el nombre de usuario registrado en el evento.",
+        },
+      },
+      {
+        element: '[data-tour="bitacora-modulo"]',
+        popover: {
+          title: "Módulo",
+          description: "Opcional. Seleccione un módulo para acotar los eventos.",
+        },
+      },
+      {
+        element: '[data-tour="bitacora-ip"]',
+        popover: {
+          title: "Dirección IP",
+          description: "Opcional. Filtre por una dirección IPv4 o IPv6.",
+        },
+      },
+      {
+        element: '[data-tour="bitacora-limite"]',
+        popover: {
+          title: "Cantidad de eventos",
+          description: "Elija cuántos registros mostrar por consulta; la opción inicial es 10.",
+        },
+      },
+      {
+        element: '[data-tour="bitacora-eventos"]',
+        popover: {
+          title: "Eventos registrados",
+          description: "Los eventos más recientes aparecen primero. La bitácora es inmutable y solo se consulta.",
+        },
+      },
+    ],
+    perfil: [
+      {
+        element: '[data-tour="perfil-resumen"]',
+        popover: {
+          title: "Sus datos de cuenta",
+          description: "Revise su identidad, usuario, correo y rol vigente.",
+        },
+      },
+      {
+        element: '[data-tour="perfil-password-actual"]',
+        popover: {
+          title: "Contraseña actual",
+          description: "Obligatoria para confirmar el cambio de contraseña.",
+        },
+      },
+      {
+        element: '[data-tour="perfil-password-nueva"]',
+        popover: {
+          title: "Contraseña nueva",
+          description: "Obligatoria: use entre 8 y 128 caracteres y combine letras y números.",
+        },
+      },
+      {
+        element: '[data-tour="perfil-password-confirmacion"]',
+        popover: {
+          title: "Confirmación",
+          description: "Obligatoria. Repita la contraseña nueva exactamente.",
+        },
+      },
+    ],
+    "modal-perfil": [
+      {
+        element: '[data-tour="perfil-editar-nombre"]',
+        popover: {
+          title: "Nombre",
+          description: "Obligatorio: escriba al menos 2 caracteres.",
+        },
+      },
+      {
+        element: '[data-tour="perfil-editar-apellido"]',
+        popover: {
+          title: "Apellido",
+          description: "Obligatorio: escriba al menos 2 caracteres.",
+        },
+      },
+      {
+        element: '[data-tour="perfil-editar-cedula"]',
+        popover: {
+          title: "Cédula",
+          description: "Obligatoria y única; debe tener entre 5 y 20 caracteres.",
+        },
+      },
+      {
+        element: '[data-tour="perfil-editar-usuario"]',
+        popover: {
+          title: "Usuario",
+          description: "Obligatorio y único; debe tener entre 4 y 50 caracteres.",
+        },
+      },
+      {
+        element: '[data-tour="perfil-editar-correo"]',
+        popover: {
+          title: "Correo electrónico",
+          description: "Obligatorio: use una dirección válida. La contraseña actual se solicita si cambia este dato.",
+        },
+      },
+      {
+        element: '[data-tour="perfil-editar-password"]',
+        popover: {
+          title: "Confirme cambios sensibles",
+          description: "La contraseña actual solo es obligatoria cuando modifica el correo.",
+        },
+      },
+      {
+        element: '[data-tour="perfil-editar-foto"]',
+        popover: {
+          title: "Fotografía",
+          description: "Opcional: elija JPEG, PNG o WebP de hasta 2 MB. Puede quitar la imagen existente.",
+        },
+      },
+    ],
+    configuracion: [
+      {
+        element: '[data-tour="config-sistema"]',
+        popover: {
+          title: "Información del sistema",
+          description: "Consulte el nombre de la instalación, versión, vigencia de sesión y empresa.",
+        },
+      },
+      {
+        element: '[data-tour="config-diagnostico"]',
+        popover: {
+          title: "Estado técnico",
+          description: "Si su cuenta tiene permiso de diagnóstico, aquí verá el estado de servicios y límites, sin secretos.",
+        },
+      },
+      {
+        element: '[data-tour="config-desarrollador"]',
+        popover: {
+          title: "Información del proyecto",
+          description: "Consulte los datos del desarrollador y el repositorio.",
+        },
+      },
+    ],
+    "revision-fuentes": [
+      {
+        element: '[data-tour="revision-precios"]',
+        popover: {
+          title: "Columna de precio",
+          description: "Si el archivo ofrece varias columnas de precio, seleccione la que corresponde a la cotización que desea importar.",
+        },
+      },
+      {
+        element: '[data-tour="revision-vendedor"]',
+        popover: {
+          title: "Vendedor",
+          description: "Opcional. Use letras, espacios, apóstrofes, puntos o guiones.",
+        },
+      },
+      {
+        element: '[data-tour="revision-telefono"]',
+        popover: {
+          title: "Teléfono",
+          description: "Opcional. Indique entre 7 y 15 dígitos; puede usar +, espacios, paréntesis, puntos o guiones.",
+        },
+      },
+      {
+        element: '[data-tour="revision-correo"]',
+        popover: {
+          title: "Correo del proveedor",
+          description: "Opcional. Use un correo con dominio válido, por ejemplo nombre@dominio.com.",
+        },
+      },
+      {
+        element: '[data-tour="revision-moneda"]',
+        popover: {
+          title: "Moneda",
+          description: "Seleccione USD o VES para indicar la moneda de la cotización.",
+        },
+      },
+      {
+        element: '[data-tour="revision-continuar"]',
+        popover: {
+          title: "Continuar con la revisión",
+          description: "Confirme la información comercial para continuar. Si no se indica IVA, la oferta se guarda sin IVA.",
+        },
+      },
+    ],
+    "detalle-producto": [
+      {
+        element: '[data-tour="producto-ficha"]',
+        popover: {
+          title: "Ficha del producto",
+          description: "Aquí se muestran los datos registrados del producto seleccionado.",
+        },
+      },
+      {
+        element: '[data-tour="producto-proveedor"]',
+        popover: {
+          title: "Proveedor",
+          description: "Revise la información del proveedor asociada a este producto.",
+        },
+      },
+      {
+        element: '[data-tour="producto-catalogo"]',
+        popover: {
+          title: "Catálogo de origen",
+          description: "Consulte el archivo fuente y sus observaciones cuando estén disponibles.",
+        },
+      },
+      {
+        element: '[data-tour="producto-ofertas"]',
+        popover: {
+          title: "Ofertas",
+          description: "Revise las ofertas registradas para este producto.",
+        },
+      },
+    ],
+  };
+})();

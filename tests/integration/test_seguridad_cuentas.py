@@ -268,6 +268,9 @@ class TestAlertas:
         for _ in range(5):
             _login(cliente, cuenta, "ClaveIncorrecta999")
         bloqueado = _login(cliente, cuenta, "ClaveIncorrecta999")
+        repetido = _login(cliente, cuenta, "ClaveIncorrecta999")
 
         assert bloqueado.status_code == 429
+        assert repetido.status_code == 429
         assert any("bloqueo de login" in evento for evento in eventos)
+        assert len(eventos) == 1

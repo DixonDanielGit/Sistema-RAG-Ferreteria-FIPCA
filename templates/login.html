@@ -44,9 +44,13 @@
         {% include "_marca.html" %}
       </div>
 
-      <div class="acceso__cabecera">
-        <h1>Iniciar sesión</h1>
-        <p>Ingrese con la cuenta que le asignó el administrador.</p>
+      <div class="acceso__cabecera acceso__cabecera--ayuda">
+        <div>
+          <h1 data-tour="login-presentacion">Iniciar sesión</h1>
+          <p>Ingrese con la cuenta que le asignó el administrador.</p>
+        </div>
+        {% set tour_name = 'login' %}
+        {% include "_tour_button.html" %}
       </div>
 
       <div class="fipca-aviso" id="aviso" role="alert" aria-live="polite" hidden></div>
@@ -64,6 +68,7 @@
             maxlength="255"
             required
             autofocus
+            data-tour="login-usuario"
           />
         </div>
 
@@ -78,6 +83,7 @@
               autocomplete="current-password"
               maxlength="128"
               required
+              data-tour="login-clave"
             />
             <button class="fipca-campo__ver" type="button" data-ver-password
                     aria-label="Mostrar contraseña" aria-pressed="false">
@@ -91,7 +97,8 @@
         </div>
 
         <div class="acceso__acciones">
-          <button class="btn-fipca btn-fipca--bloque" type="submit" id="btn-entrar">
+          <button class="btn-fipca btn-fipca--bloque" type="submit" id="btn-entrar"
+                  data-tour="login-enviar">
             <span class="spinner" id="giro-login" hidden></span>
             <span>Entrar</span>
           </button>

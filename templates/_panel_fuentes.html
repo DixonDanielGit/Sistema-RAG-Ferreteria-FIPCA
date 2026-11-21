@@ -9,10 +9,13 @@
 {% set puede_eliminar = usuario and 'catalogos:eliminar' in usuario.permisos %}
 <div class="fuentes__velo" id="velo-fuentes" hidden></div>
 
-<aside class="fuentes" id="panel-fuentes" aria-labelledby="titulo-fuentes">
+<aside class="fuentes" id="panel-fuentes" aria-labelledby="titulo-fuentes"
+       data-tour="fuentes-lista">
   <div class="fuentes__cabecera">
     <h2 class="fuentes__titulo" id="titulo-fuentes">Fuentes</h2>
     <span class="fuentes__cuenta" id="cuenta-fuentes">0 archivos</span>
+    {% set tour_name = 'fuentes' %}
+    {% include "_tour_button.html" %}
     <button class="fuentes__cerrar" type="button" id="cerrar-fuentes"
             aria-label="Cerrar el panel de fuentes">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
@@ -27,7 +30,8 @@
     <input class="visually-hidden" type="file" id="archivos" multiple
            accept=".pdf,.xlsx,.docx,.txt" tabindex="-1" />
 
-    <button class="fuentes__zona" type="button" id="zona-archivos">
+    <button class="fuentes__zona" type="button" id="zona-archivos"
+            data-tour="fuentes-archivos">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5" />
@@ -55,7 +59,8 @@
         de Python y devuelve el JSON extraido. No escribe en la base ni en
         disco, y solo se ofrece en desarrollo porque expone el contenido del
         catalogo del proveedor. -#}
-    <div class="fuentes__extraccion d-none" id="bloque-extraccion">
+    <div class="fuentes__extraccion d-none" id="bloque-extraccion"
+         data-tour="fuentes-prueba">
       <button class="fuentes__extraccion-boton" type="button" id="boton-extraccion">
         Probar extraccion (desarrollo)
       </button>
@@ -145,9 +150,14 @@
   <div class="fuentes__dialogo-contenido">
     <header class="fuentes__dialogo-cabecera">
       <h2 id="titulo-revision-fuentes">Revise el catálogo</h2>
+      {% set tour_name = 'revision-fuentes' %}
+      {% include "_tour_button.html" %}
+      <button class="btn-close" type="button" id="cerrar-revision-fuentes"
+              aria-label="Cerrar revisión del catálogo"></button>
     </header>
     <div class="fuentes__dialogo-cuerpo">
-      <div class="fuentes__precios" id="seleccion-precios-fuentes"></div>
+      <div class="fuentes__precios" id="seleccion-precios-fuentes"
+           data-tour="revision-precios"></div>
       <section class="fuentes__cotizacion" id="datos-cotizacion-fuentes"
                aria-label="Datos de la cotización">
         <div class="fuentes__cotizacion-intro">
@@ -160,6 +170,7 @@
                    maxlength="255" autocomplete="name"
                    title="Use letras, espacios, apóstrofes, puntos y guiones"
                    aria-describedby="ayuda-vendedor-fuente"
+                   data-tour="revision-vendedor"
                    data-mensaje-pattern="Use letras, espacios, apóstrofes, puntos y guiones." />
             <small class="fuentes__campo-ayuda" id="ayuda-vendedor-fuente"
                    hidden
@@ -173,6 +184,7 @@
                    type="text" inputmode="tel" maxlength="40" autocomplete="tel"
                    title="Indique entre 7 y 15 dígitos; puede usar +, espacios, paréntesis o guiones"
                    aria-describedby="ayuda-telefono-vendedor-fuente"
+                   data-tour="revision-telefono"
                    data-mensaje-pattern="Indique entre 7 y 15 dígitos; puede usar +, espacios, paréntesis, puntos o guiones." />
             <small class="fuentes__campo-ayuda" id="ayuda-telefono-vendedor-fuente"
                    hidden
@@ -186,6 +198,7 @@
                    type="text" inputmode="email" maxlength="255" autocomplete="email"
                    title="Use un correo con un dominio válido, por ejemplo nombre@dominio.com"
                    aria-describedby="ayuda-correo-vendedor-fuente"
+                   data-tour="revision-correo"
                    data-mensaje-pattern="Use un correo con un dominio válido, por ejemplo nombre@dominio.com." />
             <small class="fuentes__campo-ayuda" id="ayuda-correo-vendedor-fuente"
                    hidden
@@ -195,7 +208,7 @@
           </label>
           <label class="fuentes__campo" for="moneda-fuente">
             Moneda en cotización
-            <select id="moneda-fuente" name="moneda">
+            <select id="moneda-fuente" name="moneda" data-tour="revision-moneda">
               <option value="USD" selected>Dólares (USD)</option>
               <option value="VES">Bolívares (VES)</option>
             </select>
@@ -211,9 +224,9 @@
     </div>
     <div class="fuentes__dialogo-acciones">
       <button class="fuentes__dialogo-cancelar" id="cancelar-revision-fuentes"
-              type="button">Cancelar</button>
+              type="button" data-tour-dismiss>Cancelar</button>
       <button class="fuentes__dialogo-confirmar" id="confirmar-revision-fuentes"
-              type="button">Continuar</button>
+              type="button" data-tour="revision-continuar">Continuar</button>
     </div>
   </div>
 </dialog>

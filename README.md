@@ -159,6 +159,62 @@ una cookie legible; no hay que copiar nada a mano.
 El panel y el buscador se adaptan a escritorio y móvil, y siguen el tema del
 sistema operativo (claro u oscuro) hasta que se cambie con el conmutador.
 
+## Sistema de Ayuda Interactiva (Driver.js)
+
+Las pantallas ofrecen tours paso a paso en español, implementados con JavaScript
+vanilla. Driver.js 1.14.0 se fija en `package.json` y `package-lock.json`; su
+distribución y licencia se sirven desde `app/static/vendor/`, sin CDN ni
+dependencia de red en el navegador.
+
+- `app/static/js/tour-manager.js` configura Driver.js, traduce los controles,
+  inicia tours mediante delegación de eventos y omite objetivos que no existen
+  o no están visibles en la pantalla actual. También destruye el tour cuando se
+  cierra un modal de Bootstrap o un `<dialog>`.
+- `app/static/js/tour-steps.js` centraliza los pasos y el contenido de cada
+  vista, formulario y diálogo.
+- `app/static/css/tour-custom.css` aplica la paleta FIPCA, los tokens de
+  `estilos.css`, contraste por tema claro/oscuro y capas por encima de los
+  modales.
+- `templates/_tour_button.html` mantiene el botón de ayuda accesible y uniforme.
+  Los recursos comunes se cargan desde `templates/base.html`.
+
+### Incorporar ayuda a una vista, módulo o formulario
+
+1. Añada un botón de ayuda en el encabezado de la vista; en un modal o diálogo,
+   colóquelo junto al título y separado del botón de cierre.
+2. Marque con `data-tour` el encabezado, control o sección que explique cada
+   paso. Use nombres únicos y descriptivos.
+3. Agregue una entrada con el mismo nombre que `data-tour-start` en
+   `tour-steps.js`. Describa qué hacer, si el campo es obligatorio y sus reglas
+   de formato/validación reales.
+4. Compruebe el tour con el elemento visible y en ambos temas. Los pasos de
+   contenido dinámico u opcional se omiten hasta que su elemento esté visible.
+
+Ejemplo mínimo:
+
+```html
+{% set tour_name = 'inventario' %}
+{% include "_tour_button.html" %}
+<input type="search" data-tour="inventario-busqueda">
+```
+
+```js
+inventario: [
+  {
+    element: '[data-tour="inventario-busqueda"]',
+    popover: {
+      title: "Buscar productos",
+      description: "Escriba el nombre o código del producto.",
+    },
+  },
+],
+```
+
+**Estándar obligatorio:** toda nueva funcionalidad con vista o formulario debe
+incluir su botón `data-tour-start`, atributos `data-tour` en los elementos
+relevantes y los pasos correspondientes en `tour-steps.js`, con soporte para
+modo claro y oscuro. No se debe cargar Driver.js desde un CDN.
+
 **Panel de fuentes.** El administrador puede cargar lotes de hasta 20 archivos
 PDF, XLSX, DOCX o TXT (máximo 100 MB cada uno). Durante el envío se muestra el
 porcentaje de avance de cada archivo. Antes de guardarlo, el sistema previsualiza
@@ -238,6 +294,11 @@ iniciar sesión y `-b cookies.txt` en las llamadas siguientes.
 | GET | `/api/v1/auth/configuracion/admin` | `configuracion:diagnostico` | Consulta estado de bases y límites técnicos |
 | POST | `/api/v1/auth/logout` | autenticado | Revoca las sesiones de todos los dispositivos, borra las cookies actuales y exige iniciar sesión otra vez |
 | POST | `/api/v1/auth/logout-todos` | autenticado | Revoca todos los tokens de la cuenta, incluido el actual |
+| GET | `/api/v1/notificaciones` | admin | Lista notificaciones recientes y pendientes |
+| GET | `/api/v1/notificaciones/{id}` | admin | Consulta el detalle de una notificación propia |
+| PATCH | `/api/v1/notificaciones/{id}/leida` | admin | Marca una notificación propia como leída |
+| PATCH | `/api/v1/notificaciones/leidas` | admin | Marca como leídas todas las notificaciones propias |
+| WS | `/api/v1/notificaciones/ws` | admin con cookie de sesión | Recibe el ID de avisos nuevos; el detalle se consulta por REST |
 | GET | `/api/v1/auth/roles` | `usuarios:gestionar` | Catálogo de roles para asignarlos a cuentas |
 | GET | `/api/v1/auth/roles/permisos` | admin | Catálogo fijo de capacidades |
 | POST / PUT / DELETE | `/api/v1/auth/roles[/{id}]` | admin | Administra roles y sus capacidades |
@@ -274,9 +335,24 @@ Reglas de autenticación:
   se pierde al reiniciar la API y no se comparte entre varios procesos o
   instancias; este limitador corresponde al piloto de un solo proceso.
 - Los eventos sensibles (alta de administrador, cambio de rol o correo,
-  restablecimiento de contraseña, desactivación y bloqueo de login) generan una
-  alerta por correo a los administradores activos o a `ALERTAS_DESTINATARIOS`.
-  Sin SMTP configurado la alerta queda en el registro del servidor.
+  cambio o restablecimiento de contraseña, desactivación de cuentas, cierre de
+  sesiones y bloqueo de login) generan una notificación persistente para cada
+  administrador activo. Los avisos de bloqueo se agrupan por episodio. La
+  campana actualiza en tiempo real mediante WebSocket; tras una desconexión,
+  recupera el estado por REST. Al consultar la bandeja, se depuran los registros
+  con más de 180 días.
+  El WebSocket distribuye dentro de un solo proceso; con varias instancias se
+  conserva la bandeja REST, pero para difusión inmediata se requiere un pub/sub
+  compartido.
+- Las alertas de seguridad no se envían por correo. El correo (SMTP) se reserva
+  para la recuperación de contraseña.
+
+- La tabla de notificaciones vive en `ferreteria_usuarios`; aplique su
+  migración incremental una vez antes de habilitar esta versión:
+
+  ```powershell
+  venv\Scripts\python.exe scripts\aplicar_migracion.py 19_0
+  ```
 - El token incluye el rol; la cuenta y sus capacidades vigentes se releen de la
   base en cada petición. Un cambio o revocación de permisos tiene efecto sin
   renovar el JWT, y desactivar una cuenta invalida sus tokens de inmediato.

@@ -60,9 +60,14 @@
       </div>
 
       {% if smtp_configurado %}
-      <div class="acceso__cabecera">
-        <h1>Recuperar contraseña</h1>
-        <p>Escriba el correo con el que fue registrado.</p>
+      <div class="acceso__cabecera acceso__cabecera--ayuda"
+           data-tour="recuperar-presentacion">
+        <div>
+          <h1>Recuperar contraseña</h1>
+          <p>Escriba el correo con el que fue registrado.</p>
+        </div>
+        {% set tour_name = 'recuperar' %}
+        {% include "_tour_button.html" %}
       </div>
 
       <div class="fipca-aviso" id="aviso" role="alert" aria-live="polite" hidden></div>
@@ -82,6 +87,7 @@
             autofocus
             placeholder="nombre@ferreteria.com"
             aria-describedby="ayuda-correo"
+            data-tour="recuperar-correo"
           />
           <p class="fipca-campo__ayuda" id="ayuda-correo">
             Por seguridad, la respuesta es la misma exista o no el correo.
@@ -89,7 +95,8 @@
         </div>
 
         <div class="acceso__acciones">
-          <button class="btn-fipca btn-fipca--bloque" type="submit" id="btn-enviar">
+          <button class="btn-fipca btn-fipca--bloque" type="submit" id="btn-enviar"
+                  data-tour="recuperar-enviar">
             <span class="spinner" id="giro-recuperar" hidden></span>
             <span>Enviar enlace</span>
           </button>
@@ -109,9 +116,14 @@
         </button>
       </div>
       {% else %}
-      <div class="acceso__cabecera">
-        <h1>Contraseña temporal</h1>
-        <p>El envío automático de correos no está configurado.</p>
+      <div class="acceso__cabecera acceso__cabecera--ayuda"
+           data-tour="recuperar-presentacion">
+        <div>
+          <h1>Contraseña temporal</h1>
+          <p>El envío automático de correos no está configurado.</p>
+        </div>
+        {% set tour_name = 'recuperar' %}
+        {% include "_tour_button.html" %}
       </div>
 
       <div class="fipca-aviso" data-tipo="info" role="alert">

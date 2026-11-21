@@ -15,6 +15,19 @@ def test_bloquea_al_alcanzar_el_maximo():
     assert limitador.segundos_restantes(claves) == 60
 
 
+def test_solo_marca_nuevo_el_inicio_del_episodio_de_bloqueo():
+    limitador = login_service.LimitadorLogin()
+    claves = ("cuenta:ana",)
+
+    assert limitador.evaluar(claves, 1, 15).permitido
+    nuevo = limitador.evaluar(claves, 1, 15)
+    repetido = limitador.evaluar(claves, 1, 15)
+
+    assert nuevo.bloqueo_nuevo
+    assert not repetido.permitido
+    assert not repetido.bloqueo_nuevo
+
+
 def test_el_exito_libera_el_contador():
     limitador = login_service.LimitadorLogin()
     claves = ("cuenta:ana", "ip:10.0.0.1")

@@ -30,6 +30,12 @@ class _EstadoIntentos:
     nivel_bloqueo: int = 0
 
 
+@dataclass(frozen=True)
+class ResultadoIntento:
+    permitido: bool
+    bloqueo_nuevo: bool = False
+
+
 class LimitadorLogin:
     """Ventana de intentos fallidos y bloqueo progresivo por clave."""
 
@@ -41,6 +47,12 @@ class LimitadorLogin:
         self, claves: tuple[str, ...], maximo: int, ventana_minutos: int
     ) -> bool:
         """True si ninguna clave alcanzo el maximo; si permite, registra el intento."""
+        return self.evaluar(claves, maximo, ventana_minutos).permitido
+
+    def evaluar(
+        self, claves: tuple[str, ...], maximo: int, ventana_minutos: int
+    ) -> ResultadoIntento:
+        """Indica si se permite y si este intento acaba de abrir un bloqueo."""
         ahora = time.monotonic()
         limite = ahora - ventana_minutos * 60
 
@@ -54,7 +66,7 @@ class LimitadorLogin:
                 estados[clave] = estado
 
             if any(estado.bloqueado_hasta > ahora for estado in estados.values()):
-                return False
+                return ResultadoIntento(permitido=False)
 
             agotadas = [
                 estado
@@ -73,11 +85,11 @@ class LimitadorLogin:
                         ahora + _DURACIONES_BLOQUEO_SEGUNDOS[indice]
                     )
                     estado.nivel_bloqueo += 1
-                return False
+                return ResultadoIntento(permitido=False, bloqueo_nuevo=True)
 
             for estado in estados.values():
                 estado.marcas.append(ahora)
-            return True
+            return ResultadoIntento(permitido=True)
 
     def segundos_restantes(self, claves: tuple[str, ...]) -> int:
         """Devuelve el mayor tiempo de bloqueo activo entre las claves."""
@@ -122,6 +134,20 @@ def permitir_intento(
 ) -> bool:
     config = settings or get_settings()
     return limitador.permitir(
+        claves_de_intento(identificador, ip),
+        config.login_max_intentos,
+        config.login_ventana_minutos,
+    )
+
+
+def evaluar_intento(
+    identificador: str,
+    ip: str,
+    *,
+    settings: Settings | None = None,
+) -> ResultadoIntento:
+    config = settings or get_settings()
+    return limitador.evaluar(
         claves_de_intento(identificador, ip),
         config.login_max_intentos,
         config.login_ventana_minutos,

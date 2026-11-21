@@ -678,6 +678,30 @@ CREATE TABLE tokens_recuperacion (
 CREATE INDEX idx_tokens_usuario ON tokens_recuperacion (id_usuario);
 CREATE INDEX idx_tokens_expira ON tokens_recuperacion (expira_en);
 
+-- Notificaciones de seguridad en la aplicacion. Cada administrador tiene
+-- estado de lectura propio; las alertas no sustituyen la bitacora inmutable.
+CREATE TABLE notificaciones_seguridad (
+    id_notificacion BIGSERIAL PRIMARY KEY,
+    id_destinatario INTEGER NOT NULL,
+    tipo VARCHAR(50) NOT NULL,
+    titulo VARCHAR(160) NOT NULL,
+    resumen VARCHAR(500) NOT NULL,
+    detalle JSONB NOT NULL DEFAULT '{}'::jsonb,
+    creada_en TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    leida_en TIMESTAMPTZ,
+
+    CONSTRAINT fk_notificaciones_destinatario
+        FOREIGN KEY (id_destinatario) REFERENCES usuarios(id)
+        ON DELETE CASCADE
+);
+
+CREATE INDEX idx_notificaciones_destinatario_fecha
+    ON notificaciones_seguridad (id_destinatario, creada_en DESC, id_notificacion DESC);
+
+CREATE INDEX idx_notificaciones_pendientes
+    ON notificaciones_seguridad (id_destinatario, creada_en DESC)
+    WHERE leida_en IS NULL;
+
 -- Tabla: bitacora (RF-05)
 -- id_usuario admite NULL para poder auditar intentos de login fallidos
 -- con un usuario inexistente. Es inmutable: no se permite UPDATE/DELETE.
@@ -751,6 +775,10 @@ GRANT SELECT, INSERT, UPDATE ON usuarios TO app_ferreteria;
 -- No se concede DELETE: la API nunca borra un token, lo invalida con un
 -- UPDATE (usado_en) para conservar el rastro.
 GRANT SELECT, INSERT, UPDATE ON tokens_recuperacion TO app_ferreteria;
+
+-- Notificaciones: el usuario puede crear, consultar, marcar y depurar
+-- exclusivamente la bandeja de notificaciones de seguridad.
+GRANT SELECT, INSERT, UPDATE, DELETE ON notificaciones_seguridad TO app_ferreteria;
 
 -- Bitacora: solo insercion y consulta. La inmutabilidad se garantiza en
 -- dos capas: permisos y trigger.

@@ -45,9 +45,14 @@
         {% include "_marca.html" %}
       </div>
 
-      <div class="acceso__cabecera">
-        <h1>Nueva contraseña</h1>
-        <p>Este enlace se invalida en cuanto guarde la clave.</p>
+      <div class="acceso__cabecera acceso__cabecera--ayuda"
+           data-tour="restablecer-presentacion">
+        <div>
+          <h1>Nueva contraseña</h1>
+          <p>Este enlace se invalida en cuanto guarde la clave.</p>
+        </div>
+        {% set tour_name = 'restablecer' %}
+        {% include "_tour_button.html" %}
       </div>
 
       <div class="fipca-aviso" id="aviso" role="alert" aria-live="polite" hidden></div>
@@ -78,6 +83,7 @@
               required
               autofocus
               aria-describedby="ayuda-password"
+              data-tour="restablecer-clave"
             />
             <button class="fipca-campo__ver" type="button" data-ver-password
                     aria-label="Mostrar contraseña" aria-pressed="false">
@@ -103,11 +109,13 @@
             autocomplete="new-password"
             maxlength="128"
             required
+            data-tour="restablecer-confirmacion"
           />
         </div>
 
         <div class="acceso__acciones">
-          <button class="btn-fipca btn-fipca--bloque" type="submit" id="btn-guardar">
+          <button class="btn-fipca btn-fipca--bloque" type="submit" id="btn-guardar"
+                  data-tour="restablecer-guardar">
             <span class="spinner" id="giro-restablecer" hidden></span>
             <span>Guardar contraseña</span>
           </button>

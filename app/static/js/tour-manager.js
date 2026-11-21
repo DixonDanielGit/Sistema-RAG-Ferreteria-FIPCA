@@ -1,0 +1,175 @@
+(function () {
+  "use strict";
+
+  var POPUP_CLASS = "fipca-tour-popover";
+  var controladorActivo = null;
+  var pasosTours = window.FIPCA_TOUR_STEPS || {};
+
+  function elementoVisible(elemento) {
+    if (!(elemento instanceof HTMLElement) || !elemento.isConnected) return false;
+
+    for (var actual = elemento; actual; actual = actual.parentElement) {
+      if (actual.hidden || actual.getAttribute("aria-hidden") === "true") {
+        return false;
+      }
+
+      var estilo = window.getComputedStyle(actual);
+      if (
+        estilo.display === "none" ||
+        estilo.visibility === "hidden" ||
+        estilo.visibility === "collapse"
+      ) {
+        return false;
+      }
+    }
+
+    var rectangulo = elemento.getBoundingClientRect();
+    return rectangulo.width > 0 && rectangulo.height > 0;
+  }
+
+  function mostrarAviso(mensaje) {
+    if (window.Fipca && typeof window.Fipca.aviso === "function") {
+      window.Fipca.aviso(null, mensaje, "info").catch(function (error) {
+        console.error("No se pudo mostrar el aviso del tour.", error);
+      });
+      return;
+    }
+
+    console.error(mensaje);
+  }
+
+  function prepararPasos(pasos) {
+    return pasos.reduce(function (resultado, paso) {
+      if (!paso.element) return resultado;
+
+      var elementos = document.querySelectorAll(paso.element);
+      var objetivo = Array.prototype.find.call(elementos, elementoVisible);
+      if (!objetivo) return resultado;
+
+      resultado.push(
+        Object.assign({}, paso, {
+          element: objetivo,
+          popover: Object.assign({}, paso.popover, {
+            popoverClass: POPUP_CLASS,
+          }),
+        })
+      );
+      return resultado;
+    }, []);
+  }
+
+  function iniciarTour(nombre) {
+    var pasos = pasosTours[nombre];
+    if (!Array.isArray(pasos)) {
+      mostrarAviso("No se encontró la ayuda interactiva solicitada.");
+      return;
+    }
+
+    var pasosVisibles = prepararPasos(pasos);
+    if (!pasosVisibles.length) {
+      mostrarAviso("No hay elementos visibles para iniciar esta ayuda.");
+      return;
+    }
+
+    var crearDriver = window.driver && window.driver.js && window.driver.js.driver;
+    if (typeof crearDriver !== "function") {
+      mostrarAviso("No se pudo cargar la librería de ayuda interactiva.");
+      return;
+    }
+
+    if (controladorActivo) controladorActivo.destroy();
+
+    var nuevoControlador;
+    nuevoControlador = crearDriver({
+      animate: true,
+      allowClose: true,
+      allowKeyboardControl: true,
+      disableActiveInteraction: false,
+      allowedElements: function () {
+        return document.querySelectorAll(
+          '.modal.show [data-bs-dismiss="modal"], dialog[open] [aria-label^="Cerrar"], dialog[open] [data-tour-dismiss]'
+        );
+      },
+      overlayColor: "rgba(12, 20, 36, 0.72)",
+      overlayOpacity: 0.72,
+      popoverClass: POPUP_CLASS,
+      showProgress: true,
+      progressText: "{{current}} de {{total}}",
+      nextBtnText: "Siguiente",
+      prevBtnText: "Anterior",
+      doneBtnText: "Finalizar",
+      closeBtnLabel: "Cerrar ayuda",
+      steps: pasosVisibles,
+      onDestroyed: function () {
+        if (controladorActivo === nuevoControlador) controladorActivo = null;
+      },
+    });
+
+    controladorActivo = nuevoControlador;
+    nuevoControlador.drive();
+  }
+
+  function destruirTourAlCerrar(evento) {
+    if (!controladorActivo || !evento.target) return;
+    if (
+      evento.target.matches(".modal") ||
+      evento.target instanceof HTMLDialogElement
+    ) {
+      controladorActivo.destroy();
+      controladorActivo = null;
+    }
+  }
+
+  function destruirTourAntesDeEscape(evento) {
+    if (evento.key !== "Escape" || !controladorActivo) return;
+
+    var modalBootstrap = document.querySelector(".modal.show");
+    var dialogo = document.querySelector(
+      'dialog[open]:not(.driver-popover)'
+    );
+    if (!modalBootstrap && !dialogo) return;
+
+    controladorActivo.destroy();
+    controladorActivo = null;
+
+    if (modalBootstrap) {
+      var Modal = window.bootstrap && window.bootstrap.Modal;
+      var instancia = Modal && Modal.getInstance(modalBootstrap);
+      if (instancia) {
+        instancia.hide();
+        return;
+      }
+
+      var botonCerrar = modalBootstrap.querySelector(
+        '[data-bs-dismiss="modal"]'
+      );
+      if (botonCerrar) botonCerrar.click();
+      return;
+    }
+
+    dialogo.dispatchEvent(new Event("cancel", { cancelable: true }));
+    if (dialogo.open) dialogo.close();
+  }
+
+  document.addEventListener("click", function (evento) {
+    var origen = evento.target instanceof Element ? evento.target : null;
+    var boton = origen && origen.closest("[data-tour-start]");
+    if (!boton) return;
+
+    evento.preventDefault();
+    iniciarTour(boton.getAttribute("data-tour-start"));
+  });
+
+  document.addEventListener("hide.bs.modal", destruirTourAlCerrar, true);
+  document.addEventListener("cancel", destruirTourAlCerrar, true);
+  document.addEventListener("close", destruirTourAlCerrar, true);
+  document.addEventListener("keydown", destruirTourAntesDeEscape, true);
+
+  window.FipcaTours = {
+    iniciar: iniciarTour,
+    detener: function () {
+      if (controladorActivo) controladorActivo.destroy();
+      controladorActivo = null;
+    },
+  };
+})();

@@ -174,6 +174,7 @@
     var tituloRevision = document.getElementById("titulo-revision-fuentes");
     var seleccionPrecios = document.getElementById("seleccion-precios-fuentes");
     var cancelarRevision = document.getElementById("cancelar-revision-fuentes");
+    var cerrarRevision = document.getElementById("cerrar-revision-fuentes");
     var confirmarRevision = document.getElementById("confirmar-revision-fuentes");
     var datosCotizacion = document.getElementById("datos-cotizacion-fuentes");
     var camposCotizacion = {
@@ -552,6 +553,7 @@
           completado = true;
           dialogoRevision.removeEventListener("cancel", cancelar);
           cancelarRevision.removeEventListener("click", cancelarClick);
+          cerrarRevision.removeEventListener("click", cancelarClick);
           confirmarRevision.removeEventListener("click", confirmar);
           dialogoRevision.close();
           resolver(valor);
@@ -597,6 +599,7 @@
           terminar(null);
         }
         cancelarRevision.addEventListener("click", cancelarClick);
+        cerrarRevision.addEventListener("click", cancelarClick);
         confirmarRevision.addEventListener("click", confirmar);
         dialogoRevision.addEventListener("cancel", cancelar, { once: true });
       });

@@ -1,100 +1,95 @@
-"""Pruebas unitarias de las alertas de seguridad (Fase 1)."""
+"""Pruebas unitarias de las notificaciones de seguridad."""
 
 from __future__ import annotations
 
-from app.config import Settings
-from app.services import alertas_service, email_service
+from app.db.session import BaseDeDatosNoDisponible
+from app.services import alertas_service, notificaciones_service
 
 
-def _config(**cambios) -> Settings:
-    base = {
-        "jwt_secret": "clave-de-prueba-con-mas-de-32-caracteres-1234",
-        "database_url_rag": "postgresql://x/y",
-        "database_url_usuarios": "postgresql://x/z",
-        "alertas_seguridad": True,
-        "alertas_destinatarios": ("seguridad@ferreteria.test",),
-    }
-    base.update(cambios)
-    return Settings(**base)
+def test_notificar_persiste_alerta_sin_correo(monkeypatch):
+    capturado: list[tuple[str, dict]] = []
 
+    def falso(accion, **datos):
+        capturado.append((accion, datos))
+        return 1
 
-def test_el_cuerpo_no_expone_secretos_y_describe_el_evento():
-    cuerpo = alertas_service.construir_cuerpo(
+    monkeypatch.setattr(
+        alertas_service.notificaciones_service, "crear_para_admins", falso
+    )
+
+    alertas_service.notificar(
         "cambio de rol de una cuenta",
-        actor={"usuario": "admin", "rol": "admin"},
-        objetivo={"usuario": "vendedor", "rol": "ventas"},
+        actor={"usuario": "admin"},
+        objetivo={"usuario": "ventas"},
         ip="10.0.0.5",
     )
 
-    assert "cambio de rol de una cuenta" in cuerpo
-    assert "admin (admin)" in cuerpo
-    assert "vendedor (ventas)" in cuerpo
-    assert "10.0.0.5" in cuerpo
-    assert "password" not in cuerpo.lower()
-    assert "hash" not in cuerpo.lower()
-
-
-def test_notificar_envia_a_los_destinatarios_configurados(monkeypatch):
-    capturado: list[dict] = []
-
-    def falso(**datos):
-        capturado.append(datos)
-        return email_service.ResultadoEnvio(enviado=True, modo="consola")
-
-    monkeypatch.setattr(email_service, "enviar_alerta_seguridad", falso)
-
-    alertas_service.notificar(
-        "alta de una cuenta administradora",
-        actor="sistema",
-        objetivo="nueva.admin",
-        ip="127.0.0.1",
-        settings=_config(),
-        sincrono=True,
-    )
-
-    assert len(capturado) == 1
-    assert capturado[0]["destinatarios"] == ["seguridad@ferreteria.test"]
-    assert "alta de una cuenta administradora" in capturado[0]["asunto"]
-
-
-def test_notificar_se_puede_apagar(monkeypatch):
-    capturado: list[dict] = []
-    monkeypatch.setattr(
-        email_service,
-        "enviar_alerta_seguridad",
-        lambda **datos: capturado.append(datos),
-    )
-
-    alertas_service.notificar(
-        "cambio de contrasena",
-        settings=_config(alertas_seguridad=False),
-        sincrono=True,
-    )
-
-    assert capturado == []
-
-
-def test_sin_destinatarios_configurados_usa_los_admins(monkeypatch):
-    monkeypatch.setattr(
-        alertas_service.usuario_model,
-        "correos_admins_activos",
-        lambda: ["admin1@ferreteria.test", "admin2@ferreteria.test"],
-    )
-    capturado: list[dict] = []
-
-    def falso(**datos):
-        capturado.append(datos)
-        return email_service.ResultadoEnvio(enviado=True, modo="consola")
-
-    monkeypatch.setattr(email_service, "enviar_alerta_seguridad", falso)
-
-    alertas_service.notificar(
-        "bloqueo de login",
-        settings=_config(alertas_destinatarios=()),
-        sincrono=True,
-    )
-
-    assert capturado[0]["destinatarios"] == [
-        "admin1@ferreteria.test",
-        "admin2@ferreteria.test",
+    assert capturado == [
+        (
+            "cambio de rol de una cuenta",
+            {
+                "actor": {"usuario": "admin"},
+                "objetivo": {"usuario": "ventas"},
+                "ip": "10.0.0.5",
+            },
+        )
     ]
+
+
+def test_notificacion_solo_guarda_detalles_permitidos_y_publica_ids(monkeypatch):
+    insertados: list[dict] = []
+    publicados: list[tuple[int, int]] = []
+    monkeypatch.setattr(
+        notificaciones_service.notificaciones_model,
+        "ids_admins_activos",
+        lambda: [7, 8],
+    )
+
+    def crear(destinatarios, **datos):
+        insertados.append({"destinatarios": destinatarios, **datos})
+        return [
+            {"id_destinatario": 7, "id_notificacion": 101},
+            {"id_destinatario": 8, "id_notificacion": 102},
+        ]
+
+    monkeypatch.setattr(
+        notificaciones_service.notificaciones_model,
+        "crear_para_destinatarios",
+        crear,
+    )
+    monkeypatch.setattr(
+        notificaciones_service.gestor_notificaciones,
+        "publicar",
+        lambda usuario, notificacion: publicados.append((usuario, notificacion)),
+    )
+
+    cantidad = notificaciones_service.crear_para_admins(
+        "cambio de rol de una cuenta",
+        actor={"usuario": "admin", "rol": "admin", "correo": "privado@example.test"},
+        objetivo={"usuario": "ventas", "password": "no almacenar"},
+        ip="10.0.0.5",
+    )
+
+    assert cantidad == 2
+    assert insertados[0]["titulo"] == "Cambio de rol de una cuenta"
+    assert insertados[0]["detalle"] == {
+        "actor": {"usuario": "admin", "rol": "admin"},
+        "cuenta_afectada": {"usuario": "ventas"},
+        "ip": "10.0.0.5",
+    }
+    assert publicados == [(7, 101), (8, 102)]
+
+
+def test_fallo_de_base_queda_registrado_sin_romper_la_operacion(
+    monkeypatch, caplog
+):
+    def fallar(*args, **kwargs):
+        raise BaseDeDatosNoDisponible("sin conexion")
+
+    monkeypatch.setattr(
+        alertas_service.notificaciones_service, "crear_para_admins", fallar
+    )
+
+    alertas_service.notificar("cambio de rol de una cuenta")
+
+    assert "No se pudo guardar la alerta de seguridad" in caplog.text

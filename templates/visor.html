@@ -2,19 +2,22 @@
 navegacion %} {% set activo = 'search' %} {% include "_navbar.html" %} {% endblock %}
 {% block contenido %}
 <div class="visor" data-producto-id="{{ id_producto }}">
-  <header class="visor__cabecera">
+  <header class="visor__cabecera" data-tour="visor-producto">
     <div>
       <p class="visor__ceja">Catálogo de origen</p>
       <h1 id="visor-titulo">Ubicando el producto…</h1>
       <p class="visor__subtitulo" id="visor-subtitulo" hidden></p>
     </div>
     <div class="visor__acciones">
-      <a class="accion__atajo" id="visor-descargar" href="#" hidden>
+      <a class="accion__atajo" id="visor-descargar" href="#" hidden
+         data-tour="visor-descarga">
         Descargar original
       </a>
       <a class="btn-fipca btn-fipca--fantasma" href="/search">
         Volver al buscador
       </a>
+      {% set tour_name = 'visor' %}
+      {% include "_tour_button.html" %}
     </div>
   </header>
 
@@ -28,7 +31,7 @@ navegacion %} {% set activo = 'search' %} {% include "_navbar.html" %} {% endblo
     role="alert"
     hidden
   ></p>
-  <div class="visor__cuerpo" id="visor-cuerpo"></div>
+  <div class="visor__cuerpo" id="visor-cuerpo" data-tour="visor-origen"></div>
 </div>
 {% endblock %} {% block scripts %}
 <script src="/static/js/visor.js?v={{ version }}" defer></script>

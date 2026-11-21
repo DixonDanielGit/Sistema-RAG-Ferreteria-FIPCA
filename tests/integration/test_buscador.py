@@ -144,7 +144,7 @@ class TestVistaDelBuscador:
         html = navegador.get("/search").text
 
         assert "/static/js/buscador.js" in html
-        assert "/static/js/fuentes.js" in html
+        assert "/static/js/fuentes.js" not in html
 
     def test_el_menu_marca_buscador_como_activo(self, navegador, sesion):
         html = navegador.get("/search").text
@@ -161,25 +161,23 @@ class TestVistaDelBuscador:
         assert "PostgreSQL" in html
         assert "Full-Text Search" in html
 
-    def test_incluye_el_panel_para_subir_archivos(self, navegador, sesion):
+    def test_no_incluye_el_panel_de_fuentes(self, navegador, sesion):
         html = navegador.get("/search").text
 
-        assert 'id="panel-fuentes"' in html
-        assert 'id="zona-archivos"' in html
-        assert 'id="archivos"' in html
-        assert 'accept=".pdf,.xlsx,.docx,.txt"' in html
-        assert 'id="dialogo-revision-fuentes"' in html
-        assert "Agregue sus archivos aquí" in html
+        assert 'id="panel-fuentes"' not in html
+        assert 'id="zona-archivos"' not in html
+        assert 'id="archivos"' not in html
+        assert 'id="dialogo-revision-fuentes"' not in html
+        assert "Agregue sus archivos aquí" not in html
 
-    def test_ventas_ve_el_buscador_sin_controles_de_carga(self, navegador, sesion_ventas):
+    def test_ventas_ve_el_buscador_sin_panel_de_fuentes(self, navegador, sesion_ventas):
         html = navegador.get("/search").text
 
         assert 'id="form-buscador"' in html
-        assert 'id="panel-fuentes"' in html
+        assert 'id="panel-fuentes"' not in html
         assert 'id="archivos"' not in html
         assert 'id="zona-archivos"' not in html
         assert 'id="dialogo-revision-fuentes"' not in html
-        assert "Un administrador todavía no ha cargado el catálogo." in html
 
 
 class TestEndpointDeBusqueda:

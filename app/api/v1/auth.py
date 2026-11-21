@@ -223,16 +223,18 @@ def login(datos: LoginRequest, request: Request, respuesta: Response) -> TokenRe
 
     # Freno a la fuerza bruta: se controla la cuenta y la IP de origen. Los
     # bloqueos progresivos se limpian en cuanto el acceso es correcto.
-    if not login_service.permitir_intento(datos.identificador, ip):
+    resultado_limite = login_service.evaluar_intento(datos.identificador, ip)
+    if not resultado_limite.permitido:
         registrar_evento(
             request,
             f"login bloqueado: demasiados intentos ({datos.identificador[:80]})",
         )
-        alertas_service.notificar(
-            "bloqueo de login por intentos fallidos",
-            objetivo=datos.identificador[:80],
-            ip=ip,
-        )
+        if resultado_limite.bloqueo_nuevo:
+            alertas_service.notificar(
+                "bloqueo de login por intentos fallidos",
+                objetivo=datos.identificador[:80],
+                ip=ip,
+            )
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail=(

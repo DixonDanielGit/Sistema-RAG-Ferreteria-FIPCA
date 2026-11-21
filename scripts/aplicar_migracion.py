@@ -56,6 +56,7 @@ MIGRACIONES = {
     "16_0": ("database_url_usuarios", "ferreteria_usuarios"),
     "17_0": ("database_url_rag", "ferreteria_rag"),
     "18_0": ("database_url_usuarios", "ferreteria_usuarios"),
+    "19_0": ("database_url_usuarios", "ferreteria_usuarios"),
 }
 
 

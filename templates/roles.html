@@ -14,9 +14,14 @@
       <h1>Roles</h1>
       <p>Organice los accesos del equipo con perfiles y capacidades definidas.</p>
     </div>
-    <button class="btn-fipca" id="abrir-modal-rol" type="button">
-      Registrar rol
-    </button>
+    <div class="cuenta-cabecera__acciones-ayuda">
+      <button class="btn-fipca" id="abrir-modal-rol" type="button"
+              data-tour="roles-crear">
+        Registrar rol
+      </button>
+      {% set tour_name = 'roles' %}
+      {% include "_tour_button.html" %}
+    </div>
   </header>
 
   <section class="cuenta-seccion" aria-labelledby="roles-titulo">
@@ -35,11 +40,13 @@
           autocomplete="off"
           placeholder="Nombre, descripción o capacidad"
           aria-controls="lista-roles"
+          data-tour="roles-busqueda"
         />
       </label>
       <p class="roles-controles__resumen" id="resumen-roles" aria-live="polite" aria-atomic="true"></p>
     </div>
-    <div class="roles-tarjetas" id="lista-roles" aria-live="polite" aria-busy="true">
+    <div class="roles-tarjetas" id="lista-roles" aria-live="polite" aria-busy="true"
+         data-tour="roles-lista">
       <p class="roles-estado">Cargando roles…</p>
     </div>
     <nav class="roles-paginacion" id="paginacion-roles" aria-label="Paginación de roles" hidden>
@@ -109,6 +116,8 @@
             Elija un nombre único y las capacidades que necesita este rol.
           </p>
         </div>
+        {% set tour_name = 'modal-rol' %}
+        {% include "_tour_button.html" %}
         <button
           type="button"
           class="btn-close"
@@ -132,6 +141,7 @@
               autocomplete="off"
               placeholder="supervisor"
               required
+              data-tour="rol-nombre"
             />
             <small>Use minúsculas, números, guiones o guiones bajos.</small>
           </div>
@@ -145,6 +155,7 @@
               maxlength="255"
               autocomplete="off"
               placeholder="Atención y seguimiento de pedidos"
+              data-tour="rol-descripcion"
             />
           </div>
           <fieldset class="roles-permisos roles-modal__permisos">
@@ -153,6 +164,7 @@
               class="roles-permisos__lista"
               id="opciones-permisos"
               aria-live="polite"
+              data-tour="rol-capacidades"
             >
               <p>Cargando capacidades…</p>
             </div>
@@ -190,6 +202,8 @@
           <h2 class="modal-title" id="detalle-rol-titulo">Información del rol</h2>
           <p class="cuenta-modal__ayuda" id="detalle-rol-descripcion"></p>
         </div>
+        {% set tour_name = 'detalle-rol' %}
+        {% include "_tour_button.html" %}
         <button
           type="button"
           class="btn-close"
@@ -198,7 +212,7 @@
         ></button>
       </div>
       <div class="modal-body roles-detalle">
-        <div>
+        <div data-tour="rol-detalle-permisos">
           <h3>Capacidades asignadas</h3>
           <ul class="roles-detalle__permisos" id="detalle-rol-permisos"></ul>
         </div>

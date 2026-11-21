@@ -9,11 +9,13 @@
 
 {% block contenido %}
 <div class="cuenta-pagina cuenta-pagina--configuracion">
-  <header class="cuenta-cabecera">
+  <header class="cuenta-cabecera" data-tour="config-sistema">
     <div>
       <h1>Configuración</h1>
       <p>Información de la aplicación y preferencias de visualización.</p>
     </div>
+    {% set tour_name = 'configuracion' %}
+    {% include "_tour_button.html" %}
   </header>
 
   <section class="cuenta-seccion" aria-labelledby="sistema-titulo">
@@ -47,7 +49,8 @@
     </dl>
   </section>
   {% if 'configuracion:diagnostico' in usuario.permisos %}
-  <section class="cuenta-seccion" aria-labelledby="tecnico-titulo">
+  <section class="cuenta-seccion" aria-labelledby="tecnico-titulo"
+           data-tour="config-diagnostico">
     <div class="cuenta-seccion__cabecera">
       <h2 id="tecnico-titulo">Estado y límites técnicos</h2>
       <p>Solo para administración. Estos datos son de consulta y no incluyen secretos.</p>
@@ -59,7 +62,8 @@
   </section>
   {% endif %}
 
-  <section class="cuenta-seccion" aria-labelledby="desarrollador-titulo">
+  <section class="cuenta-seccion" aria-labelledby="desarrollador-titulo"
+           data-tour="config-desarrollador">
     <div class="cuenta-seccion__cabecera">
       <h2 id="desarrollador-titulo">Desarrollador</h2>
       <p>Información de contacto y repositorio del proyecto.</p>

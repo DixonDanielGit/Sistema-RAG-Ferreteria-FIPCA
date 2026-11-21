@@ -47,9 +47,16 @@ class TestPaginaDeLogin:
     def test_carga_los_estilos_y_scripts_propios(self, navegador):
         respuesta = navegador.get("/login")
         assert "/static/css/estilos.css" in respuesta.text
+        assert "/static/css/tour-custom.css" in respuesta.text
+        assert "/static/vendor/driver.css" in respuesta.text
+        assert "/static/vendor/driver.js.iife.js" in respuesta.text
+        assert "/static/js/tour-steps.js" in respuesta.text
+        assert "/static/js/tour-manager.js" in respuesta.text
         assert "/static/js/login.js" in respuesta.text
         assert "/static/vendor/sweetalert2.min.css" in respuesta.text
         assert "/static/vendor/sweetalert2.all.min.js" in respuesta.text
+        assert 'data-tour-start="login"' in respuesta.text
+        assert 'data-tour="login-usuario"' in respuesta.text
 
     def test_incluye_el_loader_global_en_las_vistas_publicas(self, navegador):
         for ruta in ("/login", "/recuperar", "/restablecer"):

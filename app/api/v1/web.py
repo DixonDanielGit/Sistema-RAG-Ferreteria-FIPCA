@@ -44,9 +44,6 @@ def _contexto(request: Request, usuario: dict[str, Any] | None = None) -> dict[s
         "sistema": config.nombre,
         "version": config.version,
         "expiracion_sesion_minutos": config.jwt_expiracion_minutos,
-        # La prueba de extraccion en memoria solo se ofrece en desarrollo:
-        # expone el contenido leido de los archivos del proveedor.
-        "es_desarrollo": not config.es_produccion,
         "smtp_configurado": config.smtp_configurado,
         "usuario": usuario,
     }
@@ -139,15 +136,7 @@ def restablecer(request: Request) -> HTMLResponse:
     return _html(request, "restablecer.html", contexto)
 
 
-@router.get("/dashboard", response_class=HTMLResponse, summary="Panel principal")
-def dashboard(request: Request) -> HTMLResponse:
-    usuario = _sesion(request)
-    if usuario is None:
-        return _redirigir("/login")
-    cambio = _redirigir_por_cambio_obligatorio(usuario)
-    if cambio is not None:
-        return cambio
-    return _html(request, "dashboard.html", _contexto(request, usuario))
+
 
 
 @router.get("/search", response_class=HTMLResponse, summary="Buscador comercial")

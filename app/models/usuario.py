@@ -503,20 +503,6 @@ def actualizar_estado_admin(
     return "actualizado"
 
 
-def correos_admins_activos() -> list[str]:
-    """Correos de las cuentas administradoras activas, para alertas."""
-    filas = consultar_todos(
-        """
-        SELECT u.correo
-          FROM usuarios u
-          JOIN rol r ON r.id_rol = u.id_rol
-         WHERE u.activo AND LOWER(r.nombre) = 'admin'
-         ORDER BY LOWER(u.correo)
-        """
-    )
-    return [str(fila["correo"]) for fila in filas]
-
-
 def listar_roles() -> list[dict[str, Any]]:
     return consultar_todos(
         """

@@ -1,0 +1,205 @@
+.btn-help-tour {
+  display: inline-flex;
+  width: 44px;
+  height: 44px;
+  flex: 0 0 44px;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid var(--borde-fuerte);
+  border-radius: 50%;
+  background: var(--superficie);
+  color: var(--accion-texto-suave);
+  cursor: pointer;
+  transition:
+    background-color var(--transicion),
+    border-color var(--transicion),
+    color var(--transicion),
+    transform var(--transicion);
+}
+
+.btn-help-tour svg {
+  width: 20px;
+  height: 20px;
+}
+
+.btn-help-tour:hover {
+  border-color: var(--accion-borde);
+  background: var(--accion-suave);
+  color: var(--accion-texto-suave);
+  transform: translateY(-1px);
+}
+
+.btn-help-tour:focus-visible {
+  outline: 3px solid var(--anillo);
+  outline-offset: 3px;
+}
+
+.acceso__cabecera--ayuda {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--esp-3);
+}
+
+.acceso__cabecera--ayuda > div {
+  min-width: 0;
+}
+
+.cuenta-cabecera__acciones-ayuda {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--esp-2);
+}
+
+.cuenta-cabecera__acciones-ayuda > .btn-fipca {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--esp-2);
+  white-space: nowrap;
+}
+
+.cuenta-cabecera__acciones-ayuda > .btn-fipca svg {
+  width: 20px;
+  height: 20px;
+}
+
+.fuentes__dialogo-cabecera {
+  grid-template-columns: minmax(0, 1fr) 44px 44px;
+  align-items: center;
+}
+
+.fuentes__dialogo-cabecera h2 {
+  grid-column: 1;
+}
+
+.fipca-tour-popover.driver-popover {
+  width: min(360px, calc(100vw - 32px));
+  max-width: min(360px, calc(100vw - 32px));
+  padding: 18px;
+  border: 1px solid var(--borde);
+  border-radius: var(--radio-md);
+  background: var(--superficie);
+  box-shadow: var(--sombra-2);
+  color: var(--texto);
+  font-family: var(--fuente);
+  z-index: 100000 !important;
+}
+
+.fipca-tour-popover .driver-popover-title {
+  padding-right: 28px;
+  color: var(--texto);
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.fipca-tour-popover .driver-popover-description {
+  margin-top: 8px;
+  color: var(--texto-suave);
+  font-size: 0.9rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.fipca-tour-popover .driver-popover-progress-text {
+  color: var(--texto-suave);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.fipca-tour-popover .driver-popover-footer-btn {
+  min-height: 36px;
+  padding: 7px 12px;
+  border: 1px solid var(--borde-fuerte);
+  border-radius: var(--radio-sm);
+  background: var(--superficie);
+  color: var(--texto);
+  font-family: var(--fuente);
+  font-size: 0.84rem;
+  font-weight: 650;
+  line-height: 1.2;
+  transition:
+    background-color var(--transicion),
+    border-color var(--transicion),
+    color var(--transicion);
+}
+
+.fipca-tour-popover .driver-popover-footer-btn:hover,
+.fipca-tour-popover .driver-popover-footer-btn:focus-visible {
+  border-color: var(--accion-borde);
+  background: var(--accion-suave);
+  color: var(--accion-texto-suave);
+}
+
+.fipca-tour-popover .driver-popover-next-btn {
+  border-color: var(--accion-superficie);
+  background: var(--accion-superficie);
+  color: var(--accion-texto);
+}
+
+.fipca-tour-popover .driver-popover-next-btn:hover,
+.fipca-tour-popover .driver-popover-next-btn:focus-visible {
+  border-color: var(--accion-superficie-hover);
+  background: var(--accion-superficie-hover);
+  color: var(--accion-texto);
+}
+
+.fipca-tour-popover .driver-popover-close-btn {
+  color: var(--texto-suave);
+}
+
+.fipca-tour-popover .driver-popover-close-btn:hover,
+.fipca-tour-popover .driver-popover-close-btn:focus-visible {
+  color: var(--texto);
+}
+
+.fipca-tour-popover .driver-popover-arrow {
+  border-color: var(--superficie);
+}
+
+.fipca-tour-popover .driver-popover-arrow-side-left {
+  border-top-color: transparent;
+  border-bottom-color: transparent;
+  border-right-color: transparent;
+}
+
+.fipca-tour-popover .driver-popover-arrow-side-right {
+  border-top-color: transparent;
+  border-bottom-color: transparent;
+  border-left-color: transparent;
+}
+
+.fipca-tour-popover .driver-popover-arrow-side-top {
+  border-top-color: transparent;
+  border-left-color: transparent;
+  border-right-color: transparent;
+}
+
+.fipca-tour-popover .driver-popover-arrow-side-bottom {
+  border-bottom-color: transparent;
+  border-left-color: transparent;
+  border-right-color: transparent;
+}
+
+.driver-layer,
+.driver-overlay {
+  z-index: 99999 !important;
+}
+
+.driver-overlay,
+.driver-overlay * {
+  pointer-events: none !important;
+}
+
+.driver-popover {
+  z-index: 100000 !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btn-help-tour {
+    transition: none;
+  }
+}

@@ -12,19 +12,24 @@
       <h1>Mi perfil</h1>
       <p>Consulte y actualice sus datos de contacto y fotografía.</p>
     </div>
-    <button type="button" class="btn-fipca" id="abrir-modal-perfil"
-            aria-controls="modal-perfil">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
-           stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="M12 20h9" />
-        <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z" />
-      </svg>
-      <span>Editar</span>
-    </button>
+    <div class="cuenta-cabecera__acciones-ayuda">
+      <button type="button" class="btn-fipca" id="abrir-modal-perfil"
+              aria-controls="modal-perfil">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+             stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 20h9" />
+          <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z" />
+        </svg>
+        <span>Editar</span>
+      </button>
+      {% set tour_name = 'perfil' %}
+      {% include "_tour_button.html" %}
+    </div>
   </header>
 
   <section class="cuenta-seccion perfil-seccion perfil-card"
-           aria-labelledby="perfil-resumen-titulo">
+           aria-labelledby="perfil-resumen-titulo"
+           data-tour="perfil-resumen">
     <div class="perfil-card__header">
       <div class="perfil-card__avatar-wrapper">
         <img
@@ -106,6 +111,7 @@
               maxlength="128"
               aria-describedby="ayuda-password-actual"
               required
+              data-tour="perfil-password-actual"
             />
             <button class="btn-ver-password" type="button" data-ver-password
                     aria-label="Mostrar contraseña actual" aria-pressed="false">
@@ -141,6 +147,7 @@
               minlength="8"
               maxlength="128"
               required
+              data-tour="perfil-password-nueva"
             />
             <button class="btn-ver-password" type="button" data-ver-password
                     aria-label="Mostrar contraseña nueva" aria-pressed="false">
@@ -175,6 +182,7 @@
               minlength="8"
               maxlength="128"
               required
+              data-tour="perfil-password-confirmacion"
             />
             <button class="btn-ver-password" type="button" data-ver-password
                     aria-label="Mostrar confirmación" aria-pressed="false">
@@ -223,6 +231,8 @@
           <h2 class="modal-title" id="modal-perfil-titulo">Editar perfil</h2>
           <p class="cuenta-modal__ayuda">El usuario y la cédula deben ser únicos en el sistema.</p>
         </div>
+        {% set tour_name = 'modal-perfil' %}
+        {% include "_tour_button.html" %}
         <button class="cuenta-modal__cerrar" type="button" data-bs-dismiss="modal" aria-label="Cerrar ventana">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" width="20" height="20">
             <path d="m6 6 12 12M18 6 6 18" />
@@ -252,6 +262,7 @@
                     value="{{ valor }}"
                     aria-describedby="error-perfil-{{ nombre }}"
                     autocomplete="{{ autocomplete }}"
+                    data-tour="perfil-editar-{{ nombre }}"
                     {% if nombre == 'nombre' or nombre == 'apellido' %}minlength="2" maxlength="100"{% endif %}
                     {% if nombre == 'cedula' %}minlength="5" maxlength="20"{% endif %}
                     {% if nombre == 'usuario' %}minlength="4" maxlength="50"{% endif %}
@@ -284,6 +295,7 @@
                     autocomplete="current-password"
                     maxlength="128"
                     aria-describedby="ayuda-perfil-password"
+                    data-tour="perfil-editar-password"
                   />
                 </div>
                 <p class="perfil-seguridad__ayuda" id="ayuda-perfil-password">
@@ -302,7 +314,7 @@
               <small>El rol solo puede cambiarlo un administrador.</small>
             </div>
 
-            <div class="perfil-modal__foto">
+            <div class="perfil-modal__foto" data-tour="perfil-editar-foto">
               <img class="perfil-foto__imagen perfil-foto__imagen--modal"
                    id="vista-previa-imagen"
                    src="{{ '/api/v1/auth/me/imagen' if usuario.tiene_imagen else '/static/img/avatar-default.svg' }}"

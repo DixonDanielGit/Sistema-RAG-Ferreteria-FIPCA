@@ -18,6 +18,8 @@
       <h1>Bitácora</h1>
       <p>Historial inmutable de las acciones realizadas en el sistema.</p>
     </div>
+    {% set tour_name = 'bitacora' %}
+    {% include "_tour_button.html" %}
   </header>
 
   <section class="cuenta-seccion" aria-labelledby="filtros-bitacora-titulo">
@@ -35,6 +37,7 @@
             type="date"
             id="filtro-desde"
             name="desde"
+            data-tour="bitacora-desde"
           />
         </div>
         <div class="col-12 col-sm-6 col-lg-2">
@@ -44,6 +47,7 @@
             type="date"
             id="filtro-hasta"
             name="hasta"
+            data-tour="bitacora-hasta"
           />
         </div>
         <div class="col-12 col-sm-6 col-lg-2">
@@ -56,11 +60,13 @@
             maxlength="50"
             autocomplete="off"
             placeholder="Nombre de usuario"
+            data-tour="bitacora-usuario"
           />
         </div>
         <div class="col-12 col-sm-6 col-lg-2">
           <label class="form-label" for="filtro-modulo">Módulo</label>
-          <select class="form-select input-custom" id="filtro-modulo" name="modulo">
+          <select class="form-select input-custom" id="filtro-modulo" name="modulo"
+                  data-tour="bitacora-modulo">
             <option value="">Todos</option>
           </select>
         </div>
@@ -74,11 +80,13 @@
             maxlength="45"
             autocomplete="off"
             placeholder="Dirección IP"
+            data-tour="bitacora-ip"
           />
         </div>
         <div class="col-12 col-sm-6 col-lg-2">
           <label class="form-label" for="filtro-limite">Mostrar</label>
-          <select class="form-select input-custom" id="filtro-limite" name="limite">
+          <select class="form-select input-custom" id="filtro-limite" name="limite"
+                  data-tour="bitacora-limite">
             <option value="10" selected>10 eventos</option>
             <option value="25">25 eventos</option>
             <option value="50">50 eventos</option>
@@ -104,6 +112,7 @@
   <section
     class="cuenta-seccion cuenta-seccion--lista"
     aria-labelledby="lista-bitacora-titulo"
+    data-tour="bitacora-eventos"
   >
     <div class="cuenta-seccion__cabecera cuenta-lista__cabecera">
       <div>
