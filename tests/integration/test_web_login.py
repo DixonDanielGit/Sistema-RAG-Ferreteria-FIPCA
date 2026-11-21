@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import pytest
 
+from app.config import get_settings
+
 
 @pytest.fixture
 def navegador(cliente):
@@ -35,6 +37,18 @@ class TestPaginaDeLogin:
         assert 'id="form-login"' in respuesta.text
         assert 'name="identificador"' in respuesta.text
         assert 'name="password"' in respuesta.text
+
+    def test_muestra_la_vigencia_real_de_la_sesion(self, navegador):
+        respuesta = navegador.get("/login")
+        config = get_settings()
+
+        if config.jwt_expiracion_minutos > 0:
+            assert (
+                f"La sesión expira automáticamente a las "
+                f"{config.vigencia_sesion_texto}"
+            ) in respuesta.text
+        else:
+            assert "La sesión expira al cerrar el navegador" in respuesta.text
 
     def test_publica_la_cookie_csrf(self, navegador):
         respuesta = navegador.get("/login")

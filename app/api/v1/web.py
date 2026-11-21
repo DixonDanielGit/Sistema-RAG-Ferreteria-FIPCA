@@ -44,6 +44,7 @@ def _contexto(request: Request, usuario: dict[str, Any] | None = None) -> dict[s
         "sistema": config.nombre,
         "version": config.version,
         "expiracion_sesion_minutos": config.jwt_expiracion_minutos,
+        "vigencia_sesion_texto": config.vigencia_sesion_texto,
         "smtp_configurado": config.smtp_configurado,
         "usuario": usuario,
     }

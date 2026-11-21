@@ -174,6 +174,17 @@ class Settings:
         return self.jwt_expiracion_minutos <= 0
 
     @property
+    def vigencia_sesion_texto(self) -> str:
+        """Duracion visible de la sesion, expresada en horas o minutos."""
+        minutos = self.jwt_expiracion_minutos
+        if minutos <= 0:
+            return "Sin vencimiento"
+        if minutos % 60 == 0:
+            horas = minutos // 60
+            return f"{horas} {'hora' if horas == 1 else 'horas'}"
+        return f"{minutos} minutos"
+
+    @property
     def cookie_segura(self) -> bool:
         """En produccion la cookie solo viaja por HTTPS.
 

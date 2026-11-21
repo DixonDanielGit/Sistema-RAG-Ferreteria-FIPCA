@@ -123,7 +123,11 @@
       {% endif %}
 
       <p class="texto-suave" style="margin-top: var(--esp-3); font-size: 0.78rem">
-        La sesión se cierra sola tras 30 minutos sin actividad.
+        {% if expiracion_sesion_minutos and expiracion_sesion_minutos > 0 %}
+        La sesión expira automáticamente a las {{ vigencia_sesion_texto }}.
+        {% else %}
+        La sesión expira al cerrar el navegador o cerrar sesión.
+        {% endif %}
       </p>
     </div>
   </section>

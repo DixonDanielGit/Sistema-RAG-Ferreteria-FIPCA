@@ -29,7 +29,7 @@ entrar. Ahora existe la puerta, la cerradura y el libro de registro.
 - **La contraseña no se guarda en ningún lado.** El sistema almacena una
   "huella" matemática de la contraseña, de la cual no se puede volver atrás.
   Ni el desarrollador ni el dueño del sistema pueden leer las contraseñas.
-- **La sesión se cierra sola.** Pasados 30 minutos sin actividad, el sistema
+- **La sesión se cierra sola.** Pasadas 8 horas, el sistema
   exige volver a entrar. Si un empleado olvida cerrar sesión en una
   computadora, la sesión muere igual.
 - **Todo queda registrado y nada se puede borrar.** Cada entrada al sistema
@@ -237,8 +237,8 @@ para borrar tablas, crear tablas, eliminar usuarios ni alterar la bitácora.
    fallidos y altas de usuario.
 4. **Comunicar la política de contraseñas** al personal: contraseñas propias,
    no compartidas, y nunca anotadas junto al equipo.
-5. **Definir el plazo de inactividad** que se considere adecuado. Hoy son 30
-   minutos; es un parámetro de configuración, no un cambio de código.
+5. **Definir el plazo de vigencia** que se considere adecuado. Hoy son 8 horas;
+   es un parámetro de configuración, no un cambio de código.
 
 ---
 
@@ -326,7 +326,7 @@ Además: `statement_timeout = 15s` e `idle_in_transaction_session_timeout = 30s`
 | `ADMIN_DATABASE_URL` | DSN de administración (pruebas y tareas puntuales) |
 | `JWT_SECRET` | Clave de firma (mínimo 32 caracteres) |
 | `JWT_ALGORITHM` | `HS256` por defecto; solo se admiten HS256/384/512 |
-| `JWT_EXPIRACION_MINUTOS` | 30 por defecto |
+| `JWT_EXPIRACION_MINUTOS` | 480 por defecto (8 horas) |
 | `JWT_EMISOR` | Identificador del emisor del token |
 | `ENTORNO` | `desarrollo` o `produccion` |
 | `CORS_ORIGENES` | Orígenes permitidos para AJAX |

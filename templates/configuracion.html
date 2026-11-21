@@ -36,7 +36,7 @@
         <dt>Vigencia de la sesión</dt>
         <dd>
           {% if expiracion_sesion_minutos and expiracion_sesion_minutos > 0 %}
-          {{ expiracion_sesion_minutos }} minutos
+          {{ vigencia_sesion_texto }}
           {% else %}
           Sin vencimiento (hasta cerrar el navegador o cerrar sesión)
           {% endif %}

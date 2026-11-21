@@ -319,8 +319,8 @@ iniciar sesión y `-b cookies.txt` en las llamadas siguientes.
 
 Reglas de autenticación:
 
-- El JWT expira a los `JWT_EXPIRACION_MINUTOS` (480 por defecto, 8 horas). Ese
-  plazo implementa el cierre de sesión por inactividad (RF-01.3); `0` lo
+- El JWT expira a los `JWT_EXPIRACION_MINUTOS` (480 por defecto, 8 horas). La
+  vigencia se cuenta desde que se emite el token (RF-01.3); `0` lo
   desactiva y no se recomienda.
 - Cada token lleva la versión de sesión (`token_version`) de la cuenta. Cambiar
   la contraseña, restablecerla, cambiar el correo o cerrar todas las sesiones

@@ -69,7 +69,7 @@ services:
       DATABASE_URL_USUARIOS: postgresql://app_ferreteria:${APP_DB_PASSWORD}@db:5432/ferreteria_usuarios
       JWT_SECRET: ${JWT_SECRET}
       JWT_ALGORITHM: ${JWT_ALGORITHM:-HS256}
-      JWT_EXPIRACION_MINUTOS: ${JWT_EXPIRACION_MINUTOS:-30}
+      JWT_EXPIRACION_MINUTOS: ${JWT_EXPIRACION_MINUTOS:-480}
       JWT_EMISOR: ${JWT_EMISOR:-ferreteria-fipca}
       CORS_ORIGENES: ${CORS_ORIGENES:-http://localhost:8000}
       URL_BASE: ${URL_BASE:-http://localhost:8000}

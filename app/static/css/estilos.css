@@ -200,26 +200,36 @@ a:hover {
   color: var(--accion-texto);
 }
 
-/* Superficies que el navegador dibuja y que tambien pertenecen al diseno. */
-input,
-textarea {
-  caret-color: var(--fipca-violeta);
-}
-
-.chat__hilo {
+/* Scrollbar uniforme para toda la interfaz: fino, discreto y adaptable al tema. */
+* {
   scrollbar-width: thin;
   scrollbar-color: var(--borde-fuerte) transparent;
 }
 
-.chat__hilo::-webkit-scrollbar {
-  width: 10px;
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
 }
 
-.chat__hilo::-webkit-scrollbar-thumb {
-  border: 3px solid transparent;
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  border: 1px solid transparent;
   border-radius: 999px;
   background-clip: content-box;
   background-color: var(--borde-fuerte);
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background-color: var(--texto-suave);
+}
+
+/* Superficies que el navegador dibuja y que tambien pertenecen al diseno. */
+input,
+textarea {
+  caret-color: var(--fipca-violeta);
 }
 
 /* Cifras alineadas en columnas: precios y stock se comparan de un vistazo. */
