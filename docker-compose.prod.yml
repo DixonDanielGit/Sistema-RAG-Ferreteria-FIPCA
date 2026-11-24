@@ -1,0 +1,126 @@
+# Despliegue de produccion en un VPS con Dokploy.
+#
+# - No publica puertos en el host: Dokploy/Traefik enruta el dominio al
+#   puerto 8000 del servicio `api` dentro de la red de Compose.
+# - No incluye pgAdmin.
+# - El codigo viaja dentro de la imagen (Dockerfile); no se monta el checkout.
+# - Los datos viven en los volumenes postgres_data y uploads.
+#
+# Validacion local (sin desplegar), con un .env.production ignorado por Git:
+#   docker compose --env-file .env.production -f docker-compose.prod.yml config --quiet
+#
+# Las variables con :? son obligatorias: Compose falla con un mensaje claro
+# si faltan al desplegar.
+
+services:
+  db:
+    # Version fijada: misma imagen que genero el esquema actual (pgvector 0.8.7).
+    image: pgvector/pgvector:0.8.7-pg16
+    restart: always
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?Define POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Define POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:?Define POSTGRES_DB (ferreteria)}
+      # Contrasena del rol de aplicacion; init.sql exige 16 caracteres o mas.
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?Define APP_DB_PASSWORD (minimo 16 caracteres)}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      # Solo se ejecuta al crear el volumen por primera vez.
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    networks:
+      - default
+      - dokploy-network
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 30s
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: ferreteria-api:4.0
+    restart: always
+    # Dokploy enruta el dominio a este puerto; no se publica en el host.
+    expose:
+      - "8000"
+    environment:
+      # Fijado a produccion: activa cookies Secure y oculta las ayudas de
+      # desarrollo. No se permite cambiarlo desde el entorno de Dokploy.
+      ENTORNO: produccion
+      # Dentro de la red de Compose la base se llama "db", no localhost.
+      DATABASE_URL_RAG: postgresql://app_ferreteria:${APP_DB_PASSWORD}@db:5432/ferreteria_rag
+      DATABASE_URL_USUARIOS: postgresql://app_ferreteria:${APP_DB_PASSWORD}@db:5432/ferreteria_usuarios
+      JWT_SECRET: ${JWT_SECRET:?Define JWT_SECRET (minimo 32 caracteres)}
+      JWT_ALGORITHM: ${JWT_ALGORITHM:-HS256}
+      JWT_EXPIRACION_MINUTOS: ${JWT_EXPIRACION_MINUTOS:-480}
+      JWT_EMISOR: ${JWT_EMISOR:-ferreteria-fipca}
+      # Debe ser el origen real con https:// y coincidir con el dominio.
+      URL_BASE: ${URL_BASE:?Define URL_BASE (https://tu-dominio)}
+      CORS_ORIGENES: ${CORS_ORIGENES:?Define CORS_ORIGENES (https://tu-dominio)}
+      # Dokploy termina TLS y reenvia la peticion: se confia en X-Forwarded-*.
+      CONFIAR_EN_PROXY: "true"
+      COOKIE_NOMBRE: ${COOKIE_NOMBRE:-access_token}
+      COOKIE_CSRF: ${COOKIE_CSRF:-csrf_token}
+      # En produccion la cookie solo viaja por HTTPS.
+      COOKIE_SEGURA: "true"
+      RECUPERACION_MINUTOS: ${RECUPERACION_MINUTOS:-30}
+      RECUPERACION_MAX_INTENTOS: ${RECUPERACION_MAX_INTENTOS:-5}
+      RECUPERACION_VENTANA_MINUTOS: ${RECUPERACION_VENTANA_MINUTOS:-15}
+      LOGIN_MAX_INTENTOS: ${LOGIN_MAX_INTENTOS:-5}
+      LOGIN_VENTANA_MINUTOS: ${LOGIN_VENTANA_MINUTOS:-15}
+      PREVIEW_EXPIRACION_MINUTOS: ${PREVIEW_EXPIRACION_MINUTOS:-60}
+      UPLOADS_DIR: /app/uploads
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PUERTO: ${SMTP_PUERTO:-587}
+      SMTP_USUARIO: ${SMTP_USUARIO:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_REMITENTE: ${SMTP_REMITENTE:-}
+      SMTP_TLS: ${SMTP_TLS:-true}
+      # Guardavia del ETL sobre filas de catalogo y lineas de texto por archivo.
+      ETL_MAX_FILAS_ARCHIVO: ${ETL_MAX_FILAS_ARCHIVO:-20000}
+      ETL_MAX_LINEAS_TEXTO: ${ETL_MAX_LINEAS_TEXTO:-1000000}
+      # Paginas maximas de PDF y Word: los catalogos largos superan las 500.
+      ETL_MAX_PAGINAS_PDF: ${ETL_MAX_PAGINAS_PDF:-500}
+      ETL_MAX_PAGINAS_DOCX: ${ETL_MAX_PAGINAS_DOCX:-500}
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      # Dokploy conecta a esta red el servicio que recibe el dominio. La base
+      # tambien la usa para que la API no pierda acceso a "db".
+      - default
+      - dokploy-network
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp
+    volumes:
+      - uploads:/app/uploads
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  postgres_data:
+  uploads:
+
+networks:
+  # Red interna del proyecto para el trafico entre la API y la base.
+  default:
+  # Red externa que crea Dokploy y usa Traefik para enrutar los dominios.
+  dokploy-network:
+    external: true

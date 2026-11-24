@@ -5,6 +5,11 @@ node_modules/
 __pycache__/
 *.pyc
 .env
+# Secretos de despliegue: se definen en Dokploy, nunca se suben al repo.
+.env.*
+!.env.example
+# Artefactos locales de sesiones con curl.
+cookies.txt
 .vscode/
 catalogos_temp/
 .VSCodeCounter/*

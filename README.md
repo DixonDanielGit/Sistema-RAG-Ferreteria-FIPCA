@@ -159,6 +159,140 @@ una cookie legible; no hay que copiar nada a mano.
 El panel y el buscador se adaptan a escritorio y móvil, y siguen el tema del
 sistema operativo (claro u oscuro) hasta que se cambie con el conmutador.
 
+## Despliegue en producción (Dokploy)
+
+El despliegue usa la rama `Production` (así está creada en el repositorio) y el
+archivo `docker-compose.prod.yml`. El `docker-compose.yml` sigue siendo el
+entorno local y no se modifica.
+
+| Detalle | Producción |
+|---|---|
+| Orquestación | Dokploy sobre Ubuntu, con Traefik y HTTPS automático |
+| Servicios | `db` (PostgreSQL 16 + pgvector) y `api` (FastAPI) |
+| Puertos publicados | Ninguno: Traefik entra al puerto interno `8000` de `api` |
+| pgAdmin | No se despliega |
+| Persistencia | Volúmenes `postgres_data` y `uploads` |
+| Configuración | Variables de entorno de Dokploy, no archivos del repositorio |
+
+### Requisitos previos
+
+- VPS con Ubuntu y acceso SSH.
+- Dominio con un registro DNS `A` apuntando a la IP del VPS.
+- Puertos 22, 80 y 443 abiertos en el firewall del proveedor.
+
+Instalación de Dokploy (en el VPS):
+
+```bash
+sudo apt update && sudo apt full-upgrade -y
+curl -sSL https://dokploy.com/install.sh | sudo sh
+```
+
+El panel de Dokploy escucha en el puerto 3000. Restríngelo a tu IP o entra por
+un túnel SSH; no lo dejes abierto a Internet.
+
+### Crear el servicio en Dokploy
+
+1. Sube la rama: `git push origin Production`.
+2. En Dokploy: **Create Project → Compose**, conecta el repositorio y elige la
+   rama `Production`.
+3. Archivo Compose: `docker-compose.prod.yml`.
+4. Define las variables de la tabla siguiente en **Environment**.
+5. En **Domains**, agrega el dominio al servicio `api`, puerto de contenedor
+   `8000`, y activa **HTTPS**.
+6. Despliega. La primera construcción instala LibreOffice y las dependencias de
+   Python, por lo que tarda varios minutos.
+
+El Compose declara la red externa `dokploy-network` en `api` y `db`. Dokploy la
+usa para enrutar el dominio y, al mismo tiempo, la API conserva acceso a la base
+sin publicar ningún puerto en el host.
+
+### Variables obligatorias
+
+| Variable | Valor |
+|---|---|
+| `POSTGRES_USER` | `admin_ferreteria` |
+| `POSTGRES_PASSWORD` | contraseña larga y aleatoria del superusuario |
+| `POSTGRES_DB` | `ferreteria` |
+| `APP_DB_PASSWORD` | contraseña URL-safe de 16+ caracteres para `app_ferreteria` |
+| `JWT_SECRET` | secreto aleatorio de 32+ caracteres |
+| `URL_BASE` | `https://tu-dominio` |
+| `CORS_ORIGENES` | `https://tu-dominio` |
+
+Opcionales: `SMTP_*` (recuperación por correo), `JWT_EXPIRACION_MINUTOS`,
+`LOGIN_*`, `RECUPERACION_*` y los límites `ETL_*`.
+
+Genera los secretos con:
+
+```bash
+python -c "import secrets; print(secrets.token_urlsafe(48))"
+```
+
+`APP_DB_PASSWORD` se inserta en la URL de conexión de PostgreSQL, así que debe
+ser URL-safe: usa `secrets.token_urlsafe` y evita `@`, `:`, `/`, `?` y `#`.
+
+> `ENTORNO`, `CONFIAR_EN_PROXY` y `COOKIE_SEGURA` están fijados en el Compose de
+> producción. No los cambies: activan las cookies `Secure` y la confianza en el
+> proxy TLS de Dokploy.
+
+### Comprobar el despliegue
+
+```bash
+curl -fsS https://tu-dominio/salud
+```
+
+Después:
+
+1. Abre `https://tu-dominio/login`.
+2. Crea la primera cuenta administradora (mientras no exista ninguna, el alta
+   está abierta; ver [Crear la primera cuenta](#crear-la-primera-cuenta)).
+3. Verifica el certificado HTTPS, el inicio de sesión y la carga de un catálogo
+   de prueba.
+
+### Copias de seguridad
+
+Los datos están en dos volúmenes. Respalda ambos fuera del VPS.
+
+```bash
+# PostgreSQL (las dos bases)
+docker compose -f docker-compose.prod.yml exec -T db \
+  pg_dumpall -U admin_ferreteria > respaldo_$(date +%F).sql
+
+# Originales del ETL
+docker run --rm -v <proyecto>_uploads:/datos -v "$PWD":/salida alpine \
+  tar czf /salida/uploads_$(date +%F).tar.gz -C /datos .
+```
+
+El nombre real del volumen lo muestra `docker volume ls` (Dokploy lo prefija
+con el nombre del proyecto). Para restaurar el SQL:
+
+```bash
+cat respaldo_2026-01-01.sql | docker compose -f docker-compose.prod.yml exec -T db \
+  psql -U admin_ferreteria -d postgres
+```
+
+Programa la copia desde el cron del VPS o desde el panel del proveedor y prueba
+una restauración antes de dar el sistema por operativo.
+
+> **Nunca uses `docker compose down -v` en producción**: elimina
+> `postgres_data` y `uploads` sin posibilidad de recuperación.
+
+### Primer arranque y esquema
+
+`init.sql` solo se ejecuta cuando el volumen `postgres_data` está vacío. En un
+VPS nuevo eso crea las bases `ferreteria_rag` y `ferreteria_usuarios`, los roles
+y las tablas. Si el volumen ya contiene datos, no vuelvas a inicializarlo:
+aplica las migraciones de `scripts/aplicar_migracion.py` y respalda antes.
+
+### Validar el Compose antes de subir cambios
+
+Con un `.env.production` local (ignorado por Git) que contenga las variables
+anteriores con valores de prueba:
+
+```bash
+docker compose --env-file .env.production -f docker-compose.prod.yml config --quiet
+docker compose --env-file .env.production -f docker-compose.prod.yml build api
+```
+
 ## Sistema de Ayuda Interactiva (Driver.js)
 
 Las pantallas ofrecen tours paso a paso en español, implementados con JavaScript
@@ -652,7 +786,8 @@ templates/          Vistas Jinja2
 tests/              Suite de pruebas
 scripts/            Migraciones incrementales (sin borrar datos)
 init.sql            Esquema de las dos bases
-docker-compose.yml  PostgreSQL + pgAdmin + API
+docker-compose.yml  PostgreSQL + pgAdmin + API (desarrollo local)
+docker-compose.prod.yml  PostgreSQL + API para Dokploy (sin puertos públicos)
 Dockerfile          Imagen de la API (usuario sin privilegios)
 DESIGN.md           Sistema de diseño de la interfaz
 PRODUCT.md          Verdad de producto para el diseño
