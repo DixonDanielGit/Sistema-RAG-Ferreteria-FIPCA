@@ -254,3 +254,216 @@ Coordinar las reglas exactas con TI:
 - No se ha definido cómo hacer y restaurar respaldos.
 
 Antes de habilitar usuarios, revisar [`docker-compose.prod.yml`](./docker-compose.prod.yml), [la guía de producción del README](./README.md#despliegue-en-producción-dokploy), logs, límites de almacenamiento, respaldos y responsables de soporte. Probar primero con datos de prueba, no con el único ejemplar de un catálogo importante.
+
+
+# Pasos adicionales para la maquina virtual.
+# Guía de Instalación de Máquina Virtual y Despliegue (Ferre-Inversiones Pérez C.A.)
+
+Esta guía detalla cómo crear una máquina virtual (VM) con **Ubuntu Server LTS** dentro de un servidor físico existente que almacena archivos críticos de la empresa, sin formatear discos ni interrumpir los recursos compartidos, para posteriormente desplegar el **Sistema Web de Gestión de Inventario y Buscador Comercial** mediante Docker y Dokploy.
+
+> **Regla crítica de seguridad:** No reinstale, formatee ni reinicie el servidor físico sin autorización, ventana de mantenimiento acordada y un respaldo externo verificado de los archivos compartidos. Nunca instale hipervisores *Bare-Metal* (como Proxmox VE o VMware ESXi) directamente en este equipo, ya que borran el disco por completo.
+
+---
+
+## 1. Verificación inicial del servidor físico (Sin modificar nada)
+
+Antes de instalar cualquier programa, verifique qué sistema operativo tiene el servidor físico y si ya cuenta con un hipervisor instalado:
+
+* **En Windows (10/11 Pro o Windows Server):**
+  1. Presione `Win + R`, escriba `virtmgmt.msc` y pulse **Enter**. Si abre el *Administrador de Hyper-V*, ya está disponible.
+  2. Si no abre, revise en el menú Inicio si está instalado **VMware Workstation Pro**.
+* **En Linux (Terminal):**
+  Ejecute `virsh list --all` o `lsmod | grep kvm`. Si responde sin errores, **KVM** ya está operativo.
+
+### Requisitos mínimos recomendados para la VM
+Asegúrese de que el servidor físico conserve al menos un **40–50 % de sus recursos libres** para seguir sirviendo archivos sin lentitud. Para la VM asigne:
+* **Sistema operativo invitado:** Ubuntu Server 24.04 LTS (64 bits).
+* **CPU:** 4 vCPU.
+* **Memoria RAM:** 8 GB (8192 MB) fijos (sin memoria dinámica).
+* **Almacenamiento:** 100 GB mínimo (almacenado en una partición o disco distinto al de los archivos críticos si es posible).
+* **Red:** Modo **Puente / Externo** (*Bridged / External*) para que obtenga su propia dirección IP fija en la red local de la empresa.
+
+---
+
+## 2. Creación de la VM según el sistema del servidor físico
+
+### Escenario A: Servidor físico con Linux (KVM / QEMU + Cockpit)
+
+#### 1. Instalación del hipervisor (solo si no está instalado)
+```bash
+sudo apt update
+sudo apt install -y qemu-kvm libvirt-daemon-system libvirt-clients bridge-utils cockpit cockpit-machines
+sudo systemctl enable --now cockpit.socket
+```
+*(En AlmaLinux/Rocky/RHEL utilice `dnf install -y @virtualization cockpit cockpit-machines`).*
+
+#### 2. Creación y configuración de la VM
+1. Desde otro equipo de la oficina, abra el navegador en `https://<IP-DEL-SERVIDOR>:9090` e inicie sesión con las credenciales del servidor Linux.
+2. En el menú lateral izquierdo, vaya a **Máquinas virtuales** → **Crear máquina virtual**.
+3. Configure los parámetros:
+   * **Nombre:** `vm-inventario-fipca`
+   * **Tipo de instalación:** Archivo de imagen de instalación local (seleccione la ISO de Ubuntu Server LTS).
+   * **Almacenamiento:** 100 GiB.
+   * **Memoria:** 8 GiB.
+   * **vCPU:** 4 núcleos.
+4. En **Red**, seleccione la interfaz puente (`bridge`) vinculada a la red local de la empresa.
+5. Pulse **Crear y ejecutar**.
+6. En los detalles de la VM, active la casilla **Arranque automático** para que la máquina virtual inicie sola tras cualquier corte de energía.
+
+---
+
+### Escenario B: Servidor físico con Windows (Microsoft Hyper-V — Recomendado)
+
+#### 1. Instalación del rol (solo si no está activo)
+Abra **PowerShell como Administrador** y ejecute (requiere reiniciar el servidor físico en ventana autorizada):
+```powershell
+Enable-WindowsOptionalFeature -Online -FeatureName Microsoft-Hyper-V -All
+```
+
+#### 2. Creación y configuración de la VM
+1. Abra el **Administrador de Hyper-V**.
+2. En el panel derecho, vaya a **Administrador de conmutadores virtuales** → **Nuevo conmutador de red virtual** → **Externo** → **Crear conmutador virtual**. Seleccione la tarjeta de red física conectada a la red local y acepte.
+3. En el panel derecho, haga clic en **Nuevo** → **Máquina virtual**:
+   * **Nombre y ubicación:** Asigne `vm-inventario-fipca` y guarde los archivos en una ruta con suficiente espacio libre.
+   * **Generación:** Seleccione **Generación 2**.
+   * **Memoria:** Asigne `8192` MB y **desmarque** *Usar memoria dinámica para esta máquina virtual*.
+   * **Funciones de red:** Conecte al **Conmutador Externo** creado en el paso 2.
+   * **Disco duro virtual:** Cree un disco de `100` GB.
+   * **Opciones de instalación:** Seleccione *Instalar un sistema operativo desde un archivo de imagen de arranque* y busque la ISO de Ubuntu Server LTS.
+4. **Ajuste obligatorio para Ubuntu (Arranque seguro):**
+   * Clic derecho sobre la VM creada → **Configuración** → **Seguridad**.
+   * En *Plantilla*, cambie *Microsoft Windows* por **Entidad de certificación de Microsoft UEFI**.
+5. **Inicio automático tras cortes eléctricos:**
+   * En la misma ventana de **Configuración** → **Acción de inicio automático**, marque **Iniciar siempre este servicio automáticamente**.
+6. Haga clic en **Aceptar**, conecte a la VM e iníciela.
+
+---
+
+### Escenario C: Servidor físico con Windows (VMware Workstation Pro)
+
+#### 1. Instalación
+1. Ejecute el instalador oficial de **VMware Workstation Pro** y complete el asistente sin modificar particiones existentes.
+2. Reinicie el servidor si el instalador lo solicita.
+
+#### 2. Creación y configuración de la VM
+1. Abra VMware Workstation Pro y pulse **Create a New Virtual Machine**.
+2. Elija **Typical (recommended)** → **Next**.
+3. Seleccione **Installer disc image file (iso)** y cargue la ISO de Ubuntu Server LTS.
+4. Asigne el nombre `vm-inventario-fipca` y la ruta de almacenamiento.
+5. Defina el tamaño máximo de disco en `100` GB y seleccione **Store virtual disk as a single file** para mayor rendimiento.
+6. Pulse **Customize Hardware**:
+   * **Memory:** `8 GB` (8192 MB).
+   * **Processors:** `4`.
+   * **Network Adapter:** Seleccione **Bridged (Automatic)** para que la VM reciba una IP dentro de la red de la empresa.
+7. Pulse **Finish** y luego **Power on this virtual machine**.
+
+---
+
+## 3. Instalación de Ubuntu Server dentro de la VM
+
+Durante el asistente de instalación de Ubuntu Server dentro de la máquina virtual:
+1. **Red:** Configure una **IPv4 estática** dentro del rango local de la ferretería (coordinada con TI) para evitar que cambie tras un reinicio.
+2. **Almacenamiento:** Use el disco virtual completo de 100 GB (con LVM activado por defecto).
+3. **Perfil:** Cree una cuenta administrativa dedicada (ej. `admin_fipca`).
+4. **SSH:** Marque obligatoriamente la casilla **Install OpenSSH server** para administrar la VM de forma remota sin tocar el servidor físico.
+5. Al finalizar y reiniciar la VM, conéctese por SSH desde su equipo (`ssh admin_fipca@<IP-DE-LA-VM>`) y actualice el sistema:
+   ```bash
+   sudo apt update && sudo apt full-upgrade -y
+   sudo reboot
+   ```
+
+---
+
+## 4. Instalación de Docker y Dokploy en la VM Ubuntu
+
+Ejecute los siguientes comandos **dentro de la VM Ubuntu** (nunca en el servidor físico):
+
+### 1. Instalar Docker Engine oficial
+```bash
+sudo apt update
+sudo apt install -y ca-certificates curl
+sudo install -m 0755 -d /etc/apt/keyrings
+sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+sudo chmod a+r /etc/apt/keyrings/docker.asc
+
+sudo tee /etc/apt/sources.list.d/docker.sources <<EOF
+Types: deb
+URIs: https://download.docker.com/linux/ubuntu
+Suites: $(. /etc/os-release && echo "${UBUNTU_CODENAME:-$VERSION_CODENAME}")
+Components: stable
+Architectures: $(dpkg --print-architecture)
+Signed-By: /etc/apt/keyrings/docker.asc
+EOF
+
+sudo apt update
+sudo apt install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+sudo systemctl enable --now docker
+```
+
+### 2. Verificar puertos e instalar Dokploy
+Compruebe que los puertos `80`, `443` y `3000` estén libres:
+```bash
+sudo ss -lntp
+```
+Instale Dokploy y verifique que se cree la red `dokploy-network`:
+```bash
+curl -sSL https://dokploy.com/install.sh | sudo sh
+sudo docker network inspect dokploy-network
+```
+*(Nota de seguridad: Restrinja el acceso al puerto `3000` de Dokploy únicamente a las IP de administración).*
+
+---
+
+## 5. Despliegue de la aplicación (Ferre-Inversiones Pérez C.A.)
+
+1. **Acceso a Dokploy:** Abra `http://<IP-DE-LA-VM>:3000` en su navegador y cree la cuenta administradora inicial de Dokploy.
+2. **Crear proyecto:**
+   * Seleccione **Create Project → Compose**.
+   * Conecte el repositorio Git y seleccione la rama **`Production`**.
+   * Indique **`docker-compose.prod.yml`** como archivo Compose.
+3. **Generar secretos seguros:** Ejecute estos comandos en la terminal de la VM para obtener claves únicas:
+   ```bash
+   # Contraseña para POSTGRES_PASSWORD
+   python3 -c 'import secrets; print(secrets.token_urlsafe(48))'
+
+   # Contraseña URL-safe para APP_DB_PASSWORD (sin @, :, /, ? ni #)
+   python3 -c 'import secrets; print(secrets.token_urlsafe(24))'
+
+   # Secreto para JWT_SECRET
+   python3 -c 'import secrets; print(secrets.token_urlsafe(48))'
+   ```
+4. **Configurar variables de entorno en Dokploy (pestaña Environment):**
+
+| Variable | Valor / Formato |
+| :--- | :--- |
+| `POSTGRES_USER` | `admin_ferreteria` |
+| `POSTGRES_PASSWORD` | Contraseña larga generada en el paso anterior |
+| `POSTGRES_DB` | `ferreteria` |
+| `APP_DB_PASSWORD` | Contraseña URL-safe de 16+ caracteres |
+| `JWT_SECRET` | Secreto aleatorio de 32+ caracteres |
+| `URL_BASE` | Origen HTTPS exacto (ej. `https://inventario.intra.empresa`) |
+| `CORS_ORIGENES` | Mismo origen HTTPS exacto de `URL_BASE` |
+
+*(No modifique `ENTORNO=produccion`, `CONFIAR_EN_PROXY=true` ni `COOKIE_SEGURA=true`, ya que vienen fijados en el Compose de producción).*
+
+5. **Dominio y HTTPS:** En **Domains**, apunte el dominio interno al servicio **`api`** en el puerto interno **`8000`** y active **HTTPS** (utilizando un certificado interno confiable para los equipos de la red local, ya que las cookies de sesión requieren `https://`).
+6. **Desplegar:** Pulse **Deploy**. La primera compilación tardará varios minutos mientras instala LibreOffice y las dependencias de Python.
+
+---
+
+## 6. Validación y respaldos operativos
+
+1. **Verificar salud del sistema:**
+   ```bash
+   curl -fsS https://inventario.intra.empresa/salud
+   ```
+2. **Primer usuario administrador:** Entre a `https://inventario.intra.empresa/login` y registre la primera cuenta administradora (el registro público se cierra automáticamente tras crear esta primera cuenta).
+3. **Respaldos periódicos:** Programe copias de seguridad fuera de la VM para los dos volúmenes críticos (`postgres_data` y `uploads`):
+   ```bash
+   # Respaldo de bases de datos PostgreSQL
+   docker compose -f docker-compose.prod.yml exec -T db      pg_dumpall -U admin_ferreteria > respaldo_$(date +%F).sql
+
+   # Respaldo de catálogos originales subidos
+   docker run --rm -v <proyecto>_uploads:/datos -v "$PWD":/salida alpine      tar czf /salida/uploads_$(date +%F).tar.gz -C /datos .
+   ```
+   > **Advertencia:** Nunca ejecute `docker compose down -v` en producción, ya que elimina permanentemente los volúmenes de base de datos y archivos cargados.
