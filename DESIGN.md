@@ -399,6 +399,20 @@ porque el perfil está protegido. Los roles con cuentas asignadas no se pueden
 eliminar. La cuadrícula y las acciones se adaptan a pantallas estrechas, y los
 estados de carga, error y búsqueda vacía se comunican con texto accesible.
 
+### Historial de búsquedas
+
+`/historial-busquedas` es una vista separada y de solo lectura para las cuentas
+con la capacidad `consultar_historial_busquedas_global`. Presenta una tabla
+DataTables paginada en el servidor, con 50 eventos por página por defecto y un
+máximo de 100. Las columnas son fecha y hora, usuario, rol y consulta, siempre
+de la más reciente a la más antigua. Los filtros permiten acotar por rango de
+fechas, usuario, rol y texto de la consulta. En pantallas estrechas la tabla se
+convierte en tarjetas mediante `data-label`, igual que las demás tablas del
+sistema. La vista no ofrece edición ni borrado, explica que muestra búsquedas
+de otras personas —incluido el rol administrador— y registra cada consulta en
+la bitácora de auditoría. El acceso directo a la API sin la capacidad responde
+`403`; la navegación oculta el enlace a las cuentas no autorizadas.
+
 ### Avisos y dependencias locales
 
 SweetAlert2 presenta mensajes de éxito e información como avisos breves y los

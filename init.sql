@@ -595,7 +595,8 @@ INSERT INTO permiso (clave, nombre, descripcion, orden) VALUES
     ('catalogos:ingestar', 'Cargar catalogos', 'Cargar catalogos de productos y consultar su procesamiento.', 20),
     ('catalogos:eliminar', 'Eliminar catalogos', 'Eliminar catalogos y los productos que contienen.', 30),
     ('configuracion:diagnostico', 'Consultar diagnostico', 'Consultar estado de bases de datos y limites tecnicos.', 40),
-    ('bitacora:consultar', 'Consultar bitacora', 'Consultar el historial de auditoria del sistema.', 50)
+    ('bitacora:consultar', 'Consultar bitacora', 'Consultar el historial de auditoria del sistema.', 50),
+    ('consultar_historial_busquedas_global', 'Consultar historial global de busquedas', 'Consultar las busquedas realizadas por cualquier cuenta del sistema.', 60)
 ON CONFLICT (clave) DO UPDATE SET
     nombre = EXCLUDED.nombre,
     descripcion = EXCLUDED.descripcion,
@@ -721,6 +722,26 @@ CREATE TABLE historial_busquedas (
 CREATE INDEX idx_historial_busquedas_recientes
     ON historial_busquedas (id_usuario, consultada_en DESC, id_historial DESC);
 
+-- Historial central de busquedas: cada busqueda real queda registrada para
+-- que las cuentas autorizadas consulten las de cualquier usuario. No tiene el
+-- limite de 50 terminos del historial privado y no se borra con el.
+CREATE TABLE bitacora_busquedas (
+    id_evento BIGSERIAL PRIMARY KEY,
+    id_usuario INT NOT NULL,
+    consulta VARCHAR(200) NOT NULL CHECK (length(trim(consulta)) > 0),
+    consultada_en TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT fk_bitacora_busquedas_usuario
+        FOREIGN KEY (id_usuario) REFERENCES usuarios(id)
+        ON DELETE RESTRICT
+);
+
+CREATE INDEX idx_bitacora_busquedas_fecha
+    ON bitacora_busquedas (consultada_en DESC, id_evento DESC);
+
+CREATE INDEX idx_bitacora_busquedas_usuario
+    ON bitacora_busquedas (id_usuario, consultada_en DESC, id_evento DESC);
+
 -- Tabla: bitacora (RF-05)
 -- id_usuario admite NULL para poder auditar intentos de login fallidos
 -- con un usuario inexistente. Es inmutable: no se permite UPDATE/DELETE.
@@ -802,6 +823,10 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON notificaciones_seguridad TO app_ferreter
 -- Historial privado: permite consultar, actualizar, recortar y borrar las
 -- busquedas de la propia cuenta desde la aplicacion.
 GRANT SELECT, INSERT, UPDATE, DELETE ON historial_busquedas TO app_ferreteria;
+
+-- Historial central: solo insercion y consulta. La aplicacion no lo modifica
+-- ni lo borra; el visor es de solo lectura.
+GRANT SELECT, INSERT ON bitacora_busquedas TO app_ferreteria;
 
 -- Bitacora: solo insercion y consulta. La inmutabilidad se garantiza en
 -- dos capas: permisos y trigger.

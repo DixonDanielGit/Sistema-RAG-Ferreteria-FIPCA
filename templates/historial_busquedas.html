@@ -1,0 +1,158 @@
+{% extends "base.html" %}
+
+{% block titulo %}Historial de búsquedas{% endblock %}
+
+{% block estilos_extra %}
+<link rel="stylesheet" href="/static/vendor/datatables.dataTables.min.css" />
+{% endblock %}
+
+{% block navegacion %}
+{% set activo = 'historial-busquedas' %}
+{% include "_navbar.html" %}
+{% endblock %}
+
+{% block contenido %}
+<div class="cuenta-pagina">
+  <header class="cuenta-cabecera">
+    <div>
+      <h1>Historial de búsquedas</h1>
+      <p>Consulta de solo lectura de las búsquedas realizadas por cualquier cuenta del sistema.</p>
+    </div>
+    {% set tour_name = 'historial-busquedas' %}
+    {% include "_tour_button.html" %}
+  </header>
+
+  <section class="cuenta-seccion" aria-labelledby="filtros-historial-global-titulo">
+    <div class="cuenta-seccion__cabecera">
+      <h2 id="filtros-historial-global-titulo">Filtros</h2>
+      <p>
+        Esta vista muestra las búsquedas de otras personas, incluidas las del
+        rol administrador. El acceso está restringido a cuentas con la
+        capacidad correspondiente y cada consulta queda registrada en la
+        bitácora de auditoría.
+      </p>
+    </div>
+
+    <form id="form-filtros-historial-global" novalidate>
+      <div class="row g-3 align-items-end">
+        <div class="col-12 col-sm-6 col-lg-2">
+          <label class="form-label" for="filtro-historial-desde">Desde</label>
+          <input
+            class="form-control input-custom"
+            type="date"
+            id="filtro-historial-desde"
+            name="desde"
+            data-tour="historial-global-desde"
+          />
+        </div>
+        <div class="col-12 col-sm-6 col-lg-2">
+          <label class="form-label" for="filtro-historial-hasta">Hasta</label>
+          <input
+            class="form-control input-custom"
+            type="date"
+            id="filtro-historial-hasta"
+            name="hasta"
+            data-tour="historial-global-hasta"
+          />
+        </div>
+        <div class="col-12 col-sm-6 col-lg-2">
+          <label class="form-label" for="filtro-historial-usuario">Usuario</label>
+          <input
+            class="form-control input-custom"
+            type="search"
+            id="filtro-historial-usuario"
+            name="usuario"
+            maxlength="50"
+            autocomplete="off"
+            placeholder="Nombre de usuario"
+            data-tour="historial-global-usuario"
+          />
+        </div>
+        <div class="col-12 col-sm-6 col-lg-2">
+          <label class="form-label" for="filtro-historial-rol">Rol</label>
+          <select class="form-select input-custom" id="filtro-historial-rol"
+                  name="rol" data-tour="historial-global-rol">
+            <option value="">Todos</option>
+          </select>
+        </div>
+        <div class="col-12 col-sm-6 col-lg-2">
+          <label class="form-label" for="filtro-historial-texto">Consulta</label>
+          <input
+            class="form-control input-custom"
+            type="search"
+            id="filtro-historial-texto"
+            name="texto"
+            maxlength="200"
+            autocomplete="off"
+            placeholder="Texto buscado"
+            data-tour="historial-global-texto"
+          />
+        </div>
+        <div class="col-12 col-sm-6 col-lg-2">
+          <label class="form-label" for="filtro-historial-limite">Mostrar</label>
+          <select class="form-select input-custom" id="filtro-historial-limite"
+                  name="limite" data-tour="historial-global-limite">
+            <option value="10">10 eventos</option>
+            <option value="25">25 eventos</option>
+            <option value="50" selected>50 eventos</option>
+            <option value="100">100 eventos</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="d-flex flex-wrap align-items-center gap-2 mt-3">
+        <button class="btn-fipca" type="submit" id="filtrar-historial-global">
+          Filtrar
+        </button>
+        <button class="btn-fipca btn-fipca--fantasma" type="button"
+                id="limpiar-filtros-historial">
+          Limpiar
+        </button>
+      </div>
+    </form>
+
+    <div class="cuenta-aviso" id="aviso-historial-global" role="status"
+         aria-live="polite" hidden></div>
+  </section>
+
+  <section
+    class="cuenta-seccion cuenta-seccion--lista"
+    aria-labelledby="lista-historial-global-titulo"
+    data-tour="historial-global-eventos"
+  >
+    <div class="cuenta-seccion__cabecera cuenta-lista__cabecera">
+      <div>
+        <h2 id="lista-historial-global-titulo">Búsquedas registradas</h2>
+        <p>Las más recientes aparecen primero. La vista es de solo lectura.</p>
+      </div>
+    </div>
+    <div class="datatable-contenedor">
+      <div
+        class="datatable-tabla-scroll"
+        role="region"
+        aria-label="Tabla del historial de búsquedas"
+        tabindex="0"
+      >
+        <table class="cuenta-tabla display" id="tabla-historial-global">
+          <thead>
+            <tr>
+              <th scope="col">Fecha y hora</th>
+              <th scope="col">Usuario</th>
+              <th scope="col">Rol</th>
+              <th scope="col">Consulta</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/vendor/jquery.min.js" defer></script>
+<script src="/static/vendor/datatables.core.min.js" defer></script>
+<script src="/static/vendor/datatables.dataTables.min.js" defer></script>
+<script src="/static/js/historial_busquedas.js?v={{ version }}" defer></script>
+{% endblock %}

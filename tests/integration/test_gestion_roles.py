@@ -62,7 +62,7 @@ class TestGestionDeRoles:
             )
             cantidad_segunda_ejecucion = cur.fetchone()[0]
 
-        assert cantidad_primera_ejecucion == 5
+        assert cantidad_primera_ejecucion == 6
         assert cantidad_segunda_ejecucion == cantidad_primera_ejecucion
 
     def test_solo_admin_ve_el_modulo_de_roles(

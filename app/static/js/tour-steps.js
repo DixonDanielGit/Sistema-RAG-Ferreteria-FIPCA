@@ -364,6 +364,57 @@
         },
       },
     ],
+    "historial-busquedas": [
+      {
+        element: '[data-tour="historial-global-desde"]',
+        popover: {
+          title: "Fecha inicial",
+          description: "Opcional. Limite las búsquedas registradas desde esta fecha.",
+        },
+      },
+      {
+        element: '[data-tour="historial-global-hasta"]',
+        popover: {
+          title: "Fecha final",
+          description: "Opcional. Limite las búsquedas registradas hasta esta fecha.",
+        },
+      },
+      {
+        element: '[data-tour="historial-global-usuario"]',
+        popover: {
+          title: "Usuario",
+          description: "Opcional. Filtre por el nombre de la cuenta que realizó la búsqueda.",
+        },
+      },
+      {
+        element: '[data-tour="historial-global-rol"]',
+        popover: {
+          title: "Rol",
+          description: "Opcional. Muestre solo las búsquedas de un rol, incluido el administrador.",
+        },
+      },
+      {
+        element: '[data-tour="historial-global-texto"]',
+        popover: {
+          title: "Texto buscado",
+          description: "Opcional. Filtre por una palabra o frase de la consulta.",
+        },
+      },
+      {
+        element: '[data-tour="historial-global-limite"]',
+        popover: {
+          title: "Cantidad de eventos",
+          description: "Elija cuántos registros mostrar por página; la opción inicial es 50 y el máximo es 100.",
+        },
+      },
+      {
+        element: '[data-tour="historial-global-eventos"]',
+        popover: {
+          title: "Búsquedas registradas",
+          description: "Las búsquedas más recientes aparecen primero. Esta vista es de solo lectura y cada consulta queda auditada.",
+        },
+      },
+    ],
     perfil: [
       {
         element: '[data-tour="perfil-resumen"]',

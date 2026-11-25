@@ -226,6 +226,34 @@ def test_migracion_20_0_coincide_con_el_esquema_del_historial():
     assert '"20_0": ("database_url_usuarios", "ferreteria_usuarios")' in aplicador
 
 
+def test_migracion_21_0_coincide_con_el_historial_central():
+    """El historial central debe existir en init.sql y en la migracion 21_0."""
+    raiz = Path(__file__).resolve().parents[2]
+    esquema = (raiz / "init.sql").read_text(encoding="utf-8").lower()
+    migracion = (raiz / "scripts" / "migracion_21_0.sql").read_text(
+        encoding="utf-8"
+    ).lower()
+    aplicador = (raiz / "scripts" / "aplicar_migracion.py").read_text(
+        encoding="utf-8"
+    )
+
+    for fragmento in (
+        "create table bitacora_busquedas",
+        "consulta varchar(200) not null",
+        "on delete restrict",
+        "grant select, insert on bitacora_busquedas",
+        "consultar_historial_busquedas_global",
+    ):
+        assert fragmento in esquema
+
+    assert "create table if not exists bitacora_busquedas" in migracion
+    assert "idx_bitacora_busquedas_fecha" in migracion
+    assert "idx_bitacora_busquedas_usuario" in migracion
+    assert "grant select, insert on bitacora_busquedas" in migracion
+    assert "consultar_historial_busquedas_global" in migracion
+    assert '"21_0": ("database_url_usuarios", "ferreteria_usuarios")' in aplicador
+
+
 def test_migracion_17_0_agrega_la_ubicacion_del_producto():
     """El visor necesita saber la pagina (PDF) o la hoja/fila (XLSX)."""
     raiz = Path(__file__).resolve().parents[2]

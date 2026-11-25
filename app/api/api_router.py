@@ -2,12 +2,19 @@
 
 from fastapi import APIRouter
 
-from app.api.v1 import auth, bitacora, inventario, notificaciones
+from app.api.v1 import (
+    auth,
+    bitacora,
+    historial_busquedas,
+    inventario,
+    notificaciones,
+)
 
 api_router = APIRouter(prefix="/api/v1")
 
 api_router.include_router(auth.router)
 api_router.include_router(bitacora.router)
+api_router.include_router(historial_busquedas.router)
 api_router.include_router(inventario.router)
 api_router.include_router(notificaciones.router)
 

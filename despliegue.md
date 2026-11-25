@@ -229,6 +229,7 @@ Generar secretos aleatorios con un generador aprobado por TI; nunca reutilizar c
 - En el primer inicio con un volumen vacío, [`init.sql`](./init.sql) crea `ferreteria_rag`, `ferreteria_usuarios`, el rol `app_ferreteria`, las tablas y permisos.
 - El Compose de producción conserva PostgreSQL en `postgres_data` y archivos cargados en `uploads`.
 - `init.sql` se ejecuta **solo al inicializar un volumen vacío**. Cambiarlo luego no modifica una base ya existente.
+- En una base existente, aplique las migraciones incrementales sin borrar datos. Para esta versión, después de `20_0`, ejecute `venv\Scripts\python.exe scripts\aplicar_migracion.py 21_0` para crear el historial central de búsquedas y la capacidad `consultar_historial_busquedas_global`.
 - **Nunca ejecutar `docker compose down -v` para “volver a correr” la inicialización:** `-v` elimina los volúmenes y puede borrar los datos.
 - Respaldar base de datos y archivos cargados en almacenamiento separado del servidor físico/VM. Probar restauración; una instantánea de VM no reemplaza el respaldo.
 

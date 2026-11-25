@@ -223,6 +223,7 @@ class TestEndpointDeBusqueda:
             "pagina",
             "limite",
             "productos",
+            "historial_guardado",
         }
 
     def test_sin_coincidencias_es_un_resultado_valido(self, navegador, sesion):

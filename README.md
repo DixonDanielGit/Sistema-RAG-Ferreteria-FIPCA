@@ -476,8 +476,16 @@ iniciar sesión y `-b cookies.txt` en las llamadas siguientes.
 | DELETE | `/api/v1/inventario/archivos/{id}` | `catalogos:eliminar` | Elimina un catálogo y sus productos |
 | GET | `/api/v1/bitacora` | `bitacora:consultar` | Consulta la bitácora con filtros de fecha, usuario, módulo, IP y límite |
 | GET | `/api/v1/bitacora/modulos` | `bitacora:consultar` | Módulos disponibles para el filtro del visor |
+| GET | `/api/v1/historial-busquedas` | `consultar_historial_busquedas_global` | Consulta las búsquedas de cualquier cuenta con filtros de fecha, usuario, rol y texto; pagina de 50 en 50 (máximo 100) |
 | GET | `/salud` | público | Estado de las bases de datos |
 | GET | `/docs` | público | Documentación interactiva |
+
+La búsqueda del catálogo registra un evento en el historial central solo
+cuando es una búsqueda real. La interfaz envía `registrar_historial_global=1`
+después del debounce de 350 ms, al enviar el formulario y al elegir un término
+del historial; envía `0` al paginar o reordenar. Si el parámetro falta, el
+servidor registra únicamente la primera página sin reordenamiento, de modo que
+clientes antiguos tampoco duplican eventos.
 
 Reglas de autenticación:
 
@@ -526,6 +534,12 @@ Reglas de autenticación:
   `admin` con tarjetas ilustradas, búsqueda, cuatro resultados por página,
   edición, eliminación y consulta de capacidades y cuentas asignadas.
   Configuración conserva los datos del sistema y el diagnóstico técnico.
+- La capacidad `consultar_historial_busquedas_global` habilita la vista
+  **Historial de búsquedas** (`/historial-busquedas`), de solo lectura. Muestra
+  las búsquedas de cualquier cuenta, incluidas las del rol administrador, con
+  filtros por fecha, usuario, rol y texto. No se concede a `ventas` por
+  defecto: se asigna de forma independiente desde **Roles**. Cada consulta a la
+  vista queda registrada en la bitácora de auditoría.
 - Las pantallas `/usuarios`, `/perfil` y `/configuracion` muestran funciones
   según las capacidades. Las cuentas se desactivan en vez de borrarse; el
   último administrador activo no puede desactivarse ni perder su rol.
@@ -610,7 +624,7 @@ El esquema se define en `init.sql` y crea dos bases:
 | Base | Tablas | Uso |
 |---|---|---|
 | `ferreteria_rag` | `archivos_subidos`, `proveedores`, `categoria`, `productos` | Catálogo, ofertas y proveedores; búsqueda con `tsvector` e índices GIN |
-| `ferreteria_usuarios` | `rol`, `permiso`, `rol_permiso`, `usuarios`, `tokens_recuperacion`, `bitacora` | Autenticación, capacidades, perfiles y auditoría inmutable |
+| `ferreteria_usuarios` | `rol`, `permiso`, `rol_permiso`, `usuarios`, `tokens_recuperacion`, `notificaciones_seguridad`, `historial_busquedas`, `bitacora_busquedas`, `bitacora` | Autenticación, capacidades, perfiles, historiales y auditoría inmutable |
 | `ferreteria` | — | Base de mantenimiento (la usa pgAdmin para conectarse) |
 
 ### Dos roles de base de datos
@@ -655,6 +669,7 @@ venv\Scripts\python.exe scripts\aplicar_migracion.py 17_0
 venv\Scripts\python.exe scripts\aplicar_migracion.py 18_0
 venv\Scripts\python.exe scripts\aplicar_migracion.py 19_0
 venv\Scripts\python.exe scripts\aplicar_migracion.py 20_0
+venv\Scripts\python.exe scripts\aplicar_migracion.py 21_0
 ```
 
 > La migración `18_0` agrega `usuarios.token_version`, que permite revocar los
@@ -665,6 +680,13 @@ venv\Scripts\python.exe scripts\aplicar_migracion.py 20_0
 > `ferreteria_usuarios`. Aplícala antes de habilitar esta versión; los términos
 > se conservan por cuenta hasta un máximo de 50 y se pueden borrar desde el
 > buscador.
+>
+> La migración `21_0` agrega `bitacora_busquedas`, el historial central de
+> búsquedas, y la capacidad `consultar_historial_busquedas_global`. Es
+> independiente del historial privado: borrar los términos propios no elimina
+> los eventos centrales. El rol `admin` conserva el acceso total; la capacidad
+> puede asignarse a cualquier otro rol desde **Roles**. Aplícala antes de
+> habilitar la vista **Historial de búsquedas**.
 
 > Las migraciones `4_0` y `7_0` conservan columnas heredadas de un diseño
 > anterior con embeddings. La aplicación actual no las lee ni las escribe: toda

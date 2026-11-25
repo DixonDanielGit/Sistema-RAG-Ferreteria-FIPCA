@@ -232,6 +232,24 @@ def bitacora(request: Request) -> HTMLResponse:
     return _html(request, "bitacora.html", _contexto(request, usuario))
 
 
+@router.get(
+    "/historial-busquedas",
+    response_class=HTMLResponse,
+    summary="Historial central de busquedas",
+)
+def historial_busquedas(request: Request) -> HTMLResponse:
+    """Vista de solo lectura de las busquedas de cualquier cuenta."""
+    usuario = _sesion(request)
+    if usuario is None:
+        return _redirigir("/login")
+    cambio = _redirigir_por_cambio_obligatorio(usuario)
+    if cambio is not None:
+        return cambio
+    if "consultar_historial_busquedas_global" not in usuario.get("permisos", []):
+        return _redirigir("/dashboard")
+    return _html(request, "historial_busquedas.html", _contexto(request, usuario))
+
+
 @router.get("/perfil", response_class=HTMLResponse, summary="Perfil personal")
 def perfil(request: Request) -> HTMLResponse:
     usuario = _sesion(request)

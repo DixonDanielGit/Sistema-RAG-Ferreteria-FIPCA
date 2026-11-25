@@ -31,6 +31,10 @@
     <a class="fipca-nav__enlace" href="/bitacora"
        {% if activo == 'bitacora' %}aria-current="page"{% endif %}>Bitácora</a>
     {% endif %}
+    {% if usuario and 'consultar_historial_busquedas_global' in usuario.permisos %}
+    <a class="fipca-nav__enlace" href="/historial-busquedas"
+       {% if activo == 'historial-busquedas' %}aria-current="page"{% endif %}>Historial de búsquedas</a>
+    {% endif %}
     <a class="fipca-nav__enlace" href="/perfil"
        {% if activo == 'perfil' %}aria-current="page"{% endif %}>Perfil</a>
     <a class="fipca-nav__enlace" href="/configuracion"

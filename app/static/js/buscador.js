@@ -1146,8 +1146,9 @@
     );
   }
 
-  function buscar(consulta, pagina) {
+  function buscar(consulta, pagina, registrar) {
     pagina = pagina || 1;
+    var registrarEvento = registrar !== false;
     modoCatalogo = false;
     ocultar(paginacion);
     if (botonCatalogo) botonCatalogo.disabled = false;
@@ -1163,6 +1164,8 @@
         encodeURIComponent(pagina) +
         "&consulta=" +
         encodeURIComponent(consulta) +
+        "&registrar_historial_global=" +
+        (registrarEvento ? "1" : "0") +
         parametrosOrden()
     )
       .then(function (datos) {
@@ -1210,6 +1213,7 @@
         encodeURIComponent(pagina) +
         "&consulta=" +
         encodeURIComponent(consulta) +
+        "&registrar_historial_global=0" +
         parametrosOrden();
 
     Fipca.pedir(ruta)
@@ -1283,7 +1287,7 @@
     if (modoCatalogo) {
       cargarPagina(1);
     } else if (entrada.value.trim()) {
-      buscar(entrada.value.trim(), 1);
+      buscar(entrada.value.trim(), 1, false);
     }
   }
 
@@ -1439,7 +1443,7 @@
       if (modoCatalogo) {
         cargarPagina(1);
       } else if (entrada.value.trim()) {
-        buscar(entrada.value.trim(), 1);
+        buscar(entrada.value.trim(), 1, false);
       }
     });
   }
@@ -1480,7 +1484,7 @@
     if (modoCatalogo) {
       cargarPagina(paginaActual);
     } else if (entrada.value.trim()) {
-      buscar(entrada.value.trim());
+      buscar(entrada.value.trim(), 1, false);
     }
   });
 
@@ -1492,7 +1496,7 @@
     if (modoCatalogo) {
       cargarPagina(paginaActual);
     } else if (entrada.value.trim()) {
-      buscar(entrada.value.trim());
+      buscar(entrada.value.trim(), 1, false);
     }
   });
 

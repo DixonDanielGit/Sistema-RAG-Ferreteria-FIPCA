@@ -34,6 +34,7 @@ from app.config import get_settings
 logger = logging.getLogger("ferreteria.api.inventario")
 from app.core.logging import registrar_evento
 from app.db.session import BaseDeDatosNoDisponible
+from app.models import bitacora_busquedas as bitacora_busquedas_model
 from app.models import historial_busquedas as historial_busquedas_model
 from app.models import inventario as inventario_model
 from app.schemas.inventario_schema import (
@@ -190,6 +191,15 @@ def busqueda(
         default="asc",
         description="Direccion del ordenamiento",
     ),
+    registrar_historial_global: int | None = Query(
+        default=None,
+        ge=0,
+        le=1,
+        description=(
+            "1 registra el evento central; 0 lo omite. Si se omite, solo se "
+            "registra en la primera pagina sin reordenamiento."
+        ),
+    ),
     usuario: dict[str, Any] = Depends(usuario_actual),
 ) -> ResultadoBusqueda:
     """Busqueda local con Full-Text Search de PostgreSQL (RF-03).
@@ -225,6 +235,25 @@ def busqueda(
             usuario["id"],
         )
         historial_guardado = False
+
+    # El historial central solo recibe busquedas reales. La interfaz envia
+    # 1 en el debounce, el envio del formulario y el historial; 0 al paginar
+    # o reordenar. Si el parametro falta, se infiere para no duplicar eventos
+    # desde clientes antiguos.
+    registrar_central = (
+        registrar_historial_global == 1
+        if registrar_historial_global is not None
+        else pagina == 1 and ordenar_por is None
+    )
+    if registrar_central:
+        try:
+            bitacora_busquedas_model.registrar(int(usuario["id"]), limpio)
+        except Exception:  # noqa: BLE001 - el historial no bloquea la busqueda
+            logger.exception(
+                "No se pudo registrar la busqueda en el historial global "
+                "del usuario %s",
+                usuario["id"],
+            )
 
     registrar_evento(
         request,
