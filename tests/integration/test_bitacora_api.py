@@ -263,6 +263,9 @@ class TestVistaWeb:
 
         assert respuesta.status_code == 200
         assert "Bitácora" in respuesta.text
+        assert 'id="submenu-actividad"' in respuesta.text
+        assert 'href="/bitacora"' in respuesta.text
+        assert 'href="/historial-busquedas"' in respuesta.text
         assert "Detalle" not in respuesta.text
 
     def test_rol_sin_capacidad_redirige_al_panel(self, cliente, crear_cuenta):

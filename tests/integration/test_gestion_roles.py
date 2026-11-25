@@ -75,6 +75,11 @@ class TestGestionDeRoles:
         assert pagina_admin.status_code == 200
         assert 'id="form-rol"' not in pagina_admin.text
         assert "Roles y permisos" not in pagina_admin.text
+        assert 'id="submenu-cuenta"' in pagina_admin.text
+        assert 'href="/perfil"' in pagina_admin.text
+        assert 'href="/configuracion"' in pagina_admin.text
+        assert 'id="submenu-roles-usuarios"' in pagina_admin.text
+        assert 'href="/usuarios"' in pagina_admin.text
         assert 'href="/roles"' in pagina_admin.text
         assert "/static/vendor/datatables" not in pagina_admin.text
 
@@ -114,6 +119,8 @@ class TestGestionDeRoles:
         assert pagina_ventas.status_code == 200
         assert 'id="form-rol"' not in pagina_ventas.text
         assert 'id="modal-rol"' not in pagina_ventas.text
+        assert 'id="submenu-roles-usuarios"' not in pagina_ventas.text
+        assert 'href="/usuarios"' not in pagina_ventas.text
         assert 'href="/roles"' not in pagina_ventas.text
         respuesta_roles = cliente.get("/roles", follow_redirects=False)
         assert respuesta_roles.status_code == 303

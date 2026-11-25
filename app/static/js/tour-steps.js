@@ -80,10 +80,10 @@
     ],
     buscador: [
       {
-        element: '[data-tour="buscador-consulta"]',
+        element: '[data-tour="buscador-filtros"]',
         popover: {
-          title: "Busque en el catálogo",
-          description: "Escriba el nombre, código, marca, proveedor o categoría. La búsqueda consulta el catálogo local.",
+          title: "Filtre el catálogo",
+          description: "Cada campo tiene su propio historial. Las búsquedas con producto y proveedor aparecen en ambos; al elegir una, solo se completa ese campo. La lupa busca y «Limpiar filtros» restablece los campos.",
         },
       },
       {

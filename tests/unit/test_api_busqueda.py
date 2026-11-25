@@ -106,6 +106,66 @@ def test_busqueda_pagina_y_orden_se_aplican_en_la_consulta(monkeypatch):
     assert llamadas == [("tornillo", 10, 20, "precio", "desc")]
 
 
+@pytest.mark.parametrize(
+    ("params", "filtros", "etiqueta"),
+    [
+        (
+            {"producto": "taladro"},
+            ("taladro", None),
+            "Producto: taladro",
+        ),
+        (
+            {"proveedor": "Ferretería Central"},
+            (None, "Ferretería Central"),
+            "Proveedor: Ferretería Central",
+        ),
+        (
+            {"producto": "taladro", "proveedor": "Ferretería Central"},
+            ("taladro", "Ferretería Central"),
+            "Producto: taladro | Proveedor: Ferretería Central",
+        ),
+    ],
+)
+def test_busqueda_acepta_filtros_independientes_y_combinados(
+    monkeypatch, params, filtros, etiqueta
+):
+    llamadas = []
+
+    def filtrar(producto, proveedor, limite, desplazamiento, ordenar_por, direccion):
+        llamadas.append(
+            (producto, proveedor, limite, desplazamiento, ordenar_por, direccion)
+        )
+        return [], 0
+
+    monkeypatch.setattr(
+        inventario.inventario_model, "filtrar_productos_catalogo", filtrar
+    )
+    monkeypatch.setattr(inventario, "registrar_evento", lambda *_args, **_kwargs: None)
+    parametros_solicitud = {**params, "registrar_historial_global": 0}
+
+    respuesta = _cliente().get(
+        "/api/v1/inventario/busqueda", params=parametros_solicitud
+    )
+
+    assert respuesta.status_code == 200
+    assert respuesta.json()["consulta"] == etiqueta
+    assert llamadas == [
+        (
+            *filtros,
+            inventario.LIMITE_DEFECTO_BUSQUEDA,
+            0,
+            None,
+            "asc",
+        )
+    ]
+
+
+def test_busqueda_requiere_al_menos_un_filtro():
+    respuesta = _cliente().get("/api/v1/inventario/busqueda")
+
+    assert respuesta.status_code == 422
+
+
 def test_busqueda_rechaza_columna_o_direccion_de_orden_no_permitida():
     cliente = _cliente()
 

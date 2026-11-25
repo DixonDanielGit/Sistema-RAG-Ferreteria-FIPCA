@@ -19,26 +19,103 @@
        {% if activo == 'dashboard' %}aria-current="page"{% endif %}>Dashboard</a>
     <a class="fipca-nav__enlace" href="/search"
        {% if activo == 'search' %}aria-current="page"{% endif %}>Buscador</a>
-    {% if usuario and 'usuarios:gestionar' in usuario.permisos %}
-    <a class="fipca-nav__enlace" href="/usuarios"
-       {% if activo == 'usuarios' %}aria-current="page"{% endif %}>Usuarios</a>
+    <details
+      id="submenu-cuenta"
+      class="fipca-nav__grupo{% if activo in ['perfil', 'configuracion'] %} fipca-nav__grupo--activo{% endif %}"
+      {% if activo in ['perfil', 'configuracion'] %}open{% endif %}
+    >
+      <summary class="fipca-nav__enlace fipca-nav__grupo-resumen">
+        Perfil y ajustes
+        <svg
+          class="fipca-nav__grupo-icono"
+          viewBox="0 0 16 16"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="m4 6 4 4 4-4" />
+        </svg>
+      </summary>
+      <div class="fipca-nav__submenu">
+        <a class="fipca-nav__enlace" href="/perfil"
+           {% if activo == 'perfil' %}aria-current="page"{% endif %}>Perfil</a>
+        <a class="fipca-nav__enlace" href="/configuracion"
+           {% if activo == 'configuracion' %}aria-current="page"{% endif %}>Configuración</a>
+      </div>
+    </details>
+    {% set puede_gestionar_usuarios = usuario and 'usuarios:gestionar' in usuario.permisos %}
+    {% set puede_gestionar_roles = usuario and usuario.rol == 'admin' %}
+    {% if puede_gestionar_usuarios or puede_gestionar_roles %}
+    <details
+      id="submenu-roles-usuarios"
+      class="fipca-nav__grupo{% if activo in ['usuarios', 'roles'] %} fipca-nav__grupo--activo{% endif %}"
+      {% if activo in ['usuarios', 'roles'] %}open{% endif %}
+    >
+      <summary class="fipca-nav__enlace fipca-nav__grupo-resumen">
+        Accesos
+        <svg
+          class="fipca-nav__grupo-icono"
+          viewBox="0 0 16 16"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="m4 6 4 4 4-4" />
+        </svg>
+      </summary>
+      <div class="fipca-nav__submenu">
+        {% if puede_gestionar_usuarios %}
+        <a class="fipca-nav__enlace" href="/usuarios"
+           {% if activo == 'usuarios' %}aria-current="page"{% endif %}>Usuarios</a>
+        {% endif %}
+        {% if puede_gestionar_roles %}
+        <a class="fipca-nav__enlace" href="/roles"
+           {% if activo == 'roles' %}aria-current="page"{% endif %}>Roles</a>
+        {% endif %}
+      </div>
+    </details>
     {% endif %}
-    {% if usuario and usuario.rol == 'admin' %}
-    <a class="fipca-nav__enlace" href="/roles"
-       {% if activo == 'roles' %}aria-current="page"{% endif %}>Roles</a>
+    {% set puede_consultar_bitacora = usuario and 'bitacora:consultar' in usuario.permisos %}
+    {% set puede_consultar_historial_global = usuario and 'consultar_historial_busquedas_global' in usuario.permisos %}
+    {% if puede_consultar_bitacora or puede_consultar_historial_global %}
+    <details
+      id="submenu-actividad"
+      class="fipca-nav__grupo{% if activo in ['bitacora', 'historial-busquedas'] %} fipca-nav__grupo--activo{% endif %}"
+      {% if activo in ['bitacora', 'historial-busquedas'] %}open{% endif %}
+    >
+      <summary class="fipca-nav__enlace fipca-nav__grupo-resumen">
+        Actividad
+        <svg
+          class="fipca-nav__grupo-icono"
+          viewBox="0 0 16 16"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="m4 6 4 4 4-4" />
+        </svg>
+      </summary>
+      <div class="fipca-nav__submenu">
+        {% if puede_consultar_bitacora %}
+        <a class="fipca-nav__enlace" href="/bitacora"
+           {% if activo == 'bitacora' %}aria-current="page"{% endif %}>Bitácora</a>
+        {% endif %}
+        {% if puede_consultar_historial_global %}
+        <a class="fipca-nav__enlace" href="/historial-busquedas"
+           {% if activo == 'historial-busquedas' %}aria-current="page"{% endif %}>Historial de búsquedas</a>
+        {% endif %}
+      </div>
+    </details>
     {% endif %}
-    {% if usuario and 'bitacora:consultar' in usuario.permisos %}
-    <a class="fipca-nav__enlace" href="/bitacora"
-       {% if activo == 'bitacora' %}aria-current="page"{% endif %}>Bitácora</a>
-    {% endif %}
-    {% if usuario and 'consultar_historial_busquedas_global' in usuario.permisos %}
-    <a class="fipca-nav__enlace" href="/historial-busquedas"
-       {% if activo == 'historial-busquedas' %}aria-current="page"{% endif %}>Historial de búsquedas</a>
-    {% endif %}
-    <a class="fipca-nav__enlace" href="/perfil"
-       {% if activo == 'perfil' %}aria-current="page"{% endif %}>Perfil</a>
-    <a class="fipca-nav__enlace" href="/configuracion"
-       {% if activo == 'configuracion' %}aria-current="page"{% endif %}>Configuración</a>
   </nav>
 
   <div class="fipca-nav__usuario">

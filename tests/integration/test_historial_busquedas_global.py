@@ -108,7 +108,9 @@ class TestAutorizacion:
 
         assert respuesta.status_code == 303
         assert respuesta.headers["location"] == "/dashboard"
-        assert 'href="/historial-busquedas"' not in cliente.get("/dashboard").text
+        pagina_dashboard = cliente.get("/dashboard")
+        assert 'href="/historial-busquedas"' not in pagina_dashboard.text
+        assert 'id="submenu-actividad"' not in pagina_dashboard.text
 
     def test_pagina_visible_para_autorizado(self, cliente, auditor):
         _login_cookie(cliente, auditor)
@@ -117,6 +119,8 @@ class TestAutorizacion:
 
         assert respuesta.status_code == 200
         assert "Historial de búsquedas" in respuesta.text
+        assert 'id="submenu-actividad"' in respuesta.text
+        assert 'href="/bitacora"' not in respuesta.text
         assert 'id="tabla-historial-global"' in respuesta.text
         assert 'data-tour="historial-global-eventos"' in respuesta.text
         tramo = respuesta.text.split('href="/historial-busquedas"', 1)[1][:180]

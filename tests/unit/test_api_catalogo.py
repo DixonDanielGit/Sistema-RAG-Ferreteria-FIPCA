@@ -202,6 +202,49 @@ def test_modelo_ordena_todas_las_coincidencias_antes_de_paginar(monkeypatch):
     assert parametros[-2:] == (2, 4)
 
 
+def test_modelo_combina_filtros_de_producto_y_proveedor_con_and(monkeypatch):
+    consultas = []
+
+    class CursorFalso:
+        def execute(self, consulta, parametros=()):
+            consultas.append((" ".join(consulta.split()), parametros))
+
+        def fetchone(self):
+            return {"total": 3}
+
+        def fetchall(self):
+            return [{"id": 8, "nombre": "Producto de prueba"}]
+
+    @contextmanager
+    def cursor_falso(*, commit):
+        assert commit is False
+        yield CursorFalso()
+
+    monkeypatch.setattr(inventario_model, "cursor_rag", cursor_falso)
+
+    filas, total = inventario_model.filtrar_productos_catalogo(
+        "xyz", "acme", 2, 4
+    )
+
+    filtro = (
+        *inventario_model.expandir_consulta("xyz"),
+        *(["%xyz%"] * 5),
+        "%acme%",
+    )
+    assert total == 3
+    assert filas == [{"id": 8, "nombre": "Producto de prueba"}]
+    assert "concat_ws" in consultas[0][0]
+    assert "p.nombre, p.codigo, p.marca, p.descripcion, c.nombre" in consultas[0][0]
+    assert "pr.nombre ILIKE %s" in consultas[0][0]
+    assert "AND pr.nombre ILIKE %s" in consultas[1][0]
+    condicion_producto = consultas[0][0].split("WHERE", 1)[1].split(
+        "AND pr.nombre ILIKE", 1
+    )[0]
+    assert "pr.nombre" not in condicion_producto
+    assert consultas[0][1] == filtro
+    assert consultas[1][1] == (*filtro, 2, 4)
+
+
 def test_modelo_no_consulta_pagina_mas_alla_del_total(monkeypatch):
     consultas = []
 

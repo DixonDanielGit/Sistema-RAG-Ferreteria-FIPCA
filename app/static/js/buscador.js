@@ -11,14 +11,33 @@
 
   var formulario = document.getElementById("form-buscador");
   var entrada = document.getElementById("consulta-buscador");
-  if (!formulario || !entrada) return;
+  var entradaProveedor = document.getElementById("proveedor-buscador");
+  var botonLimpiar = document.getElementById("boton-limpiar-filtros");
+  if (!formulario || !entrada || !entradaProveedor) return;
 
   var contenedorHistorial = document.getElementById("contenedor-historial-buscador");
-  var panelHistorial = document.getElementById("panel-historial-buscador");
-  var listaHistorial = document.getElementById("lista-historial-buscador");
-  var vacioHistorial = document.getElementById("historial-vacio-buscador");
+  var panelHistorialProducto = document.getElementById(
+    "panel-historial-producto"
+  );
+  var panelHistorialProveedor = document.getElementById(
+    "panel-historial-proveedor"
+  );
+  var listaHistorialProducto = document.getElementById(
+    "lista-historial-producto"
+  );
+  var listaHistorialProveedor = document.getElementById(
+    "lista-historial-proveedor"
+  );
+  var vacioHistorialProducto = document.getElementById(
+    "vacio-historial-producto"
+  );
+  var vacioHistorialProveedor = document.getElementById(
+    "vacio-historial-proveedor"
+  );
   var estadoHistorial = document.getElementById("estado-historial-buscador");
-  var botonBorrarHistorial = document.getElementById("boton-borrar-historial");
+  var botonesBorrarHistorial = document.querySelectorAll(
+    "[data-borrar-historial]"
+  );
   var error = document.getElementById("error-buscador");
   var resumen = document.getElementById("resumen-buscador");
   var contenedor = document.getElementById("contenedor-resultados");
@@ -71,7 +90,7 @@
   var detalleActual = null;
   var historialBusquedas = [];
   var historialCargado = false;
-  var historialAbierto = false;
+  var historialActivo = null;
   var revisionHistorial = 0;
   /* Tipo del catalogo de origen que se va a abrir (pdf/xlsx). */
   var origenTipo = null;
@@ -95,6 +114,38 @@
       .toLocaleLowerCase();
   }
 
+  function etiquetaFiltros(producto, proveedor) {
+    if (producto && proveedor) {
+      return "Producto: " + producto + " | Proveedor: " + proveedor;
+    }
+    if (producto) return "Producto: " + producto;
+    return "Proveedor: " + proveedor;
+  }
+
+  function filtrosDeHistorial(consulta) {
+    var prefijoProducto = "Producto: ";
+    var prefijoProveedor = "Proveedor: ";
+    var separador = " | Proveedor: ";
+    if (consulta.indexOf(prefijoProducto) === 0) {
+      var texto = consulta.slice(prefijoProducto.length);
+      var posicionProveedor = texto.lastIndexOf(separador);
+      if (posicionProveedor >= 0) {
+        return {
+          producto: texto.slice(0, posicionProveedor),
+          proveedor: texto.slice(posicionProveedor + separador.length),
+        };
+      }
+      return { producto: texto, proveedor: "" };
+    }
+    if (consulta.indexOf(prefijoProveedor) === 0) {
+      return {
+        producto: "",
+        proveedor: consulta.slice(prefijoProveedor.length),
+      };
+    }
+    return { producto: consulta, proveedor: "" };
+  }
+
   function mostrarEstadoHistorial(mensaje, tipo) {
     if (!estadoHistorial) return;
     estadoHistorial.textContent = mensaje || "";
@@ -102,38 +153,84 @@
     estadoHistorial.hidden = !mensaje;
   }
 
-  function actualizarPanelHistorial() {
-    if (!panelHistorial || !listaHistorial) return;
+  function obtenerEntradasHistorial(tipo) {
+    var entradaActiva = tipo === "producto" ? entrada : entradaProveedor;
+    var filtro = claveHistorial(entradaActiva.value);
+    var coincidencias = [];
+    var claves = Object.create(null);
+    var total = 0;
 
-    listaHistorial.replaceChildren();
-    var filtro = claveHistorial(entrada.value);
-    var coincidencias = historialBusquedas.filter(function (consulta) {
-      return !filtro || claveHistorial(consulta).includes(filtro);
+    historialBusquedas.forEach(function (consulta) {
+      var filtros = filtrosDeHistorial(consulta);
+      var valor = tipo === "producto" ? filtros.producto : filtros.proveedor;
+      var clave = claveHistorial(valor);
+      if (!clave) return;
+      total += 1;
+      if (filtro && !clave.includes(filtro)) return;
+      if (claves[clave]) return;
+      claves[clave] = true;
+      coincidencias.push({ consulta: consulta, valor: valor });
     });
 
-    coincidencias.forEach(function (consulta) {
+    return { total: total, coincidencias: coincidencias };
+  }
+
+  function renderizarHistorial(tipo, panel, lista, vacio) {
+    if (!panel || !lista) return false;
+
+    var datos = obtenerEntradasHistorial(tipo);
+    lista.replaceChildren();
+    datos.coincidencias.forEach(function (entradaHistorial) {
       var fila = document.createElement("li");
       var opcion = document.createElement("button");
       opcion.className = "buscador__historial-opcion";
       opcion.type = "button";
-      opcion.dataset.busquedaHistorial = consulta;
-      opcion.textContent = consulta;
-      opcion.setAttribute("aria-label", "Buscar de nuevo: " + consulta);
+      opcion.dataset.busquedaHistorial = entradaHistorial.consulta;
+      opcion.dataset.filtroHistorial = tipo;
+      opcion.textContent = entradaHistorial.valor;
+      opcion.setAttribute(
+        "aria-label",
+        "Usar " +
+          entradaHistorial.valor +
+          " como filtro de " +
+          (tipo === "producto" ? "producto" : "proveedor")
+      );
       fila.appendChild(opcion);
-      listaHistorial.appendChild(fila);
+      lista.appendChild(fila);
     });
 
-    if (vacioHistorial) {
-      vacioHistorial.textContent = historialBusquedas.length
-        ? "No hay búsquedas recientes que coincidan."
-        : "Todavía no hay búsquedas recientes.";
-      vacioHistorial.hidden = coincidencias.length > 0;
+    if (vacio) {
+      vacio.textContent =
+        "No hay búsquedas de " +
+        (tipo === "producto" ? "productos" : "proveedores") +
+        " que coincidan.";
+      vacio.hidden = datos.coincidencias.length > 0;
     }
 
     var visible =
-      historialAbierto && historialCargado && historialBusquedas.length > 0;
-    panelHistorial.hidden = !visible;
-    entrada.setAttribute("aria-expanded", visible ? "true" : "false");
+      historialActivo === tipo && historialCargado && datos.total > 0;
+    panel.hidden = !visible;
+    return visible;
+  }
+
+  function actualizarPanelHistorial() {
+    var productoVisible = renderizarHistorial(
+      "producto",
+      panelHistorialProducto,
+      listaHistorialProducto,
+      vacioHistorialProducto
+    );
+    var proveedorVisible = renderizarHistorial(
+      "proveedor",
+      panelHistorialProveedor,
+      listaHistorialProveedor,
+      vacioHistorialProveedor
+    );
+    entrada.setAttribute("aria-expanded", productoVisible ? "true" : "false");
+    entradaProveedor.setAttribute(
+      "aria-expanded",
+      proveedorVisible ? "true" : "false"
+    );
   }
 
   function actualizarHistorialLocal(consulta, guardado) {
@@ -191,6 +288,8 @@
   }
 
   async function borrarHistorial() {
+    var entradaRetorno =
+      historialActivo === "proveedor" ? entradaProveedor : entrada;
     if (!window.Swal || typeof window.Swal.fire !== "function") {
       mostrarEstadoHistorial(
         "No se pudo cargar la confirmación para borrar el historial.",
@@ -217,7 +316,9 @@
     });
     if (!confirmacion.isConfirmed) return;
 
-    if (botonBorrarHistorial) botonBorrarHistorial.disabled = true;
+    botonesBorrarHistorial.forEach(function (boton) {
+      boton.disabled = true;
+    });
     try {
       await Fipca.pedir("/api/v1/inventario/busqueda/historial", {
         metodo: "DELETE",
@@ -225,17 +326,19 @@
       historialBusquedas = [];
       historialCargado = true;
       revisionHistorial += 1;
-      historialAbierto = false;
+      historialActivo = null;
       actualizarPanelHistorial();
       mostrarEstadoHistorial("Se borró el historial de búsquedas.", "exito");
-      entrada.focus();
+      entradaRetorno.focus();
     } catch (falla) {
       mostrarEstadoHistorial(
         "No se pudo borrar el historial. " + falla.message,
         "error"
       );
     } finally {
-      if (botonBorrarHistorial) botonBorrarHistorial.disabled = false;
+      botonesBorrarHistorial.forEach(function (boton) {
+        boton.disabled = false;
+      });
     }
   }
 
@@ -1146,9 +1249,15 @@
     );
   }
 
-  function buscar(consulta, pagina, registrar) {
+  function buscar(consulta, pagina, registrar, proveedor) {
+    consulta = String(consulta || "").trim();
+    proveedor =
+      proveedor === undefined
+        ? entradaProveedor.value.trim()
+        : String(proveedor || "").trim();
     pagina = pagina || 1;
     var registrarEvento = registrar !== false;
+    var criterio = etiquetaFiltros(consulta, proveedor);
     modoCatalogo = false;
     ocultar(paginacion);
     if (botonCatalogo) botonCatalogo.disabled = false;
@@ -1162,8 +1271,10 @@
         LIMITE +
         "&pagina=" +
         encodeURIComponent(pagina) +
-        "&consulta=" +
+        "&producto=" +
         encodeURIComponent(consulta) +
+        "&proveedor=" +
+        encodeURIComponent(proveedor) +
         "&registrar_historial_global=" +
         (registrarEvento ? "1" : "0") +
         parametrosOrden()
@@ -1175,12 +1286,16 @@
         }
         ocultar(cargando);
         actualizarHistorialLocal(
-          datos.consulta || consulta,
+          datos.consulta || criterio,
           datos.historial_guardado
         );
         var milisegundos = Math.max(1, Date.now() - inicio);
         if (!datos.productos || datos.productos.length === 0) {
-          pintarSinCoincidencias(datos, milisegundos, consulta);
+          pintarSinCoincidencias(
+            datos,
+            milisegundos,
+            datos.consulta || criterio
+          );
           return;
         }
         pintarResultados(datos, milisegundos);
@@ -1201,6 +1316,7 @@
     if (modoCatalogo && botonCatalogo) botonCatalogo.disabled = true;
     var inicio = Date.now();
     var consulta = entrada.value.trim();
+    var proveedor = entradaProveedor.value.trim();
     var ruta = modoCatalogo
       ? "/api/v1/inventario/catalogo?limite=" +
         LIMITE +
@@ -1211,8 +1327,10 @@
         LIMITE +
         "&pagina=" +
         encodeURIComponent(pagina) +
-        "&consulta=" +
+        "&producto=" +
         encodeURIComponent(consulta) +
+        "&proveedor=" +
+        encodeURIComponent(proveedor) +
         "&registrar_historial_global=0" +
         parametrosOrden();
 
@@ -1225,7 +1343,7 @@
           pintarCatalogo(datos, Math.max(1, Date.now() - inicio));
         } else {
           actualizarHistorialLocal(
-            datos.consulta || consulta,
+            datos.consulta || etiquetaFiltros(consulta, proveedor),
             datos.historial_guardado
           );
           if (datos.productos.length) {
@@ -1234,7 +1352,7 @@
             pintarSinCoincidencias(
               datos,
               Math.max(1, Date.now() - inicio),
-              consulta
+              datos.consulta || etiquetaFiltros(consulta, proveedor)
             );
           }
         }
@@ -1286,8 +1404,8 @@
     actualizarOrdenVisual();
     if (modoCatalogo) {
       cargarPagina(1);
-    } else if (entrada.value.trim()) {
-      buscar(entrada.value.trim(), 1, false);
+    } else if (entrada.value.trim() || entradaProveedor.value.trim()) {
+      buscar(entrada.value.trim(), 1, false, entradaProveedor.value.trim());
     }
   }
 
@@ -1309,16 +1427,20 @@
     }
   }
 
-  function programar(consulta) {
+  function programar() {
     cancelarPendiente();
     temporizador = setTimeout(function () {
       temporizador = null;
-      buscar(consulta);
+      buscar(entrada.value.trim(), 1, true, entradaProveedor.value.trim());
     }, RETRASO_MS);
   }
 
   entrada.addEventListener("focus", function () {
-    historialAbierto = true;
+    historialActivo = "producto";
+    actualizarPanelHistorial();
+  });
+  entradaProveedor.addEventListener("focus", function () {
+    historialActivo = "proveedor";
     actualizarPanelHistorial();
   });
 
@@ -1332,7 +1454,7 @@
       }
       window.setTimeout(function () {
         if (!contenedorHistorial.contains(document.activeElement)) {
-          historialAbierto = false;
+          historialActivo = null;
           actualizarPanelHistorial();
         }
       }, 0);
@@ -1340,17 +1462,31 @@
 
     contenedorHistorial.addEventListener("keydown", function (evento) {
       if (evento.key === "Escape") {
-        historialAbierto = false;
+        var tipoActivo = historialActivo;
+        historialActivo = null;
         actualizarPanelHistorial();
-        if (evento.target !== entrada) entrada.focus();
+        if (evento.target !== entrada && evento.target !== entradaProveedor) {
+          (tipoActivo === "proveedor" ? entradaProveedor : entrada).focus();
+        }
         evento.preventDefault();
         return;
       }
-      if (evento.target === entrada && evento.key === "ArrowDown") {
-        var primeraOpcion = listaHistorial
-          ? listaHistorial.querySelector("button")
+      if (
+        evento.key === "ArrowDown" &&
+        (evento.target === entrada || evento.target === entradaProveedor)
+      ) {
+        var listaActiva =
+          historialActivo === "proveedor"
+            ? listaHistorialProveedor
+            : listaHistorialProducto;
+        var panelActivo =
+          historialActivo === "proveedor"
+            ? panelHistorialProveedor
+            : panelHistorialProducto;
+        var primeraOpcion = listaActiva
+          ? listaActiva.querySelector("button")
           : null;
-        if (primeraOpcion) {
+        if (panelActivo && !panelActivo.hidden && primeraOpcion) {
           primeraOpcion.focus();
           evento.preventDefault();
         }
@@ -1358,63 +1494,98 @@
     });
   }
 
-  if (listaHistorial) {
-    listaHistorial.addEventListener("click", function (evento) {
-      if (!(evento.target instanceof Element)) return;
-      var opcion = evento.target.closest("[data-busqueda-historial]");
-      if (!opcion || !listaHistorial.contains(opcion)) return;
-      var consulta = opcion.getAttribute("data-busqueda-historial");
-      if (!consulta) return;
+  function seleccionarHistorial(evento, lista, tipo) {
+    if (!(evento.target instanceof Element)) return;
+    var opcion = evento.target.closest("[data-busqueda-historial]");
+    if (!opcion || !lista.contains(opcion)) return;
+    var consulta = opcion.getAttribute("data-busqueda-historial");
+    if (!consulta) return;
+    var filtros = filtrosDeHistorial(consulta);
+    if (tipo === "producto") {
+      entrada.value = filtros.producto;
+    } else {
+      entradaProveedor.value = filtros.proveedor;
+    }
+    cancelarPendiente();
+    modoCatalogo = false;
+    ocultar(paginacion);
+    if (botonCatalogo) botonCatalogo.disabled = false;
+    buscar(entrada.value.trim(), 1, true, entradaProveedor.value.trim());
+    (tipo === "producto" ? entrada : entradaProveedor).focus();
+    historialActivo = null;
+    actualizarPanelHistorial();
+  }
 
-      entrada.value = consulta;
-      cancelarPendiente();
-      modoCatalogo = false;
-      ocultar(paginacion);
-      if (botonCatalogo) botonCatalogo.disabled = false;
-      buscar(consulta);
-      entrada.focus();
-      historialAbierto = false;
-      actualizarPanelHistorial();
+  if (listaHistorialProducto) {
+    listaHistorialProducto.addEventListener("click", function (evento) {
+      seleccionarHistorial(evento, listaHistorialProducto, "producto");
+    });
+  }
+  if (listaHistorialProveedor) {
+    listaHistorialProveedor.addEventListener("click", function (evento) {
+      seleccionarHistorial(evento, listaHistorialProveedor, "proveedor");
     });
   }
 
-  if (botonBorrarHistorial) {
-    botonBorrarHistorial.addEventListener("click", borrarHistorial);
-  }
+  botonesBorrarHistorial.forEach(function (boton) {
+    boton.addEventListener("click", borrarHistorial);
+  });
 
-  entrada.addEventListener("input", function () {
-    var consulta = entrada.value.trim();
+  function alCambiarFiltro() {
+    var producto = entrada.value.trim();
+    var proveedor = entradaProveedor.value.trim();
     cancelarPendiente();
     peticion += 1;
     modoCatalogo = false;
     actualizarPanelHistorial();
     ocultar(paginacion);
     if (botonCatalogo) botonCatalogo.disabled = false;
-    if (consulta.length < MINIMO_BUSQUEDA) {
+    if (producto.length < MINIMO_BUSQUEDA && !proveedor) {
       mostrarReposo();
       return;
     }
-    programar(consulta);
-  });
+    programar();
+  }
+
+  entrada.addEventListener("input", alCambiarFiltro);
+  entradaProveedor.addEventListener("input", alCambiarFiltro);
 
   formulario.addEventListener("submit", function (evento) {
     evento.preventDefault();
-    var consulta = entrada.value.trim();
-    if (consulta.length < MINIMO_BUSQUEDA) {
-      mostrarError("Escriba al menos " + MINIMO_BUSQUEDA + " carácter para buscar.");
+    var producto = entrada.value.trim();
+    var proveedor = entradaProveedor.value.trim();
+    if (producto.length < MINIMO_BUSQUEDA && !proveedor) {
+      mostrarError("Escriba un producto o un proveedor para buscar.");
       entrada.focus();
       return;
     }
     cancelarPendiente();
-    historialAbierto = false;
+    historialActivo = null;
     actualizarPanelHistorial();
-    buscar(consulta);
+    buscar(producto, 1, true, proveedor);
   });
+
+  if (botonLimpiar) {
+    botonLimpiar.addEventListener("click", function () {
+      cancelarPendiente();
+      peticion += 1;
+      entrada.value = "";
+      entradaProveedor.value = "";
+      modoCatalogo = false;
+      historialActivo = null;
+      actualizarPanelHistorial();
+      ocultar(paginacion);
+      mostrarError("");
+      mostrarReposo();
+      entrada.focus();
+    });
+  }
 
   if (botonCatalogo) {
     botonCatalogo.addEventListener("click", function () {
       cancelarPendiente();
       entrada.value = "";
+      entradaProveedor.value = "";
       modoCatalogo = true;
       cargarPagina(1);
     });
@@ -1442,8 +1613,8 @@
       cancelarPendiente();
       if (modoCatalogo) {
         cargarPagina(1);
-      } else if (entrada.value.trim()) {
-        buscar(entrada.value.trim(), 1, false);
+      } else if (entrada.value.trim() || entradaProveedor.value.trim()) {
+        buscar(entrada.value.trim(), 1, false, entradaProveedor.value.trim());
       }
     });
   }
@@ -1468,6 +1639,7 @@
   document.querySelectorAll("[data-buscar]").forEach(function (atajo) {
     atajo.addEventListener("click", function () {
       entrada.value = atajo.getAttribute("data-buscar") || "";
+      entradaProveedor.value = "";
       cancelarPendiente();
       modoCatalogo = false;
       ocultar(paginacion);
@@ -1483,8 +1655,8 @@
     cancelarPendiente();
     if (modoCatalogo) {
       cargarPagina(paginaActual);
-    } else if (entrada.value.trim()) {
-      buscar(entrada.value.trim(), 1, false);
+    } else if (entrada.value.trim() || entradaProveedor.value.trim()) {
+      buscar(entrada.value.trim(), 1, false, entradaProveedor.value.trim());
     }
   });
 
@@ -1495,8 +1667,8 @@
     cancelarPendiente();
     if (modoCatalogo) {
       cargarPagina(paginaActual);
-    } else if (entrada.value.trim()) {
-      buscar(entrada.value.trim(), 1, false);
+    } else if (entrada.value.trim() || entradaProveedor.value.trim()) {
+      buscar(entrada.value.trim(), 1, false, entradaProveedor.value.trim());
     }
   });
 
@@ -1546,11 +1718,17 @@
     });
   }
   var parametros = new URLSearchParams(window.location.search);
-  var consultaInicial = (parametros.get("consulta") || "").trim();
-  if (consultaInicial) {
+  var consultaInicial = (
+    parametros.get("producto") ||
+    parametros.get("consulta") ||
+    ""
+  ).trim();
+  var proveedorInicial = (parametros.get("proveedor") || "").trim();
+  if (consultaInicial || proveedorInicial) {
     entrada.value = consultaInicial.slice(0, 200);
+    entradaProveedor.value = proveedorInicial.slice(0, 200);
     modoCatalogo = false;
-    buscar(entrada.value);
+    buscar(entrada.value, 1, true, entradaProveedor.value);
   }
 
   if (cerrarDetalle && dialogoDetalle) {

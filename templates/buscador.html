@@ -12,7 +12,7 @@ servidor devuelve. -#}
     <div class="chat__cabecera">
       <div>
         <h1>Buscador comercial</h1>
-        <p>Nombre, código, marca, proveedor o categoría del catálogo</p>
+        <p>Filtre por producto, proveedor o ambos a la vez</p>
       </div>
       <div class="chat__acciones">
         <button
@@ -78,69 +78,134 @@ servidor devuelve. -#}
           class="accion__formulario buscador__formulario"
           id="form-buscador"
           role="search"
+          data-tour="buscador-filtros"
           novalidate
         >
-          <label class="visually-hidden" for="consulta-buscador">
-            Buscar productos en el catálogo
-          </label>
-          <input
-            class="accion__campo buscador__entrada"
-            type="search"
-            id="consulta-buscador"
-            name="consulta"
-            maxlength="200"
-            placeholder="Ej.: manguera de riego, M1660, taladro…"
-            autocomplete="off"
-            aria-describedby="ayuda-buscador error-buscador"
-            aria-controls="lista-historial-buscador"
-            aria-expanded="false"
-            data-tour="buscador-consulta"
-          />
-          <button
-            class="btn-fipca buscador__boton"
-            type="submit"
-            id="boton-buscador"
-          >
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              width="28"
-              height="28"
-              fill="currentColor"
-              class="bi bi-search"
-              viewBox="0 0 16 16"
-            >
-              <path
-                d="M11.742 10.344a6.5 6.5 0 1 0-1.397 1.398h-.001q.044.06.098.115l3.85 3.85a1 1 0 0 1 1.415-1.414l-3.85-3.85a1 1 0 0 1-.115-.1zM12 6.5a5.5 5.5 0 1 1-11 0 5.5 5.5 0 0 1 11 0"
-              />
-            </svg>
-          </button>
-        </form>
-        <section
-          class="buscador__historial"
-          id="panel-historial-buscador"
-          aria-label="Búsquedas recientes"
-          hidden
-        >
-          <div class="buscador__historial-cabecera">
-            <span>Búsquedas recientes</span>
+          <div class="buscador__filtros">
+            <div class="buscador__filtro-contenedor">
+              <label class="buscador__filtro" for="consulta-buscador">
+                <span>Producto</span>
+                <input
+                  class="accion__campo buscador__entrada"
+                  type="search"
+                  id="consulta-buscador"
+                  name="producto"
+                  maxlength="200"
+                  placeholder="Nombre o código"
+                  autocomplete="off"
+                  aria-describedby="ayuda-buscador error-buscador"
+                  aria-controls="lista-historial-producto"
+                  aria-expanded="false"
+                  data-tour="buscador-consulta"
+                />
+              </label>
+              <section
+                class="buscador__historial"
+                id="panel-historial-producto"
+                aria-label="Historial de productos"
+                hidden
+              >
+                <div class="buscador__historial-cabecera">
+                  <span>Búsquedas de productos</span>
+                  <button
+                    class="buscador__historial-borrar"
+                    type="button"
+                    data-borrar-historial
+                    title="Borrar todo el historial de búsquedas"
+                    aria-label="Borrar todo el historial de búsquedas"
+                  >
+                    Borrar todo
+                  </button>
+                </div>
+                <ul
+                  class="buscador__historial-lista"
+                  id="lista-historial-producto"
+                ></ul>
+                <p
+                  class="buscador__historial-vacio"
+                  id="vacio-historial-producto"
+                  hidden
+                ></p>
+              </section>
+            </div>
+            <div class="buscador__filtro-contenedor">
+              <label class="buscador__filtro" for="proveedor-buscador">
+                <span>Proveedor</span>
+                <input
+                  class="accion__campo buscador__entrada"
+                  type="search"
+                  id="proveedor-buscador"
+                  name="proveedor"
+                  maxlength="200"
+                  placeholder="Nombre"
+                  autocomplete="off"
+                  aria-describedby="error-buscador"
+                  aria-controls="lista-historial-proveedor"
+                  aria-expanded="false"
+                  data-tour="buscador-proveedor"
+                />
+              </label>
+              <section
+                class="buscador__historial"
+                id="panel-historial-proveedor"
+                aria-label="Historial de proveedores"
+                hidden
+              >
+                <div class="buscador__historial-cabecera">
+                  <span>Búsquedas de proveedores</span>
+                  <button
+                    class="buscador__historial-borrar"
+                    type="button"
+                    data-borrar-historial
+                    title="Borrar todo el historial de búsquedas"
+                    aria-label="Borrar todo el historial de búsquedas"
+                  >
+                    Borrar todo
+                  </button>
+                </div>
+                <ul
+                  class="buscador__historial-lista"
+                  id="lista-historial-proveedor"
+                ></ul>
+                <p
+                  class="buscador__historial-vacio"
+                  id="vacio-historial-proveedor"
+                  hidden
+                ></p>
+              </section>
+            </div>
+          </div>
+          <div class="buscador__acciones">
             <button
-              class="buscador__historial-borrar"
-              type="button"
-              id="boton-borrar-historial"
+              class="btn-fipca buscador__boton"
+              type="submit"
+              id="boton-buscador"
+              title="Buscar en el catálogo"
+              aria-label="Buscar en el catálogo"
             >
-              Borrar historial
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                width="20"
+                height="20"
+                fill="currentColor"
+                viewBox="0 0 16 16"
+                aria-hidden="true"
+              >
+                <path
+                  d="M11.742 10.344a6.5 6.5 0 1 0-1.397 1.398h-.001q.044.06.098.115l3.85 3.85a1 1 0 0 1 1.415-1.414l-3.85-3.85a1 1 0 0 1-.115-.1zM12 6.5a5.5 5.5 0 1 1-11 0 5.5 5.5 0 0 1 11 0"
+                />
+              </svg>
+            </button>
+            <button
+              class="btn-fipca btn-fipca--fantasma"
+              type="button"
+              id="boton-limpiar-filtros"
+              aria-label="Limpiar los filtros de producto y proveedor"
+            >
+              Limpiar filtros
             </button>
           </div>
-          <ul
-            class="buscador__historial-lista"
-            id="lista-historial-buscador"
-          ></ul>
-          <p
-            class="buscador__historial-vacio"
-            id="historial-vacio-buscador"
-            hidden
-          ></p>
-        </section>
+        </form>
         <p
           class="buscador__historial-estado"
           id="estado-historial-buscador"
@@ -151,7 +216,7 @@ servidor devuelve. -#}
       </div>
 
       <p class="buscador__ayuda" id="ayuda-buscador">
-
+        Complete uno o ambos campos. Si usa los dos, se aplican juntos.
       </p>
 
       <div
@@ -362,7 +427,7 @@ servidor devuelve. -#}
         </svg>
         <h2 id="titulo-vacio-buscador">¿Qué producto necesita?</h2>
         <p id="texto-vacio-buscador">
-          Escriba al menos 1 carácter del nombre, código, marca o proveedor.
+          Escriba un producto, un proveedor o ambos para filtrar el catálogo.
           Responde con productos reales del catálogo: si no existe, lo dice
           claramente.
         </p>

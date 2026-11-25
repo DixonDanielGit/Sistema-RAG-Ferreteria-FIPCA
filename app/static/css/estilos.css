@@ -334,6 +334,66 @@ textarea {
   color: var(--texto);
 }
 
+.fipca-nav__grupo {
+  position: relative;
+  flex: 0 0 auto;
+}
+
+.fipca-nav__grupo-resumen {
+  min-height: 40px;
+  cursor: pointer;
+  list-style: none;
+  white-space: nowrap;
+}
+
+.fipca-nav__grupo-resumen::-webkit-details-marker {
+  display: none;
+}
+
+.fipca-nav__grupo-resumen::marker {
+  content: "";
+}
+
+.fipca-nav__grupo--activo > .fipca-nav__grupo-resumen,
+.fipca-nav__grupo[open] > .fipca-nav__grupo-resumen {
+  background: var(--superficie-alt);
+  color: var(--texto);
+}
+
+.fipca-nav__grupo-icono {
+  width: 14px;
+  height: 14px;
+  flex: 0 0 auto;
+  transition: transform var(--transicion);
+}
+
+.fipca-nav__grupo[open] .fipca-nav__grupo-icono {
+  transform: rotate(180deg);
+}
+
+.fipca-nav__submenu {
+  position: absolute;
+  top: calc(100% + var(--esp-1));
+  right: 0;
+  z-index: 30;
+  display: grid;
+  width: max-content;
+  min-width: 13rem;
+  max-width: min(18rem, calc(100vw - 2rem));
+  gap: var(--esp-1);
+  margin: 0;
+  padding: var(--esp-2);
+  border: 1px solid var(--borde);
+  border-radius: var(--radio-md);
+  background: var(--superficie);
+  box-shadow: var(--sombra-1);
+}
+
+.fipca-nav__submenu .fipca-nav__enlace {
+  width: 100%;
+  min-height: 44px;
+}
+
 .fipca-nav__usuario {
   display: flex;
   flex-direction: column;
@@ -1775,7 +1835,74 @@ body.cuerpo-buscador main {
 }
 
 .buscador__formulario {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 44px;
+  align-items: end;
+  gap: var(--esp-3);
   max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.buscador__formulario:focus-within {
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.buscador__filtros {
+  display: contents;
+}
+
+.buscador__filtro-contenedor {
+  position: relative;
+  min-width: 0;
+}
+
+.buscador__filtro {
+  display: grid;
+  gap: var(--esp-1);
+  min-width: 0;
+  color: var(--texto-suave);
+  font-size: 0.84rem;
+  font-weight: 650;
+}
+
+.buscador__filtro .buscador__entrada {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 var(--esp-3);
+  border: 1px solid var(--borde-fuerte);
+  border-radius: var(--radio-sm);
+  background: var(--superficie);
+}
+
+.buscador__filtro:focus-within .buscador__entrada {
+  border-color: var(--fipca-violeta);
+  box-shadow: 0 0 0 3px var(--anillo);
+}
+
+.buscador__acciones {
+  display: contents;
+}
+
+.buscador__acciones .btn-fipca {
+  min-height: 44px;
+  width: auto;
+}
+
+.buscador__acciones .buscador__boton {
+  display: inline-flex;
+  grid-column: 3;
+  grid-row: 1;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+
+.buscador__acciones #boton-limpiar-filtros {
+  grid-column: 1 / -1;
+  justify-self: start;
 }
 
 .buscador__historial {
@@ -1795,6 +1922,7 @@ body.cuerpo-buscador main {
 
 .buscador__historial-cabecera {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--esp-3);
@@ -3724,6 +3852,10 @@ body.cuerpo-buscador main {
     width: 100%;
   }
 
+  .buscador__acciones .buscador__boton {
+    width: 44px;
+  }
+
   .chat {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -3735,18 +3867,6 @@ body.cuerpo-buscador main {
   .buscador__cuerpo {
     gap: var(--esp-3);
     padding: var(--esp-4) var(--esp-4) var(--esp-6);
-  }
-
-  .buscador__formulario {
-    flex-wrap: wrap;
-  }
-
-  .buscador__entrada {
-    flex-basis: 100%;
-  }
-
-  .buscador__formulario .btn-fipca {
-    width: 100%;
   }
 
   .chat__fuentes-boton {
@@ -3907,6 +4027,38 @@ body.cuerpo-buscador main {
 /* En pantallas de telefono la barra debe mostrar marca, navegacion, tema y
    salida sin desbordarse: se oculta el lema y el enlace a la API. */
 @media (max-width: 640px) {
+  .buscador__formulario {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .buscador__filtros {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--esp-3);
+  }
+
+  .buscador__acciones {
+    display: flex;
+    grid-column: 1 / -1;
+    align-items: center;
+    gap: var(--esp-2);
+  }
+
+  .buscador__acciones .buscador__boton {
+    grid-column: auto;
+    grid-row: auto;
+    flex: 0 0 44px;
+    width: 44px;
+  }
+
+  .buscador__acciones #boton-limpiar-filtros {
+    grid-column: auto;
+    flex: 1 1 auto;
+    justify-self: auto;
+    width: auto;
+  }
+
   .fipca-nav {
     gap: var(--esp-2);
     padding: 4px var(--esp-3);
@@ -4984,7 +5136,8 @@ body.cuerpo-buscador main {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .fipca-nav__linea-menu {
+  .fipca-nav__linea-menu,
+  .fipca-nav__grupo-icono {
     transition: none;
   }
 }
@@ -5027,6 +5180,30 @@ body.cuerpo-buscador main {
   .fipca-nav__enlace {
     min-height: 44px;
     padding: var(--esp-2) var(--esp-3);
+  }
+
+  .fipca-nav__grupo {
+    width: 100%;
+  }
+
+  .fipca-nav__grupo-resumen {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .fipca-nav__submenu {
+    position: static;
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+    margin: var(--esp-1) 0 var(--esp-2);
+    border-radius: var(--radio-sm);
+    background: var(--superficie-alt);
+    box-shadow: none;
+  }
+
+  .fipca-nav__submenu .fipca-nav__enlace {
+    padding-left: var(--esp-4);
   }
 
   .fipca-nav__enlace--api {

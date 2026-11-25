@@ -161,7 +161,7 @@ def archivos(
 @router.get(
     "/busqueda",
     response_model=ResultadoBusqueda,
-    summary="Buscar productos en el catalogo (Full-Text Search)",
+    summary="Buscar productos con texto o filtros de producto y proveedor",
     responses={
         401: {"description": "Sesion no valida"},
         422: {"description": "Consulta vacia o demasiado corta"},
@@ -169,10 +169,20 @@ def archivos(
 )
 def busqueda(
     request: Request,
-    consulta: str = Query(
-        min_length=LONGITUD_MINIMA_BUSQUEDA,
+    consulta: str | None = Query(
+        default=None,
         max_length=LONGITUD_MAXIMA_BUSQUEDA,
-        description="Nombre, codigo, marca, descripcion, proveedor o categoria",
+        description="Consulta general para clientes anteriores",
+    ),
+    producto: str | None = Query(
+        default=None,
+        max_length=LONGITUD_MAXIMA_BUSQUEDA,
+        description="Nombre, codigo, marca, descripcion o categoria",
+    ),
+    proveedor: str | None = Query(
+        default=None,
+        max_length=LONGITUD_MAXIMA_BUSQUEDA,
+        description="Nombre del proveedor",
     ),
     limite: int = Query(
         default=LIMITE_DEFECTO_BUSQUEDA,
@@ -209,27 +219,56 @@ def busqueda(
     no haya coincidencias es un resultado valido, no un error, y el buscador
     jamas inventa productos.
     """
-    limpio = " ".join(consulta.split())
-    if len(limpio) < LONGITUD_MINIMA_BUSQUEDA:
-        raise HTTPException(
-            status_code=422,
-            detail=(
-                f"La busqueda debe tener al menos "
-                f"{LONGITUD_MINIMA_BUSQUEDA} caracteres"
-            ),
+    if consulta is not None:
+        if producto is not None or proveedor is not None:
+            raise HTTPException(
+                status_code=422,
+                detail="Use consulta o los filtros producto/proveedor, no ambos",
+            )
+        limpio = " ".join(consulta.split())
+        if len(limpio) < LONGITUD_MINIMA_BUSQUEDA:
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    f"La busqueda debe tener al menos "
+                    f"{LONGITUD_MINIMA_BUSQUEDA} caracteres"
+                ),
+            )
+        filas, total = inventario_model.buscar_productos_fulltext(
+            limpio,
+            limite,
+            (pagina - 1) * limite,
+            ordenar_por,
+            direccion,
         )
-
-    filas, total = inventario_model.buscar_productos_fulltext(
-        limpio,
-        limite,
-        (pagina - 1) * limite,
-        ordenar_por,
-        direccion,
-    )
+    else:
+        producto_limpio = " ".join((producto or "").split())
+        proveedor_limpio = " ".join((proveedor or "").split())
+        if not producto_limpio and not proveedor_limpio:
+            raise HTTPException(
+                status_code=422,
+                detail="Indique un producto, un proveedor o ambos",
+            )
+        if producto_limpio and proveedor_limpio:
+            limpio = (
+                f"Producto: {producto_limpio} | Proveedor: {proveedor_limpio}"
+            )
+        elif producto_limpio:
+            limpio = f"Producto: {producto_limpio}"
+        else:
+            limpio = f"Proveedor: {proveedor_limpio}"
+        filas, total = inventario_model.filtrar_productos_catalogo(
+            producto_limpio or None,
+            proveedor_limpio or None,
+            limite,
+            (pagina - 1) * limite,
+            ordenar_por,
+            direccion,
+        )
     historial_guardado = True
     try:
         historial_busquedas_model.registrar(int(usuario["id"]), limpio)
-    except (BaseDeDatosNoDisponible, psycopg2.Error):
+    except (BaseDeDatosNoDisponible, psycopg2.Error, ValueError):
         logger.exception(
             "No se pudo guardar el historial de busquedas del usuario %s",
             usuario["id"],

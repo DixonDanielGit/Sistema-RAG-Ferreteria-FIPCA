@@ -1158,6 +1158,97 @@ def buscar_productos_fulltext(
         return list(cursor.fetchall()), total
 
 
+def filtrar_productos_catalogo(
+    producto: str | None,
+    proveedor: str | None,
+    limite: int,
+    desplazamiento: int = 0,
+    ordenar_por: str | None = None,
+    direccion: str = "asc",
+) -> tuple[list[dict[str, Any]], int]:
+    """Filtra productos y proveedores de forma independiente y combinable."""
+    condiciones = ["p.activo"]
+    parametros: list[str] = []
+
+    if producto:
+        variantes = expandir_consulta(producto)
+        consulta_prefijo = _expresion_tsquery_prefijo(variantes)
+        patron = "%" + _escapar_ilike(producto) + "%"
+        condiciones.append(
+            f"""
+            (
+                to_tsvector(
+                    'spanish',
+                    concat_ws(
+                        ' ', p.nombre, p.codigo, p.marca, p.descripcion, c.nombre
+                    )
+                ) @@ ({consulta_prefijo})
+                OR p.nombre ILIKE %s
+                OR p.codigo ILIKE %s
+                OR p.marca ILIKE %s
+                OR p.descripcion ILIKE %s
+                OR c.nombre ILIKE %s
+            )
+            """
+        )
+        parametros.extend(variantes)
+        parametros.extend([patron] * 5)
+
+    if proveedor:
+        condiciones.append("pr.nombre ILIKE %s")
+        parametros.append("%" + _escapar_ilike(proveedor) + "%")
+
+    condicion = " AND ".join(condiciones)
+    orden_sql = _orden_sql_busqueda(
+        ordenar_por, direccion, "p.nombre ASC, p.id ASC"
+    )
+    joins = """
+        FROM productos AS p
+        LEFT JOIN categoria AS c ON c.id_categoria = p.id_categoria
+        LEFT JOIN proveedores AS pr ON pr.id_proveedores = p.id_proveedor
+    """
+
+    with cursor_rag(commit=False) as cursor:
+        cursor.execute(
+            f"SELECT count(*) AS total {joins} WHERE {condicion}",
+            tuple(parametros),
+        )
+        fila = cursor.fetchone()
+        total = int(fila["total"]) if fila else 0
+        if total == 0 or desplazamiento >= total:
+            return [], total
+
+        cursor.execute(
+            f"""
+            SELECT p.id, p.codigo, p.nombre, p.marca,
+                   c.nombre AS categoria, pr.nombre AS proveedor,
+                   COALESCE(pr.telefono, a.vendedor_telefono)
+                       AS proveedor_telefono,
+                   pr.correo AS proveedor_correo,
+                   COALESCE(pr.vendedor, a.vendedor_nombre)
+                       AS proveedor_vendedor,
+                   COALESCE(pr.telefono_vendedor, a.vendedor_telefono)
+                       AS proveedor_telefono_vendedor,
+                   COALESCE(pr.correo_vendedor, a.vendedor_correo)
+                       AS proveedor_correo_vendedor,
+                   p.descripcion, p.presentacion,
+                   p.precio, p.iva, p.descuentos, p.stock, p.moneda,
+                   (SELECT o.iva_incluido
+                      FROM producto_proveedor AS o
+                     WHERE o.id_producto = p.id
+                     ORDER BY o.es_preferido DESC, o.precio ASC
+                     LIMIT 1) AS iva_incluido
+              {joins}
+              LEFT JOIN archivos_subidos AS a ON a.id_archivo = p.id_archivo
+             WHERE {condicion}
+             ORDER BY {orden_sql}
+             LIMIT %s OFFSET %s
+            """,
+            (*parametros, limite, desplazamiento),
+        )
+        return list(cursor.fetchall()), total
+
+
 def obtener_detalle_producto(id_producto: int) -> dict[str, Any] | None:
     """Consulta la ficha, proveedor, catalogo de origen y ofertas activas."""
     fila = consultar_uno(
