@@ -39,6 +39,12 @@ ENV TZ=America/Caracas
 COPY requirements.txt ./
 RUN pip install --default-timeout=300 --no-cache-dir -r requirements.txt
 
+# Recursos lingueisticos en español preparados durante el build.
+# Nunca se descargan al arrancar la API.
+ENV NLTK_DATA=/app/nltk_data
+COPY scripts/preparar_recursos_nlp.py ./scripts/preparar_recursos_nlp.py
+RUN python scripts/preparar_recursos_nlp.py
+
 # Codigo, plantillas y estaticos. El entrypoint resuelve las plantillas en la
 # raiz del proyecto (/app/templates) y los estaticos dentro del paquete.
 COPY app ./app

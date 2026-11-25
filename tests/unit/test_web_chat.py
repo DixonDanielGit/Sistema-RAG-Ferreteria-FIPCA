@@ -56,7 +56,7 @@ def test_chat_con_sesion_muestra_interfaz_sin_simular_respuesta(monkeypatch):
     assert 'id="boton-nueva-conversacion"' in html
     assert 'data-tour-start="chat"' in html
     assert "Integración pendiente" in html
-    assert "Aún no hay conversaciones guardadas." in html
+    assert "Las conversaciones se conservan en esta cuenta." in html
     assert "no se enviará ni se guardará" in html
     assert "/static/js/chat.js" in html
     assert "No se envió la consulta" not in html

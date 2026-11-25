@@ -254,6 +254,32 @@ def test_migracion_21_0_coincide_con_el_historial_central():
     assert '"21_0": ("database_url_usuarios", "ferreteria_usuarios")' in aplicador
 
 
+def test_migracion_22_0_coincide_con_el_chat_privado():
+    raiz = Path(__file__).resolve().parents[2]
+    esquema = (raiz / "init.sql").read_text(encoding="utf-8").lower()
+    migracion = (raiz / "scripts" / "migracion_22_0.sql").read_text(
+        encoding="utf-8"
+    ).lower()
+    aplicador = (raiz / "scripts" / "aplicar_migracion.py").read_text(
+        encoding="utf-8"
+    )
+
+    for fragmento in (
+        "create table chat_conversaciones",
+        "create table chat_mensajes",
+        "on delete cascade",
+        "grant select, insert, update, delete on chat_conversaciones",
+        "grant select, insert, update, delete on chat_mensajes",
+    ):
+        assert fragmento in esquema
+
+    assert "create table if not exists chat_conversaciones" in migracion
+    assert "create table if not exists chat_mensajes" in migracion
+    assert "idx_chat_conversaciones_usuario" in migracion
+    assert "idx_chat_mensajes_conversacion" in migracion
+    assert '"22_0": ("database_url_usuarios", "ferreteria_usuarios")' in aplicador
+
+
 def test_migracion_17_0_agrega_la_ubicacion_del_producto():
     """El visor necesita saber la pagina (PDF) o la hoja/fila (XLSX)."""
     raiz = Path(__file__).resolve().parents[2]

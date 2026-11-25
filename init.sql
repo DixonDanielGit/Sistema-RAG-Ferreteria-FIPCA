@@ -722,6 +722,37 @@ CREATE TABLE historial_busquedas (
 CREATE INDEX idx_historial_busquedas_recientes
     ON historial_busquedas (id_usuario, consultada_en DESC, id_historial DESC);
 
+-- Conversaciones privadas del asistente comercial. Solo pertenecen a su cuenta.
+CREATE TABLE chat_conversaciones (
+    id_conversacion BIGSERIAL PRIMARY KEY,
+    id_usuario INT NOT NULL,
+    titulo VARCHAR(120) NOT NULL CHECK (length(trim(titulo)) > 0),
+    creada_en TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    actualizada_en TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT fk_chat_conversaciones_usuario
+        FOREIGN KEY (id_usuario) REFERENCES usuarios(id)
+        ON DELETE CASCADE
+);
+
+CREATE INDEX idx_chat_conversaciones_usuario
+    ON chat_conversaciones (id_usuario, actualizada_en DESC, id_conversacion DESC);
+
+CREATE TABLE chat_mensajes (
+    id_mensaje BIGSERIAL PRIMARY KEY,
+    id_conversacion BIGINT NOT NULL,
+    rol VARCHAR(20) NOT NULL CHECK (rol IN ('usuario', 'asistente', 'sistema')),
+    contenido VARCHAR(5000) NOT NULL CHECK (length(trim(contenido)) > 0),
+    creado_en TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT fk_chat_mensajes_conversacion
+        FOREIGN KEY (id_conversacion) REFERENCES chat_conversaciones(id_conversacion)
+        ON DELETE CASCADE
+);
+
+CREATE INDEX idx_chat_mensajes_conversacion
+    ON chat_mensajes (id_conversacion, creado_en ASC, id_mensaje ASC);
+
 -- Historial central de busquedas: cada busqueda real queda registrada para
 -- que las cuentas autorizadas consulten las de cualquier usuario. No tiene el
 -- limite de 50 terminos del historial privado y no se borra con el.
@@ -823,6 +854,12 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON notificaciones_seguridad TO app_ferreter
 -- Historial privado: permite consultar, actualizar, recortar y borrar las
 -- busquedas de la propia cuenta desde la aplicacion.
 GRANT SELECT, INSERT, UPDATE, DELETE ON historial_busquedas TO app_ferreteria;
+
+-- Conversaciones del chat: aisladas por usuario y limitadas por la API.
+GRANT SELECT, INSERT, UPDATE, DELETE ON chat_conversaciones TO app_ferreteria;
+GRANT SELECT, INSERT, UPDATE, DELETE ON chat_mensajes TO app_ferreteria;
+GRANT USAGE, SELECT ON SEQUENCE chat_conversaciones_id_conversacion_seq TO app_ferreteria;
+GRANT USAGE, SELECT ON SEQUENCE chat_mensajes_id_mensaje_seq TO app_ferreteria;
 
 -- Historial central: solo insercion y consulta. La aplicacion no lo modifica
 -- ni lo borra; el visor es de solo lectura.

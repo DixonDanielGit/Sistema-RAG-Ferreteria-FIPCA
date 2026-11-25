@@ -40,6 +40,7 @@
   if (botonAbrirSesiones) {
     botonAbrirSesiones.addEventListener("click", function () {
       establecerPanelSesiones(true);
+      cargarConversaciones();
     });
   }
 
@@ -60,12 +61,76 @@
   });
 
   if (botonNuevaConversacion) {
-    botonNuevaConversacion.addEventListener("click", function () {
+    botonNuevaConversacion.addEventListener("click", crearConversacion);
+  }
+
+  function listaSesiones() {
+    return panelSesiones
+      ? panelSesiones.querySelector(".chat__sesiones-lista")
+      : null;
+  }
+
+  function textoSeguro(texto) {
+    var nodo = document.createElement("span");
+    nodo.textContent = texto || "";
+    return nodo.textContent;
+  }
+
+  async function cargarConversaciones() {
+    var lista = listaSesiones();
+    if (!lista) return;
+    lista.replaceChildren();
+    try {
+      var respuesta = await Fipca.pedir("/api/v1/chat/conversaciones");
+      var datos = await respuesta.json();
+      var conversaciones = respuesta.ok
+        ? (datos.conversaciones || [])
+        : [];
+
+      if (!conversaciones.length) {
+        var vacia = document.createElement("li");
+        vacia.className = "chat__sesiones-nota";
+        vacia.textContent = "Aún no hay conversaciones guardadas.";
+        lista.appendChild(vacia);
+        return;
+      }
+
+      conversaciones.forEach(function (conversacion) {
+        var item = document.createElement("li");
+        var boton = document.createElement("button");
+        boton.type = "button";
+        boton.className = "chat__sesion";
+        boton.textContent = textoSeguro(conversacion.titulo);
+        boton.addEventListener("click", function () {
+          establecerPanelSesiones(false);
+          entrada.focus();
+        });
+        item.appendChild(boton);
+        lista.appendChild(item);
+      });
+    } catch (error) {
+      var fallo = document.createElement("li");
+      fallo.className = "chat__sesiones-nota";
+      fallo.textContent = "No se pudo cargar el historial.";
+      lista.appendChild(fallo);
+    }
+  }
+
+  async function crearConversacion() {
+    try {
+      await Fipca.pedir("/api/v1/chat/conversaciones", {
+        metodo: "POST",
+        cuerpo: { titulo: "Nueva conversacion" },
+      });
       entrada.value = "";
       actualizarEntrada();
       establecerPanelSesiones(false);
+      await cargarConversaciones();
       entrada.focus();
-    });
+    } catch (error) {
+      estado.textContent = "No se pudo crear la conversacion.";
+      estado.hidden = false;
+    }
   }
 
   entrada.addEventListener("keydown", function (evento) {

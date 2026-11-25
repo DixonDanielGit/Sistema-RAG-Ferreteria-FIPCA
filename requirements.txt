@@ -23,3 +23,8 @@ python-docx
 pypdf
 # PyMuPDF: lector de PDF 3-10× mas rapido que pdfplumber (licencia AGPL-3.0).
 pymupdf
+
+# Fase 2: procesamiento local de lenguaje natural
+spacy==3.8.7
+nltk==3.9.2
+es-core-news-sm @ https://github.com/explosion/spacy-models/releases/download/es_core_news_sm-3.8.0/es_core_news_sm-3.8.0-py3-none-any.whl

@@ -404,11 +404,14 @@ pendientes.
 > autorizadas. Se deben respetar sin cambios los módulos de autenticación,
 > roles y capacidades ya definidos.
 >
-> **Arquitectura prevista:** interfaz de chat en la aplicación actual; el
-> backend de la API, ejecutado en Docker en la PC anfitriona, interpreta las
-> preguntas con reglas deterministas y consulta el sistema de ventas mediante
-> una conexión de solo lectura por la Wi-Fi de la empresa. No se utilizan
-> modelos de lenguaje (LLM) ni servicios de IA en tiempo real.
+> **Arquitectura prevista:** interfaz de chat y endpoints en la API FastAPI
+> existente, ejecutada en Docker en la PC anfitriona. Un servicio interno de la
+> aplicación normaliza la pregunta, detecta intents mediante reglas
+> deterministas y ejecuta únicamente consultas SQL predefinidas y parametrizadas
+> contra la base de ventas, usando una conexión separada de solo lectura por la
+> Wi-Fi de la empresa. El alcance inicial es de 15-20 intents y alrededor de 25
+> variantes de redacción en total. No se crea un microservicio independiente ni
+> se utilizan modelos de lenguaje (LLM) o servicios de IA en tiempo real.
 
 - [x] Crear la interfaz del chat en la aplicación existente, con estados
   inicial, cargando, respuesta, sin resultados y error; incluir el panel visual
@@ -416,35 +419,44 @@ pendientes.
   CSRF, temas y tour. (Preparar primero la experiencia de conversación, sin
   simular respuestas del sistema de ventas.)
   **Evidencia:** `/chat` muestra el estado de integración pendiente, preguntas
-  de ejemplo, compositor y panel vacío de conversaciones; por ahora no envía
-  consultas ni guarda el historial.
-- [ ] Diseñar e implementar el almacenamiento de conversaciones y mensajes
+  de ejemplo, compositor y panel de conversaciones por usuario. El panel carga
+  y crea conversaciones; todavía no envía consultas al sistema de ventas ni
+  persiste mensajes escritos en el compositor.
+- [x] Diseñar e implementar el almacenamiento de conversaciones y mensajes
   asociado a cada usuario, definiendo tablas, base de destino, permisos,
   retención y API antes de persistir el historial. (Guardar y recuperar las
   sesiones de chat de forma aislada por cuenta.)
-- [ ] Añadir spaCy y NLTK al contenedor Docker de la API con versiones fijadas;
-  incluir los recursos en español que se seleccionen y comprobar que la imagen
-  se construya sin descargas requeridas durante la ejecución. (Dejar listas en
-  Docker las herramientas locales de comprensión de lenguaje natural.)
+  — Implementado en `ferreteria_usuarios` mediante la migración `22_0`:
+  tablas `chat_conversaciones` y `chat_mensajes`, clave foránea por usuario,
+  permisos mínimos de la API, retención de 50 conversaciones y 500 mensajes,
+  DTO Pydantic con `extra="forbid"` y rutas autenticadas bajo
+  `/api/v1/chat/conversaciones`. La interfaz carga y crea conversaciones sin
+  enviar ni guardar consultas mientras la integración con ventas siga pendiente.
 - [ ] Levantar y aprobar los requisitos de conexión: servidor y dirección en
   la red Wi-Fi, motor y versión de base de datos, esquema, usuario de solo
-  lectura, preguntas prioritarias y criterios de aceptación. (Reunir los datos
-  y permisos necesarios antes de consultar la base.)
+  lectura, 15-20 preguntas/intents prioritarios, alrededor de 25 variantes de
+  redacción y criterios de aceptación. Confirmar con el cliente si las 25
+  variantes son totales o por intent. (Reunir los datos y permisos necesarios
+  antes de consultar la base.)
 - [ ] Documentar el esquema de la base de datos del sistema de ventas.
   (Registrar las tablas, columnas y relaciones disponibles.)
 - [ ] Verificar la conectividad por la Wi-Fi de la empresa y configurar el
   acceso de solo lectura desde la PC anfitriona; coordinar con el responsable
   de red si existen reglas de firewall o segmentación. (Conectar por la red
   existente sin habilitar accesos innecesarios.)
-- [ ] Implementar microservicio de lectura que se conecte a la base de datos
-  del sistema de ventas (solo SELECT). (Extraer datos de facturas, ventas y
-  stock sin modificar la base original.)
-- [ ] Implementar detector de intenciones con patrones regex y spaCy.
-  (Reconocer qué tipo de pregunta hace el usuario: ventas, stock, métricas.)
-- [ ] Crear catálogo de intents predefinidos (10-15 preguntas frecuentes).
-  (Cubrir las consultas más comunes del negocio con plantillas SQL.)
+- [ ] Implementar un endpoint de consulta dentro de la API actual y un servicio
+  interno de lectura con pool/conexión independiente y credenciales de solo
+  lectura. (Consultar el sistema de ventas sin desplegar otro servicio ni
+  modificar la base original.)
+- [ ] Implementar normalización de texto y detección determinista de intents
+  mediante reglas/regex; spaCy y NLTK no son requisitos para este alcance.
+  (Reconocer ventas, stock y métricas sin generar SQL desde la pregunta.)
+- [ ] Crear un catálogo cerrado de 15-20 intents con alrededor de 25 variantes
+  de redacción en total y consultas SQL parametrizadas asociadas. (Cubrir las
+  preguntas frecuentes acordadas, sin aceptar SQL arbitrario.)
 - [ ] Implementar extractor de entidades para fechas, productos y montos.
-  (Convertir "mes pasado", "primer trimestre" en fechas reales.)
+  (Convertir expresiones acordadas como "mes pasado" o "primer trimestre" en
+  parámetros tipados; implementar solo las entidades necesarias por intent.)
 - [ ] Generar respuestas con plantillas de texto y estadísticas.
   (Describir los resultados SQL de forma legible para el usuario.)
 - [ ] Implementar reportes de ventas a partir de la conexión.

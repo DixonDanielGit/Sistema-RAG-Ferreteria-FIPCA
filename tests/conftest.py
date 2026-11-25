@@ -111,7 +111,7 @@ def bases_de_prueba():
                 # Las migraciones de busqueda (9_0 en adelante) pertenecen a
                 # ferreteria_rag; la base de usuarios solo recibe las propias.
                 for version in (
-                    "5_0", "6_0", "15_0", "16_0", "18_0", "19_0", "20_0", "21_0",
+                    "5_0", "6_0", "15_0", "16_0", "18_0", "19_0", "20_0", "21_0", "22_0",
                 ):
                     migracion = RAIZ / "scripts" / f"migracion_{version}.sql"
                     cur.execute(migracion.read_text(encoding="utf-8"))
