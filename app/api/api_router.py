@@ -8,6 +8,7 @@ from app.api.v1 import (
     historial_busquedas,
     inventario,
     notificaciones,
+    respaldos,
 )
 
 api_router = APIRouter(prefix="/api/v1")
@@ -17,6 +18,7 @@ api_router.include_router(bitacora.router)
 api_router.include_router(historial_busquedas.router)
 api_router.include_router(inventario.router)
 api_router.include_router(notificaciones.router)
+api_router.include_router(respaldos.router)
 
 # Se incorporan a medida que se implementan en las semanas siguientes:
 #   CRUD de inventario y busqueda -> Semanas 4-7

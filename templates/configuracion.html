@@ -55,10 +55,93 @@
       <h2 id="tecnico-titulo">Estado y límites técnicos</h2>
       <p>Solo para administración. Estos datos son de consulta y no incluyen secretos.</p>
     </div>
-    <div class="cuenta-aviso" id="aviso-configuracion" role="status" aria-live="polite" hidden></div>
+    <div class="cuenta-aviso mt-3" id="aviso-configuracion" role="status" aria-live="polite" hidden></div>
     <div id="estado-tecnico" class="configuracion-tecnica" aria-live="polite">
       <p>Cargando estado de los servicios…</p>
     </div>
+  </section>
+  {% endif %}
+
+  {% if usuario.rol == 'admin' %}
+  <section class="cuenta-seccion configuracion-respaldos"
+           aria-labelledby="respaldos-titulo" data-tour="config-respaldos">
+    <div class="cuenta-seccion__cabecera">
+      <h2 id="respaldos-titulo">Respaldos</h2>
+      <p>Proteja las bases de datos y los catálogos originales del sistema.</p>
+    </div>
+    <p class="configuracion-respaldos__nota">
+      Normalmente se conservará un solo respaldo. Cuando el nuevo se complete,
+      reemplazará al anterior. La carpeta está en este PC; copie periódicamente
+      el archivo a otro dispositivo para protegerse ante una falla del equipo.
+      Restaurar reemplaza las bases de datos y los catálogos actuales; antes se
+      guardará una copia del estado actual. Si falla, se conservarán ambos
+      archivos para recuperar los datos.
+    </p>
+    <dl class="configuracion-datos configuracion-respaldos__resumen"
+        data-tour="config-respaldos-estado">
+      <div>
+        <dt>Carpeta en el PC</dt>
+        <dd id="respaldos-destino">Consultando…</dd>
+      </div>
+      <div>
+        <dt>Servicio de respaldos</dt>
+        <dd id="respaldos-worker">Consultando…</dd>
+      </div>
+      <div>
+        <dt>Último archivo</dt>
+        <dd id="respaldos-ultimo">Todavía no hay respaldos.</dd>
+      </div>
+    </dl>
+    <form id="form-programacion-respaldos" aria-busy="false">
+      <div class="configuracion-respaldos__programacion"
+           data-tour="config-respaldos-programacion">
+        <label class="configuracion-respaldos__check" for="respaldos-automaticos">
+          <input id="respaldos-automaticos" type="checkbox">
+          <span>Activar respaldo automático semanal</span>
+        </label>
+        <label class="cuenta-campo" for="respaldos-dia">
+          Día
+          <select id="respaldos-dia" required>
+            <option value="0">Lunes</option>
+            <option value="1">Martes</option>
+            <option value="2">Miércoles</option>
+            <option value="3">Jueves</option>
+            <option value="4">Viernes</option>
+            <option value="5">Sábado</option>
+            <option value="6">Domingo</option>
+          </select>
+        </label>
+        <label class="cuenta-campo" for="respaldos-hora">
+          Hora
+          <input id="respaldos-hora" type="time" value="02:00" required>
+        </label>
+      </div>
+      <p class="configuracion-respaldos__zona">
+        Hora de Venezuela (America/Caracas). Configuración inicial: lunes a las 02:00.
+      </p>
+      <div class="configuracion-respaldos__acciones">
+        <button class="btn-fipca" id="guardar-programacion-respaldos"
+                type="submit" disabled>
+          Guardar programación
+        </button>
+        <button class="btn-fipca btn-fipca--fantasma"
+                id="crear-respaldo-manual" type="button" disabled
+                data-tour="config-respaldos-manual">
+          <span class="spinner" id="giro-respaldo-manual"
+                aria-hidden="true" hidden></span>
+          <span>Crear respaldo ahora</span>
+        </button>
+        <button class="btn-fipca btn-fipca--fantasma"
+                id="restaurar-respaldo" type="button" disabled
+                data-tour="config-respaldos-restaurar">
+          <span class="spinner" id="giro-restaurar-respaldo"
+                aria-hidden="true" hidden></span>
+          <span>Restaurar último respaldo</span>
+        </button>
+      </div>
+    </form>
+    <p class="cuenta-aviso mt-3" id="aviso-respaldos" role="status"
+       aria-live="polite" aria-atomic="true" hidden></p>
   </section>
   {% endif %}
 
@@ -71,11 +154,20 @@
     <dl class="configuracion-datos">
       <div>
         <dt>Nombre del desarrollador</dt>
-        <dd>{{ desarrollador }}</dd>
+        {% if desarrollador %}
+          <dd>{{ desarrollador }}</dd>
+        {% else %}
+          <dd>Dixon Bastias.</dd>
+        {% endif %}
       </div>
       <div>
         <dt>Cuenta de GitHub</dt>
         <dd>{{ desarrollador_github }}</dd>
+        {% if desarrollador_github %}
+          <dd>{{ desarrollador_github }}</dd>
+        {% else %}
+          <dd>DixonDanielGit.</dd>
+        {% endif %}
       </div>
     </dl>
   </section>
@@ -85,5 +177,8 @@
 {% block scripts %}
 {% if usuario.rol == 'admin' or 'configuracion:diagnostico' in usuario.permisos %}
 <script src="/static/js/configuracion.js" defer></script>
+{% endif %}
+{% if usuario.rol == 'admin' %}
+<script src="/static/js/respaldos.js" defer></script>
 {% endif %}
 {% endblock %}

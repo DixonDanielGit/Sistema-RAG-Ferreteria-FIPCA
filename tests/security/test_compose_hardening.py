@@ -9,6 +9,7 @@ from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parents[2]
 COMPOSE_TEXTO = (RAIZ / "docker-compose.yml").read_text(encoding="utf-8")
+COMPOSE_PROD_TEXTO = (RAIZ / "docker-compose.prod.yml").read_text(encoding="utf-8")
 DOCKERFILE_TEXTO = (RAIZ / "Dockerfile").read_text(encoding="utf-8")
 
 def _bloque_servicio(nombre: str) -> str:
@@ -19,10 +20,19 @@ def _bloque_servicio(nombre: str) -> str:
     return coincidencia.group(1)
 
 
+def _bloque_servicio_prod(nombre: str) -> str:
+    patron = rf"^  {nombre}:\n(.*?)(?=^  [a-z]+:|\Z)"
+    coincidencia = re.search(
+        patron, COMPOSE_PROD_TEXTO, re.MULTILINE | re.DOTALL
+    )
+    assert coincidencia, f"No se encontro el servicio '{nombre}' en docker-compose.prod.yml"
+    return coincidencia.group(1)
+
+
 def test_imagenes_con_version_fijada():
     imagenes = re.findall(r"^\s*image:\s*(\S+)", COMPOSE_TEXTO, re.MULTILINE)
 
-    assert len(imagenes) == 3, f"Se esperaban 3 imagenes, se encontraron {imagenes}"
+    assert len(set(imagenes)) == 3, f"Se esperaban 3 imagenes fijadas, se encontraron {imagenes}"
     for imagen in imagenes:
         assert ":" in imagen, f"{imagen} no tiene tag"
         tag = imagen.rsplit(":", 1)[1]
@@ -64,7 +74,35 @@ def test_base_y_pgadmin_no_salen_de_loopback():
 
 
 def test_no_new_privileges_en_todos_los_servicios():
-    assert COMPOSE_TEXTO.count("no-new-privileges:true") == 3
+    assert COMPOSE_TEXTO.count("no-new-privileges:true") == 4
+
+
+def test_worker_de_respaldos_aislado_y_sin_puertos_publicados():
+    worker = _bloque_servicio("respaldo")
+    api = _bloque_servicio("api")
+
+    assert "ports:" not in worker
+    assert "read_only: true" in worker
+    assert "no-new-privileges:true" in worker
+    assert re.search(r"healthcheck:\s*\n\s+disable:\s+true", worker)
+    assert re.search(r"^\s+- uploads:/app/uploads$", worker, re.MULTILINE)
+    assert "/respaldos" in worker
+    assert "BACKUP_DB_PASSWORD" in worker
+    assert "BACKUP_DB_PASSWORD" not in api
+
+
+def test_worker_de_produccion_aisla_credenciales_administrativas():
+    worker = _bloque_servicio_prod("respaldo")
+    api = _bloque_servicio_prod("api")
+
+    assert "ports:" not in worker
+    assert "read_only: true" in worker
+    assert re.search(r"healthcheck:\s*\n\s+disable:\s+true", worker)
+    assert re.search(r"^\s+- uploads:/app/uploads$", worker, re.MULTILINE)
+    assert "BACKUP_DB_USER" in worker
+    assert "BACKUP_DB_PASSWORD" in worker
+    assert "BACKUP_DB_USER" not in api
+    assert "BACKUP_DB_PASSWORD" not in api
 
 
 def test_ningun_contenedor_privilegiado():
@@ -96,7 +134,7 @@ def test_contrasenas_no_incrustadas_en_compose():
 
 def test_healthchecks_definidos():
     # db y pgadmin lo declaran en el compose; la API lo trae en su imagen.
-    assert COMPOSE_TEXTO.count("healthcheck:") == 2
+    assert COMPOSE_TEXTO.count("healthcheck:") == 3
     assert "HEALTHCHECK" in DOCKERFILE_TEXTO
 
 

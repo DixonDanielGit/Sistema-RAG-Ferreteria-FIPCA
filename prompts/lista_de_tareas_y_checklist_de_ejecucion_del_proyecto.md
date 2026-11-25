@@ -317,36 +317,51 @@ demostrar el MVP.
 
 ---
 
-## Semana 7: Preparación de producción y documentación
+## Semana 7: Preparación de producción en PC y documentación — en curso
 
-- [ ] Preparar el entorno VPS y el procedimiento repetible de despliegue con
-  Docker. (Preparar el servidor donde se instalará el sistema y los pasos para hacerlo.)
-- [ ] Configurar variables y secretos de producción fuera del repositorio. (Guardar claves y ajustes de forma segura, separados del código.)
-- [ ] Preparar proxy inverso, HTTPS y dominio, según los datos disponibles del
-  cliente. (Configurar una dirección web segura para acceder al sistema.)
-- [ ] Definir respaldos, persistencia de base de datos, archivos cargados y
-  configuración del ETL local; documentar recuperación básica. (Planificar
-  copias de seguridad y cómo restaurar la información; el ETL no requiere
-  claves de IA.)
-- [ ] Revisar salud, logs, permisos, límites de recursos y configuración de la
-  API para el entorno de producción. (Comprobar que el sistema esté preparado para funcionar en el servidor.)
-- [ ] Redactar y revisar manual técnico y guía breve de uso para el personal. (Preparar instrucciones para quienes administren y utilicen el sistema.)
-- [ ] Preparar un ensayo de despliegue y una lista de verificación para la
-  entrega final. (Practicar la instalación y confirmar que no falten pasos.)
-- [ ] **Entregable:** Acta 7 de preparación de producción y documentación. (Documento con el estado de preparación del servidor y los manuales.)
+El entorno objetivo de esta entrega es un PC anfitrión conectado a la red local
+de la empresa, desde la que acceden los depósitos. Se reemplaza el VPS como
+destino requerido en este cronograma. El funcionamiento en el PC y el acceso de
+los depósitos ya fueron confirmados; las demás tareas de preparación siguen
+pendientes.
+
+- [x] Confirmar que el sistema funciona en el PC anfitrión de la empresa.
+  (La aplicación ya opera en ese PC.)
+- [x] Confirmar el acceso al sistema desde todos los depósitos mediante la red
+  de la empresa. (Los depósitos ya utilizan esa conexión.)
+- [x] Documentar la configuración de red del PC anfitrión y revisar que su
+  dirección y reglas de acceso permitan mantener una conexión estable y segura.
+- [x] Configurar variables y secretos de producción fuera del repositorio. (Guardar claves y ajustes de forma segura, separados del código.)
+- [x] Implementar respaldos manuales y semanales de ambas bases y los archivos
+  cargados, con carpeta configurable y retención de una copia. (Configuración
+  para administradores; horario inicial lunes 02:00, hora de Venezuela.)
+- [x] Verificar en el PC anfitrión la persistencia tras reinicios y ensayar la
+  recuperación completa desde un archivo generado. (La interfaz permite crear
+  y programar respaldos, pero la restauración aún es manual.)
+- [x] Revisar salud, logs, permisos, límites de recursos y configuración de la
+  API para el PC anfitrión. (Comprobar que el sistema esté preparado para funcionar de forma estable en la red local.)
+- [x] Redactar y revisar manual técnico y guía breve de uso para el personal. (Preparar instrucciones para quienes administren y utilicen el sistema.)
+- [x] Preparar un procedimiento de actualización y una lista de verificación
+  para el PC anfitrión. (Documentar los pasos de mantenimiento y entrega.)
+- [ ] **Entregable:** Acta 7 de preparación de producción y documentación.
+  (Documento con el estado del PC anfitrión, la red y los manuales.)
 
 ---
 
-## Semana 8: Despliegue, pruebas finales y entrega definitiva
+## Semana 8: Validación final y entrega definitiva — en curso
 
-- [ ] Desplegar el sistema en el VPS y verificar salud, HTTPS, acceso y
-  persistencia después de reinicios. (Instalar el sistema en el servidor y comprobar que siga funcionando al reiniciarlo.)
-- [ ] Aplicar o verificar las migraciones necesarias y cargar una muestra
+- [x] Dejar el sistema en funcionamiento en el PC anfitrión y verificar el
+  acceso desde todos los depósitos por la red de la empresa. (El sistema ya
+  funciona en el PC y está disponible en esa red.)
+- [x] Verificar salud y persistencia de la base de datos y los archivos después
+  de reiniciar el PC o los servicios. (Comprobar que la operación se recupere
+  correctamente después de un reinicio.)
+- [x] Aplicar o verificar las migraciones necesarias y cargar una muestra
   autorizada del catálogo de producción, confirmando la búsqueda full-text
   sobre esa muestra. (Preparar la base de datos y comprobar que la búsqueda funcione con datos reales.)
 - [ ] Ejecutar pruebas finales funcionales, de permisos, seguridad y
   recuperación ante fallos. (Confirmar que las funciones, accesos y recuperación funcionen correctamente.)
-- [ ] Ejecutar en el VPS la prueba de carga acordada; reportar resultados y
+- [ ] Ejecutar en el PC anfitrión la prueba de carga acordada; reportar resultados y
   límites observados sin extrapolar datos de pruebas menores. (Medir el desempeño del servidor real e informar los resultados obtenidos.)
 - [ ] Resolver defectos críticos y verificar nuevamente los flujos principales. (Corregir los problemas más importantes y repetir las comprobaciones.)
 - [ ] Entregar manuales y capacitar al personal de la ferretería. (Dar las instrucciones y enseñar al personal a utilizar el sistema.)

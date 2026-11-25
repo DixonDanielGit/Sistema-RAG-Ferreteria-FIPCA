@@ -4708,6 +4708,60 @@ body.cuerpo-buscador main {
   font-weight: 700;
 }
 
+.configuracion-respaldos__nota {
+  max-width: 76ch;
+  margin: 0 0 var(--esp-4);
+  color: var(--texto-suave);
+}
+
+.configuracion-respaldos__resumen {
+  margin-bottom: var(--esp-5);
+}
+
+.configuracion-respaldos__programacion {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  align-items: end;
+  gap: var(--esp-4);
+}
+
+.configuracion-respaldos__check {
+  display: flex;
+  min-width: 0;
+  min-height: 44px;
+  align-items: center;
+  gap: var(--esp-2);
+  color: var(--texto);
+  font-weight: 600;
+}
+
+.configuracion-respaldos__check input {
+  width: 20px;
+  height: 20px;
+  flex: 0 0 auto;
+  accent-color: var(--accion-superficie);
+}
+
+.configuracion-respaldos__zona {
+  margin: var(--esp-3) 0 var(--esp-4);
+  color: var(--texto-suave);
+  font-size: 0.875rem;
+}
+
+.configuracion-respaldos__acciones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--esp-3);
+}
+
+.configuracion-respaldos__acciones .btn-fipca {
+  max-width: 100%;
+}
+
+.configuracion-respaldos [hidden] {
+  display: none !important;
+}
+
 .roles-tarjetas {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));

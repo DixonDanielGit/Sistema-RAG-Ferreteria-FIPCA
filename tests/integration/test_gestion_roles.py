@@ -81,6 +81,8 @@ class TestGestionDeRoles:
         assert 'id="submenu-roles-usuarios"' in pagina_admin.text
         assert 'href="/usuarios"' in pagina_admin.text
         assert 'href="/roles"' in pagina_admin.text
+        assert 'data-tour="config-respaldos"' in pagina_admin.text
+        assert 'id="form-programacion-respaldos"' in pagina_admin.text
         assert "/static/vendor/datatables" not in pagina_admin.text
 
         estado_configuracion = cliente.get(
@@ -120,6 +122,7 @@ class TestGestionDeRoles:
         assert 'id="form-rol"' not in pagina_ventas.text
         assert 'id="modal-rol"' not in pagina_ventas.text
         assert 'id="submenu-roles-usuarios"' not in pagina_ventas.text
+        assert 'data-tour="config-respaldos"' not in pagina_ventas.text
         assert 'href="/usuarios"' not in pagina_ventas.text
         assert 'href="/roles"' not in pagina_ventas.text
         respuesta_roles = cliente.get("/roles", follow_redirects=False)

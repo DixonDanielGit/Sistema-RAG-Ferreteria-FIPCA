@@ -7,7 +7,7 @@
 # La configuracion (DSN, JWT_SECRET, SMTP, URL_BASE) llega por variables de
 # entorno desde docker-compose.yml; no se copia ningun .env a la imagen.
 
-FROM python:3.12-slim
+FROM python:3.12-slim-bookworm
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -17,10 +17,22 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-# LibreOffice renders DOCX files for an accurate page-count check.
+# pg_dump 16 must match the PostgreSQL 16 server used by Compose.
+ARG DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends libreoffice-writer fonts-liberation \
+    && apt-get install -y --no-install-recommends \
+        ca-certificates curl gnupg tzdata libreoffice-writer fonts-liberation \
+    && install -d /usr/share/keyrings \
+    && curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc \
+        | gpg --dearmor -o /usr/share/keyrings/postgresql.gpg \
+    && echo "deb [signed-by=/usr/share/keyrings/postgresql.gpg] https://apt.postgresql.org/pub/repos/apt bookworm-pgdg main" \
+        > /etc/apt/sources.list.d/pgdg.list \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends postgresql-client-16 \
+    && apt-get purge -y --auto-remove curl gnupg \
     && rm -rf /var/lib/apt/lists/*
+
+ENV TZ=America/Caracas
 
 # Las dependencias se copian solas para aprovechar la cache de capas: cambiar
 # el codigo no obliga a reinstalar paquetes.

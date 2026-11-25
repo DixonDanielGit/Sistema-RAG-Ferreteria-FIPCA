@@ -81,6 +81,8 @@ services:
       LOGIN_VENTANA_MINUTOS: ${LOGIN_VENTANA_MINUTOS:-15}
       PREVIEW_EXPIRACION_MINUTOS: ${PREVIEW_EXPIRACION_MINUTOS:-60}
       UPLOADS_DIR: /app/uploads
+      BACKUP_DIR: /respaldos
+      BACKUP_HOST_PATH: ${BACKUP_HOST_PATH:-../Respaldos}
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PUERTO: ${SMTP_PUERTO:-587}
       SMTP_USUARIO: ${SMTP_USUARIO:-}
@@ -108,6 +110,41 @@ services:
       - /tmp
     volumes:
       - uploads:/app/uploads
+      - "${BACKUP_HOST_PATH:-../Respaldos}:/respaldos"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  respaldo:
+    image: ferreteria-api:4.0
+    restart: always
+    command: ["python", "-m", "app.services.respaldo_worker"]
+    environment:
+      BACKUP_DIR: /respaldos
+      BACKUP_HOST_PATH: ${BACKUP_HOST_PATH:-../Respaldos}
+      BACKUP_DB_USER: ${POSTGRES_USER:?Define POSTGRES_USER}
+      BACKUP_DB_PASSWORD: ${POSTGRES_PASSWORD:?Define POSTGRES_PASSWORD}
+      BACKUP_DB_HOST: db
+      BACKUP_DB_PORT: 5432
+      UPLOADS_DIR: /app/uploads
+      TZ: America/Caracas
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - default
+    healthcheck:
+      disable: true
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp
+    volumes:
+      - uploads:/app/uploads
+      - "${BACKUP_HOST_PATH:-../Respaldos}:/respaldos"
     logging:
       driver: json-file
       options:

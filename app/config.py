@@ -51,6 +51,14 @@ def _directorio_cargas() -> Path:
     return ruta if ruta.is_absolute() else RAIZ_PROYECTO / ruta
 
 
+def _directorio_respaldos() -> Path | None:
+    valor = os.getenv("BACKUP_DIR", "").strip()
+    if not valor:
+        return None
+    ruta = Path(valor).expanduser()
+    return ruta if ruta.is_absolute() else RAIZ_PROYECTO / ruta
+
+
 @dataclass(frozen=True)
 class Settings:
     """Valores de configuracion inmutables de la aplicacion."""
@@ -76,6 +84,10 @@ class Settings:
     db_pool_minimo: int = field(default_factory=lambda: _entero("DB_POOL_MINIMO", 1))
     db_pool_maximo: int = field(default_factory=lambda: _entero("DB_POOL_MAXIMO", 5))
     uploads_dir: Path = field(default_factory=_directorio_cargas)
+    backup_dir: Path | None = field(default_factory=_directorio_respaldos)
+    backup_host_path: str = field(
+        default_factory=lambda: os.getenv("BACKUP_HOST_PATH", "").strip()
+    )
 
     # JWT
     jwt_secret: str = field(

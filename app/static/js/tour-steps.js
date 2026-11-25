@@ -512,6 +512,34 @@
         },
       },
       {
+        element: '[data-tour="config-respaldos"]',
+        popover: {
+          title: "Respaldos",
+          description: "Proteja las dos bases de datos y los catálogos originales. Se conserva un solo archivo en la carpeta configurada del PC anfitrión.",
+        },
+      },
+      {
+        element: '[data-tour="config-respaldos-programacion"]',
+        popover: {
+          title: "Programación semanal",
+          description: "Active o desactive el respaldo automático y elija el día y la hora de Venezuela.",
+        },
+      },
+      {
+        element: '[data-tour="config-respaldos-manual"]',
+        popover: {
+          title: "Crear respaldo",
+          description: "Solicite un respaldo inmediato y espere a que el servicio confirme que terminó correctamente.",
+        },
+      },
+      {
+        element: '[data-tour="config-respaldos-restaurar"]',
+        popover: {
+          title: "Restaurar respaldo",
+          description: "Reemplace los datos actuales con el último respaldo. Antes se creará una copia del estado actual.",
+        },
+      },
+      {
         element: '[data-tour="config-desarrollador"]',
         popover: {
           title: "Información del proyecto",

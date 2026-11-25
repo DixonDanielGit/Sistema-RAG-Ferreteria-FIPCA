@@ -8,6 +8,7 @@ jinja2
 # Configuracion y seguridad
 python-dotenv
 PyJWT
+tzdata
 
 # Pruebas (RNF-04)
 pytest

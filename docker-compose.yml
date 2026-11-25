@@ -81,6 +81,8 @@ services:
       RECUPERACION_MAX_INTENTOS: ${RECUPERACION_MAX_INTENTOS:-5}
       RECUPERACION_VENTANA_MINUTOS: ${RECUPERACION_VENTANA_MINUTOS:-15}
       UPLOADS_DIR: /app/uploads
+      BACKUP_DIR: /respaldos
+      BACKUP_HOST_PATH: ${BACKUP_HOST_PATH:-../Respaldos}
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PUERTO: ${SMTP_PUERTO:-587}
       SMTP_USUARIO: ${SMTP_USUARIO:-}
@@ -106,8 +108,38 @@ services:
       - /tmp
     volumes:
       - uploads:/app/uploads
+      - "${BACKUP_HOST_PATH:-../Respaldos}:/respaldos"
       - ./app:/app/app:ro
       - ./templates:/app/templates:ro
+
+  respaldo:
+    image: ferreteria-api:4.0
+    container_name: respaldo_ferreteria
+    restart: always
+    command: ["python", "-m", "app.services.respaldo_worker"]
+    environment:
+      BACKUP_DIR: /respaldos
+      BACKUP_HOST_PATH: ${BACKUP_HOST_PATH:-../Respaldos}
+      BACKUP_DB_USER: ${POSTGRES_USER}
+      BACKUP_DB_PASSWORD: ${POSTGRES_PASSWORD}
+      BACKUP_DB_HOST: db
+      BACKUP_DB_PORT: 5432
+      UPLOADS_DIR: /app/uploads
+      TZ: America/Caracas
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      disable: true
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp
+    volumes:
+      - uploads:/app/uploads
+      - "${BACKUP_HOST_PATH:-../Respaldos}:/respaldos"
+      - ./app:/app/app:ro
 
 volumes:
   postgres_data:

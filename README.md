@@ -278,7 +278,30 @@ Después:
 
 ### Copias de seguridad
 
-Los datos están en dos volúmenes. Respalda ambos fuera del VPS.
+En **Configuración → Respaldos**, un administrador puede solicitar una copia
+manual o programar una automática. Por defecto se ejecuta los lunes a las 02:00
+(hora de Venezuela) y normalmente se conserva una sola copia: la anterior se
+elimina solo después de crear la nueva correctamente. Cada archivo incluye las
+bases `ferreteria_rag` y `ferreteria_usuarios`, los originales de `uploads/` y
+un manifiesto.
+
+En el PC anfitrión, `BACKUP_HOST_PATH=../Respaldos` guarda los archivos en una
+carpeta hermana del repositorio. Para producción, define `BACKUP_HOST_PATH` como
+una ruta absoluta persistente fuera del repositorio y de `uploads/`; en Linux,
+asegúrate de que el usuario del contenedor (UID 10001) pueda escribir en ella.
+Si cambias esta ruta, recrea los servicios `api` y `respaldo` con Docker Compose.
+La interfaz muestra el estado del worker y el último archivo. Esta copia queda
+en el mismo equipo: copia periódicamente el archivo a otro dispositivo o una
+ubicación externa para protegerte ante una falla del PC/VPS. El botón
+**Restaurar último respaldo** reemplaza las dos bases de datos y los originales
+de `uploads/`; antes crea una copia del estado actual. La copia restaurada debe
+ser un archivo completo generado por el sistema. Prueba la restauración antes
+de depender de las copias. Al completar, la copia del estado anterior queda
+disponible; si la restauración falla, se conservan ambos archivos para recuperar
+los datos.
+
+Como alternativa de emergencia, se puede generar una copia manual desde consola.
+Guarda ambos conjuntos fuera del VPS:
 
 ```bash
 # PostgreSQL (las dos bases)
@@ -298,8 +321,9 @@ cat respaldo_2026-01-01.sql | docker compose -f docker-compose.prod.yml exec -T 
   psql -U admin_ferreteria -d postgres
 ```
 
-Programa la copia desde el cron del VPS o desde el panel del proveedor y prueba
-una restauración antes de dar el sistema por operativo.
+El nombre real del volumen lo muestra `docker volume ls` (Dokploy lo prefija
+con el nombre del proyecto). La programación de la interfaz requiere que los
+servicios `api`, `respaldo` y `db` estén activos.
 
 > **Nunca uses `docker compose down -v` en producción**: elimina
 > `postgres_data` y `uploads` sin posibilidad de recuperación.
