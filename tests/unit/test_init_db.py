@@ -34,7 +34,7 @@ CONNECTION = {
 }
 
 TABLAS_RAG = {"archivos_subidos", "proveedores", "categoria", "productos"}
-TABLAS_USUARIOS = {"rol", "usuarios", "bitacora"}
+TABLAS_USUARIOS = {"rol", "usuarios", "bitacora", "historial_busquedas"}
 
 
 def _connect(dbname):
@@ -199,6 +199,31 @@ def test_migracion_16_0_agrega_el_detalle_de_auditoria():
     assert "detalle jsonb" in esquema
     assert "add column if not exists detalle jsonb" in migracion
     assert "grant select, insert on bitacora" in migracion
+
+
+def test_migracion_20_0_coincide_con_el_esquema_del_historial():
+    raiz = Path(__file__).resolve().parents[2]
+    esquema = (raiz / "init.sql").read_text(encoding="utf-8").lower()
+    migracion = (raiz / "scripts" / "migracion_20_0.sql").read_text(
+        encoding="utf-8"
+    ).lower()
+    aplicador = (raiz / "scripts" / "aplicar_migracion.py").read_text(
+        encoding="utf-8"
+    )
+
+    for fragmento in (
+        "create table historial_busquedas",
+        "consulta_normalizada text not null",
+        "unique (id_usuario, consulta_normalizada)",
+        "on delete cascade",
+        "grant select, insert, update, delete on historial_busquedas",
+    ):
+        assert fragmento in esquema
+
+    assert "create table if not exists historial_busquedas" in migracion
+    assert "idx_historial_busquedas_recientes" in migracion
+    assert "grant select, insert, update, delete" in migracion
+    assert '"20_0": ("database_url_usuarios", "ferreteria_usuarios")' in aplicador
 
 
 def test_migracion_17_0_agrega_la_ubicacion_del_producto():

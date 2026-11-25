@@ -198,6 +198,7 @@ class ResultadoBusqueda(BaseModel):
     pagina: int = Field(ge=1)
     limite: int = Field(ge=1)
     productos: list[ProductoBusqueda] = Field(default_factory=list)
+    historial_guardado: bool = True
 
 
 class ResultadoCatalogo(BaseModel):

@@ -702,6 +702,25 @@ CREATE INDEX idx_notificaciones_pendientes
     ON notificaciones_seguridad (id_destinatario, creada_en DESC)
     WHERE leida_en IS NULL;
 
+-- Historial privado de busquedas recientes, hasta 50 terminos por usuario.
+CREATE TABLE historial_busquedas (
+    id_historial BIGSERIAL PRIMARY KEY,
+    id_usuario INT NOT NULL,
+    consulta VARCHAR(200) NOT NULL CHECK (length(trim(consulta)) > 0),
+    consulta_normalizada TEXT NOT NULL
+        CHECK (length(trim(consulta_normalizada)) > 0),
+    consultada_en TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT fk_historial_busquedas_usuario
+        FOREIGN KEY (id_usuario) REFERENCES usuarios(id)
+        ON DELETE CASCADE,
+    CONSTRAINT uq_historial_busquedas_usuario_consulta
+        UNIQUE (id_usuario, consulta_normalizada)
+);
+
+CREATE INDEX idx_historial_busquedas_recientes
+    ON historial_busquedas (id_usuario, consultada_en DESC, id_historial DESC);
+
 -- Tabla: bitacora (RF-05)
 -- id_usuario admite NULL para poder auditar intentos de login fallidos
 -- con un usuario inexistente. Es inmutable: no se permite UPDATE/DELETE.
@@ -779,6 +798,10 @@ GRANT SELECT, INSERT, UPDATE ON tokens_recuperacion TO app_ferreteria;
 -- Notificaciones: el usuario puede crear, consultar, marcar y depurar
 -- exclusivamente la bandeja de notificaciones de seguridad.
 GRANT SELECT, INSERT, UPDATE, DELETE ON notificaciones_seguridad TO app_ferreteria;
+
+-- Historial privado: permite consultar, actualizar, recortar y borrar las
+-- busquedas de la propia cuenta desde la aplicacion.
+GRANT SELECT, INSERT, UPDATE, DELETE ON historial_busquedas TO app_ferreteria;
 
 -- Bitacora: solo insercion y consulta. La inmutabilidad se garantiza en
 -- dos capas: permisos y trigger.

@@ -13,6 +13,12 @@
   var entrada = document.getElementById("consulta-buscador");
   if (!formulario || !entrada) return;
 
+  var contenedorHistorial = document.getElementById("contenedor-historial-buscador");
+  var panelHistorial = document.getElementById("panel-historial-buscador");
+  var listaHistorial = document.getElementById("lista-historial-buscador");
+  var vacioHistorial = document.getElementById("historial-vacio-buscador");
+  var estadoHistorial = document.getElementById("estado-historial-buscador");
+  var botonBorrarHistorial = document.getElementById("boton-borrar-historial");
   var error = document.getElementById("error-buscador");
   var resumen = document.getElementById("resumen-buscador");
   var contenedor = document.getElementById("contenedor-resultados");
@@ -63,6 +69,10 @@
   var direccionOrden = "asc";
   var solicitudDetalle = 0;
   var detalleActual = null;
+  var historialBusquedas = [];
+  var historialCargado = false;
+  var historialAbierto = false;
+  var revisionHistorial = 0;
   /* Tipo del catalogo de origen que se va a abrir (pdf/xlsx). */
   var origenTipo = null;
   /* Numero de peticion: si llega una respuesta de una consulta que ya no es
@@ -75,6 +85,158 @@
 
   function ocultar(nodo) {
     if (nodo) nodo.hidden = true;
+  }
+
+  function claveHistorial(consulta) {
+    return String(consulta || "")
+      .normalize("NFC")
+      .trim()
+      .replace(/\s+/g, " ")
+      .toLocaleLowerCase();
+  }
+
+  function mostrarEstadoHistorial(mensaje, tipo) {
+    if (!estadoHistorial) return;
+    estadoHistorial.textContent = mensaje || "";
+    estadoHistorial.dataset.tipo = tipo || "";
+    estadoHistorial.hidden = !mensaje;
+  }
+
+  function actualizarPanelHistorial() {
+    if (!panelHistorial || !listaHistorial) return;
+
+    listaHistorial.replaceChildren();
+    var filtro = claveHistorial(entrada.value);
+    var coincidencias = historialBusquedas.filter(function (consulta) {
+      return !filtro || claveHistorial(consulta).includes(filtro);
+    });
+
+    coincidencias.forEach(function (consulta) {
+      var fila = document.createElement("li");
+      var opcion = document.createElement("button");
+      opcion.className = "buscador__historial-opcion";
+      opcion.type = "button";
+      opcion.dataset.busquedaHistorial = consulta;
+      opcion.textContent = consulta;
+      opcion.setAttribute("aria-label", "Buscar de nuevo: " + consulta);
+      fila.appendChild(opcion);
+      listaHistorial.appendChild(fila);
+    });
+
+    if (vacioHistorial) {
+      vacioHistorial.textContent = historialBusquedas.length
+        ? "No hay búsquedas recientes que coincidan."
+        : "Todavía no hay búsquedas recientes.";
+      vacioHistorial.hidden = coincidencias.length > 0;
+    }
+
+    var visible =
+      historialAbierto && historialCargado && historialBusquedas.length > 0;
+    panelHistorial.hidden = !visible;
+    entrada.setAttribute("aria-expanded", visible ? "true" : "false");
+  }
+
+  function actualizarHistorialLocal(consulta, guardado) {
+    if (guardado === false) {
+      mostrarEstadoHistorial(
+        "La búsqueda se completó, pero no se pudo guardar en el historial.",
+        "error"
+      );
+      return;
+    }
+
+    var texto = String(consulta || "")
+      .trim()
+      .replace(/\s+/g, " ");
+    var clave = claveHistorial(texto);
+    if (!clave) return;
+
+    historialBusquedas = historialBusquedas.filter(function (anterior) {
+      return claveHistorial(anterior) !== clave;
+    });
+    historialBusquedas.unshift(texto);
+    historialBusquedas = historialBusquedas.slice(0, 50);
+    revisionHistorial += 1;
+    historialCargado = true;
+    mostrarEstadoHistorial("");
+    actualizarPanelHistorial();
+  }
+
+  function cargarHistorial() {
+    var revision = revisionHistorial;
+    Fipca.pedir("/api/v1/inventario/busqueda/historial")
+      .then(function (consultas) {
+        if (revision !== revisionHistorial) return;
+        if (
+          !Array.isArray(consultas) ||
+          consultas.some(function (consulta) {
+            return typeof consulta !== "string";
+          })
+        ) {
+          throw new Error("El servidor devolvió un historial inválido.");
+        }
+        historialBusquedas = consultas.slice(0, 50);
+        historialCargado = true;
+        actualizarPanelHistorial();
+      })
+      .catch(function (falla) {
+        if (revision !== revisionHistorial) return;
+        historialCargado = true;
+        mostrarEstadoHistorial(
+          "No se pudo cargar el historial. " + falla.message,
+          "error"
+        );
+        actualizarPanelHistorial();
+      });
+  }
+
+  async function borrarHistorial() {
+    if (!window.Swal || typeof window.Swal.fire !== "function") {
+      mostrarEstadoHistorial(
+        "No se pudo cargar la confirmación para borrar el historial.",
+        "error"
+      );
+      return;
+    }
+
+    var confirmacion = await window.Swal.fire({
+      icon: "warning",
+      title: "¿Borrar el historial?",
+      text: "Se eliminarán las búsquedas recientes guardadas en tu cuenta.",
+      showCancelButton: true,
+      confirmButtonText: "Borrar historial",
+      cancelButtonText: "Cancelar",
+      reverseButtons: true,
+      buttonsStyling: false,
+      customClass: {
+        popup: "fipca-alerta",
+        confirmButton: "btn-fipca",
+        cancelButton: "btn-fipca btn-fipca--fantasma",
+        actions: "fipca-alerta__acciones",
+      },
+    });
+    if (!confirmacion.isConfirmed) return;
+
+    if (botonBorrarHistorial) botonBorrarHistorial.disabled = true;
+    try {
+      await Fipca.pedir("/api/v1/inventario/busqueda/historial", {
+        metodo: "DELETE",
+      });
+      historialBusquedas = [];
+      historialCargado = true;
+      revisionHistorial += 1;
+      historialAbierto = false;
+      actualizarPanelHistorial();
+      mostrarEstadoHistorial("Se borró el historial de búsquedas.", "exito");
+      entrada.focus();
+    } catch (falla) {
+      mostrarEstadoHistorial(
+        "No se pudo borrar el historial. " + falla.message,
+        "error"
+      );
+    } finally {
+      if (botonBorrarHistorial) botonBorrarHistorial.disabled = false;
+    }
   }
 
   function mostrarError(mensaje) {
@@ -1004,8 +1166,15 @@
         parametrosOrden()
     )
       .then(function (datos) {
-        if (numero !== peticion) return;
+        if (numero !== peticion) {
+          cargarHistorial();
+          return;
+        }
         ocultar(cargando);
+        actualizarHistorialLocal(
+          datos.consulta || consulta,
+          datos.historial_guardado
+        );
         var milisegundos = Math.max(1, Date.now() - inicio);
         if (!datos.productos || datos.productos.length === 0) {
           pintarSinCoincidencias(datos, milisegundos, consulta);
@@ -1050,10 +1219,20 @@
         if (modoCatalogo) {
           if (botonCatalogo) botonCatalogo.disabled = false;
           pintarCatalogo(datos, Math.max(1, Date.now() - inicio));
-        } else if (datos.productos.length) {
-          pintarResultados(datos, Math.max(1, Date.now() - inicio));
         } else {
-          pintarSinCoincidencias(datos, Math.max(1, Date.now() - inicio), consulta);
+          actualizarHistorialLocal(
+            datos.consulta || consulta,
+            datos.historial_guardado
+          );
+          if (datos.productos.length) {
+            pintarResultados(datos, Math.max(1, Date.now() - inicio));
+          } else {
+            pintarSinCoincidencias(
+              datos,
+              Math.max(1, Date.now() - inicio),
+              consulta
+            );
+          }
         }
       })
       .catch(function (falla) {
@@ -1134,11 +1313,77 @@
     }, RETRASO_MS);
   }
 
+  entrada.addEventListener("focus", function () {
+    historialAbierto = true;
+    actualizarPanelHistorial();
+  });
+
+  if (contenedorHistorial) {
+    contenedorHistorial.addEventListener("focusout", function (evento) {
+      if (
+        evento.relatedTarget &&
+        contenedorHistorial.contains(evento.relatedTarget)
+      ) {
+        return;
+      }
+      window.setTimeout(function () {
+        if (!contenedorHistorial.contains(document.activeElement)) {
+          historialAbierto = false;
+          actualizarPanelHistorial();
+        }
+      }, 0);
+    });
+
+    contenedorHistorial.addEventListener("keydown", function (evento) {
+      if (evento.key === "Escape") {
+        historialAbierto = false;
+        actualizarPanelHistorial();
+        if (evento.target !== entrada) entrada.focus();
+        evento.preventDefault();
+        return;
+      }
+      if (evento.target === entrada && evento.key === "ArrowDown") {
+        var primeraOpcion = listaHistorial
+          ? listaHistorial.querySelector("button")
+          : null;
+        if (primeraOpcion) {
+          primeraOpcion.focus();
+          evento.preventDefault();
+        }
+      }
+    });
+  }
+
+  if (listaHistorial) {
+    listaHistorial.addEventListener("click", function (evento) {
+      if (!(evento.target instanceof Element)) return;
+      var opcion = evento.target.closest("[data-busqueda-historial]");
+      if (!opcion || !listaHistorial.contains(opcion)) return;
+      var consulta = opcion.getAttribute("data-busqueda-historial");
+      if (!consulta) return;
+
+      entrada.value = consulta;
+      cancelarPendiente();
+      modoCatalogo = false;
+      ocultar(paginacion);
+      if (botonCatalogo) botonCatalogo.disabled = false;
+      buscar(consulta);
+      entrada.focus();
+      historialAbierto = false;
+      actualizarPanelHistorial();
+    });
+  }
+
+  if (botonBorrarHistorial) {
+    botonBorrarHistorial.addEventListener("click", borrarHistorial);
+  }
+
   entrada.addEventListener("input", function () {
     var consulta = entrada.value.trim();
     cancelarPendiente();
     peticion += 1;
     modoCatalogo = false;
+    actualizarPanelHistorial();
     ocultar(paginacion);
     if (botonCatalogo) botonCatalogo.disabled = false;
     if (consulta.length < MINIMO_BUSQUEDA) {
@@ -1157,6 +1402,8 @@
       return;
     }
     cancelarPendiente();
+    historialAbierto = false;
+    actualizarPanelHistorial();
     buscar(consulta);
   });
 
@@ -1212,6 +1459,7 @@
     });
   }
   actualizarOrdenVisual();
+  cargarHistorial();
 
   document.querySelectorAll("[data-buscar]").forEach(function (atajo) {
     atajo.addEventListener("click", function () {

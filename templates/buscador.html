@@ -70,45 +70,85 @@ servidor devuelve. -#}
     </div>
 
     <div class="buscador__cuerpo">
-      <form
-        class="accion__formulario buscador__formulario"
-        id="form-buscador"
-        role="search"
-        novalidate
+      <div
+        class="buscador__historial-contenedor"
+        id="contenedor-historial-buscador"
       >
-        <label class="visually-hidden" for="consulta-buscador">
-          Buscar productos en el catálogo
-        </label>
-        <input
-          class="accion__campo buscador__entrada"
-          type="search"
-          id="consulta-buscador"
-          name="consulta"
-          maxlength="200"
-          placeholder="Ej.: manguera de riego, M1660, taladro…"
-          autocomplete="off"
-          aria-describedby="ayuda-buscador error-buscador"
-          data-tour="buscador-consulta"
-        />
-        <button
-          class="btn-fipca buscador__boton"
-          type="submit"
-          id="boton-buscador"
+        <form
+          class="accion__formulario buscador__formulario"
+          id="form-buscador"
+          role="search"
+          novalidate
         >
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            width="28"
-            height="28"
-            fill="currentColor"
-            class="bi bi-search"
-            viewBox="0 0 16 16"
+          <label class="visually-hidden" for="consulta-buscador">
+            Buscar productos en el catálogo
+          </label>
+          <input
+            class="accion__campo buscador__entrada"
+            type="search"
+            id="consulta-buscador"
+            name="consulta"
+            maxlength="200"
+            placeholder="Ej.: manguera de riego, M1660, taladro…"
+            autocomplete="off"
+            aria-describedby="ayuda-buscador error-buscador"
+            aria-controls="lista-historial-buscador"
+            aria-expanded="false"
+            data-tour="buscador-consulta"
+          />
+          <button
+            class="btn-fipca buscador__boton"
+            type="submit"
+            id="boton-buscador"
           >
-            <path
-              d="M11.742 10.344a6.5 6.5 0 1 0-1.397 1.398h-.001q.044.06.098.115l3.85 3.85a1 1 0 0 0 1.415-1.414l-3.85-3.85a1 1 0 0 0-.115-.1zM12 6.5a5.5 5.5 0 1 1-11 0 5.5 5.5 0 0 1 11 0"
-            />
-          </svg>
-        </button>
-      </form>
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              width="28"
+              height="28"
+              fill="currentColor"
+              class="bi bi-search"
+              viewBox="0 0 16 16"
+            >
+              <path
+                d="M11.742 10.344a6.5 6.5 0 1 0-1.397 1.398h-.001q.044.06.098.115l3.85 3.85a1 1 0 0 1 1.415-1.414l-3.85-3.85a1 1 0 0 1-.115-.1zM12 6.5a5.5 5.5 0 1 1-11 0 5.5 5.5 0 0 1 11 0"
+              />
+            </svg>
+          </button>
+        </form>
+        <section
+          class="buscador__historial"
+          id="panel-historial-buscador"
+          aria-label="Búsquedas recientes"
+          hidden
+        >
+          <div class="buscador__historial-cabecera">
+            <span>Búsquedas recientes</span>
+            <button
+              class="buscador__historial-borrar"
+              type="button"
+              id="boton-borrar-historial"
+            >
+              Borrar historial
+            </button>
+          </div>
+          <ul
+            class="buscador__historial-lista"
+            id="lista-historial-buscador"
+          ></ul>
+          <p
+            class="buscador__historial-vacio"
+            id="historial-vacio-buscador"
+            hidden
+          ></p>
+        </section>
+        <p
+          class="buscador__historial-estado"
+          id="estado-historial-buscador"
+          role="status"
+          aria-live="polite"
+          hidden
+        ></p>
+      </div>
 
       <p class="buscador__ayuda" id="ayuda-buscador">
 

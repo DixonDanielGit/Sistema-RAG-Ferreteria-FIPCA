@@ -9,8 +9,9 @@ import threading
 import time
 import uuid
 from pathlib import Path as PathLib
-
 from typing import Any, Literal
+
+import psycopg2
 
 from fastapi import (
     APIRouter,
@@ -23,7 +24,7 @@ from fastapi import (
     Request,
     UploadFile,
 )
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from pydantic import TypeAdapter, ValidationError
 from starlette.concurrency import run_in_threadpool
 
@@ -32,6 +33,8 @@ from app.config import get_settings
 
 logger = logging.getLogger("ferreteria.api.inventario")
 from app.core.logging import registrar_evento
+from app.db.session import BaseDeDatosNoDisponible
+from app.models import historial_busquedas as historial_busquedas_model
 from app.models import inventario as inventario_model
 from app.schemas.inventario_schema import (
     ArchivoIngesta,
@@ -213,6 +216,16 @@ def busqueda(
         ordenar_por,
         direccion,
     )
+    historial_guardado = True
+    try:
+        historial_busquedas_model.registrar(int(usuario["id"]), limpio)
+    except (BaseDeDatosNoDisponible, psycopg2.Error):
+        logger.exception(
+            "No se pudo guardar el historial de busquedas del usuario %s",
+            usuario["id"],
+        )
+        historial_guardado = False
+
     registrar_evento(
         request,
         f"busqueda de catalogo: {limpio}",
@@ -224,7 +237,40 @@ def busqueda(
         pagina=pagina,
         limite=limite,
         productos=filas,
+        historial_guardado=historial_guardado,
     )
+
+
+@router.get(
+    "/busqueda/historial",
+    response_model=list[str],
+    summary="Listar búsquedas recientes del usuario actual",
+)
+def listar_historial_busquedas(
+    usuario: dict[str, Any] = Depends(usuario_actual),
+) -> list[str]:
+    """Devuelve solo las busquedas recientes de la cuenta autenticada."""
+    return historial_busquedas_model.listar(int(usuario["id"]))
+
+
+@router.delete(
+    "/busqueda/historial",
+    status_code=204,
+    response_class=Response,
+    summary="Borrar el historial de búsquedas del usuario actual",
+)
+def borrar_historial_busquedas(
+    request: Request,
+    usuario: dict[str, Any] = Depends(usuario_actual),
+) -> Response:
+    """Borra exclusivamente el historial de la cuenta autenticada."""
+    historial_busquedas_model.borrar(int(usuario["id"]))
+    registrar_evento(
+        request,
+        "borro su historial de busquedas",
+        id_usuario=usuario["id"],
+    )
+    return Response(status_code=204)
 
 
 @router.get(

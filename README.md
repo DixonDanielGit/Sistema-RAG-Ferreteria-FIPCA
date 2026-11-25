@@ -183,6 +183,9 @@ El Dashboard presenta indicadores de productos activos, proveedores y cargas del
 
 El panel y el buscador se adaptan a escritorio y móvil, y siguen el tema del
 sistema operativo (claro u oscuro) hasta que se cambie con el conmutador.
+El buscador también ofrece las últimas 50 búsquedas únicas de cada cuenta:
+aparecen al enfocar el campo, se filtran al escribir y pueden borrarse desde la
+misma pantalla.
 
 ## Despliegue en producción (Dokploy)
 
@@ -650,11 +653,18 @@ venv\Scripts\python.exe scripts\aplicar_migracion.py 15_0
 venv\Scripts\python.exe scripts\aplicar_migracion.py 16_0
 venv\Scripts\python.exe scripts\aplicar_migracion.py 17_0
 venv\Scripts\python.exe scripts\aplicar_migracion.py 18_0
+venv\Scripts\python.exe scripts\aplicar_migracion.py 19_0
+venv\Scripts\python.exe scripts\aplicar_migracion.py 20_0
 ```
 
 > La migración `18_0` agrega `usuarios.token_version`, que permite revocar los
 > JWT emitidos antes de un cambio de contraseña, correo, rol o del cierre de
 > todas las sesiones.
+
+> La migración `20_0` agrega el historial privado de búsquedas en
+> `ferreteria_usuarios`. Aplícala antes de habilitar esta versión; los términos
+> se conservan por cuenta hasta un máximo de 50 y se pueden borrar desde el
+> buscador.
 
 > Las migraciones `4_0` y `7_0` conservan columnas heredadas de un diseño
 > anterior con embeddings. La aplicación actual no las lee ni las escribe: toda
