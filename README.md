@@ -103,6 +103,29 @@ docker compose stop api
 docker compose rm -f api
 ```
 
+### Acceso desde la red local (LAN)
+
+Para que otras computadoras y teléfonos de la oficina accedan por la IP fija
+del servidor (por ejemplo `http://192.168.0.111:8000`), fije esa IP en el
+router (reserva DHCP o IP estática), abra solo `API_HOST_PORT` (8000/tcp) en
+el firewall del servidor para la subred local y ajuste `.env`:
+
+```bash
+BIND_ADDRESS=0.0.0.0     # la API se publica en la red local
+API_HOST_PORT=8000
+URL_BASE=http://192.168.0.111:8000
+CORS_ORIGENES=http://192.168.0.111:8000,http://localhost:8000,http://127.0.0.1:8000
+COOKIE_SEGURA=false      # sin HTTPS el navegador descartaria la cookie
+CONFIAR_EN_PROXY=false
+```
+
+`db` (5432) y pgAdmin (8080) quedan siempre en `127.0.0.1` y no salen a la
+red. Después de editar `.env` ejecute `docker compose up -d
+--force-recreate` (el contenedor no relee `.env` al reiniciar) y compruebe
+`http://192.168.0.111:8000/salud` desde otro dispositivo. Si cambia
+`API_HOST_PORT`, cambie también `URL_BASE` y `CORS_ORIGENES`: con el origen
+equivocado el CSRF rechaza los formularios con 403.
+
 ### Crear la primera cuenta
 
 Mientras no exista ningún usuario, el alta está abierta: la primera cuenta
@@ -806,7 +829,8 @@ docs/actas/         Actas de entrega semanales
 - Rol de base de datos de **mínimo privilegio** para la API.
 - Bitácora **inmutable**: solo `INSERT` y `SELECT`; los triggers bloquean
   `UPDATE`, `DELETE` y `TRUNCATE` incluso para el propietario.
-- Puertos publicados solo en `127.0.0.1` (cambia `BIND_ADDRESS` para un VPS).
+- Puertos publicados solo en `127.0.0.1`: la API depende de `BIND_ADDRESS` y
+  `API_HOST_PORT`; db y pgAdmin quedan siempre en loopback.
 - `no-new-privileges` en los tres contenedores e imágenes con versión fija.
 - La imagen de la API corre como `uid 10001` con el sistema de archivos en solo
   lectura y `/tmp` en memoria; no incluye `.env` ni credenciales.

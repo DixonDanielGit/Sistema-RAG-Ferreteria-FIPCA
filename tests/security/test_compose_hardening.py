@@ -41,6 +41,28 @@ def test_puertos_publicados_solo_en_loopback():
         )
 
 
+def test_base_y_pgadmin_no_salen_de_loopback():
+    """db y pgAdmin se publican siempre en 127.0.0.1.
+
+    BIND_ADDRESS gobierna unicamente la API: aunque se publique en 0.0.0.0
+    para la red local, la base de datos y pgAdmin no deben quedar accesibles
+    desde la LAN.
+    """
+    for servicio, puerto in (("db", "5432"), ("pgadmin", "8080")):
+        bloque = _bloque_servicio(servicio)
+        inicio = bloque.find("ports:")
+        assert inicio != -1, f"No se encontro 'ports:' en '{servicio}'"
+        coincidencia = re.search(r'-\s*"([^"]+)"', bloque[inicio:])
+        assert coincidencia, f"No se encontro mapeo de puertos en '{servicio}'"
+        mapeo = coincidencia.group(1)
+        assert mapeo.startswith("127.0.0.1:"), (
+            f"El puerto de {servicio} debe publicarse en 127.0.0.1, no en {mapeo}"
+        )
+        assert mapeo.endswith(f":{puerto}"), (
+            f"Se esperaba el puerto {puerto} en {servicio}, no {mapeo}"
+        )
+
+
 def test_no_new_privileges_en_todos_los_servicios():
     assert COMPOSE_TEXTO.count("no-new-privileges:true") == 3
 

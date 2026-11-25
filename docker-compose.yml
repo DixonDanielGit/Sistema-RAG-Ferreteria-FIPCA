@@ -11,9 +11,9 @@ services:
       # Contrasena del rol de aplicacion; init.sql la exige para crearlo.
       APP_DB_PASSWORD: ${APP_DB_PASSWORD}
     ports:
-      # Solo accesible desde el equipo local. En un VPS cambia BIND_ADDRESS
-      # a 0.0.0.0 y protege el puerto con el firewall.
-      - "${BIND_ADDRESS:-127.0.0.1}:${POSTGRES_HOST_PORT}:5432"
+      # Siempre en loopback: la base no se expone a la red local aunque
+      # BIND_ADDRESS publique la API en 0.0.0.0.
+      - "127.0.0.1:${POSTGRES_HOST_PORT}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
       # Solo se ejecuta al crear el volumen por primera vez.
@@ -36,7 +36,8 @@ services:
       PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_DEFAULT_PASSWORD}
     ports:
       # La imagen escucha en 8080 cuando detecta un contexto restringido.
-      - "${BIND_ADDRESS:-127.0.0.1}:${PGADMIN_HOST_PORT}:8080"
+      # Herramienta de administracion: solo en loopback, nunca en la LAN.
+      - "127.0.0.1:${PGADMIN_HOST_PORT}:8080"
     security_opt:
       - no-new-privileges:true
     healthcheck:
@@ -93,6 +94,7 @@ services:
       ETL_MAX_PAGINAS_PDF: ${ETL_MAX_PAGINAS_PDF:-500}
       ETL_MAX_PAGINAS_DOCX: ${ETL_MAX_PAGINAS_DOCX:-500}
     ports:
+      # Unico puerto que puede publicarse en la red local (BIND_ADDRESS).
       - "${BIND_ADDRESS:-127.0.0.1}:${API_HOST_PORT:-8000}:8000"
     depends_on:
       db:
