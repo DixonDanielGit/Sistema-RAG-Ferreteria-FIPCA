@@ -294,10 +294,14 @@
     }
 
     var datos = {};
-    try {
-      datos = await respuesta.json();
-    } catch (error) {
-      datos = {};
+    if (opciones.tipoRespuesta === "blob" && respuesta.ok) {
+      datos = await respuesta.blob();
+    } else {
+      try {
+        datos = await respuesta.json();
+      } catch (error) {
+        datos = {};
+      }
     }
 
     if (respuesta.status === 401 && !opciones.noRedirigir) {

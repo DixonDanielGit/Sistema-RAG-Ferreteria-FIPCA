@@ -1477,6 +1477,69 @@ body.cuerpo-buscador main {
   width: 100%;
 }
 
+.chat__sesiones-lote {
+  display: grid;
+  gap: var(--esp-1);
+}
+
+.chat__seleccionar-todas {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  gap: var(--esp-2);
+  color: var(--texto);
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+
+.chat__seleccionar-todas input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accion-borde);
+}
+
+.chat__sesiones-eliminar-lote {
+  width: 100%;
+  min-height: 44px;
+  padding: var(--esp-2);
+  border: 1px solid var(--borde);
+  border-radius: var(--radio-sm);
+  background: var(--superficie);
+  color: var(--error-texto);
+  font: inherit;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+
+.chat__sesiones-eliminar-lote:hover:not(:disabled),
+.chat__sesion-eliminar:hover {
+  border-color: var(--error-texto);
+  background: var(--superficie-alt);
+  color: var(--error-texto);
+}
+
+.chat__sesiones-eliminar-lote:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.chat__sesiones-eliminar-lote:focus-visible,
+.chat__sesion-eliminar:focus-visible,
+.chat__seleccionar-todas input:focus-visible {
+  outline: 3px solid var(--anillo);
+  outline-offset: 2px;
+}
+
+.chat__sesiones-estado {
+  margin: 0;
+  color: var(--texto-suave);
+  font-size: 0.78rem;
+}
+
+.chat__sesiones-estado.fipca-campo__error {
+  color: var(--error-texto);
+}
+
 .chat__sesiones-lista {
   display: flex;
   flex-direction: column;
@@ -1484,6 +1547,73 @@ body.cuerpo-buscador main {
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+.chat__sesiones-item {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) 44px;
+  align-items: center;
+  gap: var(--esp-1);
+}
+
+.chat__sesion-seleccion {
+  display: grid;
+  width: 36px;
+  height: 44px;
+  place-items: center;
+  cursor: pointer;
+}
+
+.chat__sesion-seleccion input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accion-borde);
+}
+
+.chat__sesion {
+  width: 100%;
+  min-height: 44px;
+  padding: var(--esp-2) var(--esp-3);
+  border: 1px solid transparent;
+  border-radius: var(--radio-sm);
+  background: transparent;
+  color: var(--texto);
+  font: inherit;
+  font-size: 0.8rem;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.chat__sesion-eliminar {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radio-sm);
+  background: transparent;
+  color: var(--texto-suave);
+  cursor: pointer;
+}
+
+.chat__sesion-eliminar svg {
+  width: 18px;
+  height: 18px;
+}
+
+.chat__sesion:hover,
+.chat__sesion:focus-visible {
+  border-color: var(--accion-borde);
+  background: var(--accion-suave);
+  outline: none;
+}
+
+.chat__sesion[aria-current="true"] {
+  border-color: var(--accion-borde);
+  background: var(--accion-suave);
+  font-weight: 600;
 }
 
 .chat__sesion-ejemplo {
@@ -1607,6 +1737,15 @@ body.cuerpo-buscador main {
   overflow-wrap: anywhere;
 }
 
+.chat__mensaje-contenido {
+  flex: 0 1 78%;
+  min-width: 0;
+}
+
+.chat__mensaje-contenido .chat__burbuja {
+  max-width: 100%;
+}
+
 .chat__mensaje--usuario .chat__burbuja {
   border-top-left-radius: var(--radio-md);
   border-top-right-radius: var(--radio-sm);
@@ -1619,6 +1758,131 @@ body.cuerpo-buscador main {
   margin-top: var(--esp-2);
   font-size: 0.76rem;
   color: var(--texto-suave);
+}
+
+.chat__estadisticas-accion,
+.chat__estadisticas-descarga {
+  min-height: 44px;
+  margin-top: var(--esp-2);
+}
+
+.chat__estadisticas-panel {
+  margin-top: var(--esp-3);
+  padding: var(--esp-4);
+  border: 1px solid var(--borde);
+  border-radius: var(--radio-md);
+  background: var(--superficie);
+}
+
+.chat__estadisticas-titulo {
+  margin: 0 0 var(--esp-2);
+  color: var(--texto);
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.chat__estadisticas-descripcion,
+.chat__estadisticas-consulta,
+.chat__estadisticas-lectura,
+.chat__estadisticas-fuente,
+.chat__estadisticas-sin-detalles {
+  margin: 0 0 var(--esp-3);
+  color: var(--texto-suave);
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+
+.chat__estadisticas-indicadores {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--esp-3) var(--esp-4);
+  margin: var(--esp-4) 0;
+}
+
+.chat__estadisticas-indicadores > div {
+  min-width: 0;
+  padding-bottom: var(--esp-2);
+  border-bottom: 1px solid var(--borde);
+}
+
+.chat__estadisticas-indicadores dt {
+  color: var(--texto-suave);
+  font-size: 0.75rem;
+}
+
+.chat__estadisticas-indicadores dd {
+  margin: 2px 0;
+  color: var(--texto);
+  font-size: 0.95rem;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.chat__estadisticas-indicadores p {
+  margin: 0;
+  color: var(--texto-suave);
+  font-size: 0.72rem;
+  line-height: 1.4;
+}
+
+.chat__estadisticas-lectura {
+  color: var(--texto);
+}
+
+.chat__estadisticas-subtitulo {
+  margin: var(--esp-4) 0 var(--esp-2);
+  color: var(--texto);
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.chat__estadisticas-tabla-contenedor {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.chat__estadisticas-tabla {
+  width: 100%;
+  min-width: 420px;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+.chat__estadisticas-tabla th,
+.chat__estadisticas-tabla td {
+  padding: var(--esp-2);
+  border-bottom: 1px solid var(--borde);
+  vertical-align: top;
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+.chat__estadisticas-tabla th {
+  color: var(--texto-suave);
+  font-weight: 600;
+}
+
+.chat__estadisticas-tabla td {
+  color: var(--texto);
+}
+
+.chat__estadisticas-fuente {
+  margin-top: var(--esp-3);
+  font-size: 0.72rem;
+}
+
+.chat__estadisticas-estado {
+  margin: var(--esp-2) 0 0;
+  font-size: 0.8rem;
+  line-height: 1.45;
+}
+
+.chat__estadisticas-estado[hidden] {
+  display: none;
+}
+
+.chat__estadisticas-estado.fipca-campo__error {
+  color: var(--error-texto);
 }
 
 .chat__fuentes {
@@ -1755,7 +2019,71 @@ body.cuerpo-buscador main {
   gap: var(--esp-2);
 }
 
+.chat__sugerencias-extra {
+  margin-top: var(--esp-2);
+  text-align: left;
+}
+
+.chat__sugerencias-extra > summary {
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  padding: var(--esp-2) var(--esp-3);
+  border: 1px solid var(--borde);
+  border-radius: var(--radio-sm);
+  color: var(--accion-texto-suave);
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.chat__sugerencias-extra > summary:hover {
+  border-color: var(--accion-borde);
+  background: var(--accion-suave);
+}
+
+.chat__sugerencias-categorias {
+  display: grid;
+  gap: var(--esp-2);
+  margin-top: var(--esp-2);
+}
+
+.chat__sugerencias-categoria {
+  border: 1px solid var(--borde);
+  border-radius: var(--radio-sm);
+  background: var(--superficie-alt);
+  text-align: left;
+}
+
+.chat__sugerencias-categoria > summary {
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--esp-2);
+  padding: var(--esp-2) var(--esp-3);
+  color: var(--texto);
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.chat__sugerencias-categoria > summary span {
+  color: var(--texto-suave);
+  font-size: 0.78rem;
+  font-weight: 400;
+}
+
+.chat__sugerencias-lista {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--esp-2);
+  padding: 0 var(--esp-2) var(--esp-2);
+}
+
 .chat__sugerencia {
+  min-height: 44px;
   padding: var(--esp-3) var(--esp-4);
   border: 1px solid var(--borde);
   border-radius: var(--radio-sm);
@@ -4047,6 +4375,10 @@ body.cuerpo-buscador main {
     padding: var(--esp-5) var(--esp-4);
   }
 
+  .chat__sugerencias-lista {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .chat__redactor {
     padding: var(--esp-2) var(--esp-4) var(--esp-3);
   }
@@ -4102,6 +4434,19 @@ body.cuerpo-buscador main {
 /* En pantallas de telefono la barra debe mostrar marca, navegacion, tema y
    salida sin desbordarse: se oculta el lema y el enlace a la API. */
 @media (max-width: 640px) {
+  .chat__mensaje-contenido {
+    flex-basis: calc(100% - 46px);
+    max-width: calc(100% - 46px);
+  }
+
+  .chat__estadisticas-indicadores {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .chat__estadisticas-panel {
+    padding: var(--esp-3);
+  }
+
   .buscador__formulario {
     grid-template-columns: minmax(0, 1fr);
   }

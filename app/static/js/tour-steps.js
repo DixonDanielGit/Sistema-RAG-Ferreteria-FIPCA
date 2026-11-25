@@ -127,7 +127,7 @@
         element: '[data-tour="chat-sugerencias"]',
         popover: {
           title: "Preguntas de ejemplo",
-          description: "Seleccione una pregunta para colocarla en el campo; por ahora no se envía al sistema.",
+          description: "Seleccione una pregunta para colocarla en el campo y revísela antes de enviarla.",
         },
       },
       {

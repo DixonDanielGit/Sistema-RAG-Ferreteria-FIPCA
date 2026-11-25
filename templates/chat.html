@@ -40,7 +40,7 @@
         </button>
         <span class="chat__estado" data-tour="chat-estado">
           <span class="chat__punto" aria-hidden="true"></span>
-          Integración pendiente
+          Demostración · datos ficticios
         </span>
         {% set tour_name = 'chat' %}
         {% include "_tour_button.html" %}
@@ -53,25 +53,18 @@
       data-tour="chat-conversacion"
     >
       <div class="chat__ancho">
-        <div class="chat__vacio">
+        <div class="chat__vacio" id="chat-vacio">
           <h2>¿Qué necesita consultar?</h2>
           <p>
-            Cuando se conecte el sistema de ventas, podrá consultar sus datos
-            con preguntas sencillas.
+            Elija una pregunta para cargarla en el campo; puede editarla antes
+            de enviarla. Esta versión usa datos locales de ejemplo.
           </p>
           <div
             class="chat__sugerencias"
             role="group"
-            aria-label="Preguntas de ejemplo"
+            aria-label="Preguntas frecuentes"
             data-tour="chat-sugerencias"
           >
-            <button
-              class="chat__sugerencia"
-              type="button"
-              data-chat-sugerencia="¿Cuánto se vendió hoy?"
-            >
-              ¿Cuánto se vendió hoy?
-            </button>
             <button
               class="chat__sugerencia"
               type="button"
@@ -82,11 +75,134 @@
             <button
               class="chat__sugerencia"
               type="button"
-              data-chat-sugerencia="¿Cuántas unidades se vendieron de un producto?"
+              data-chat-sugerencia="¿Cuál es el producto más vendido?"
             >
-              ¿Cuántas unidades se vendieron de un producto?
+              ¿Cuál es el producto más vendido?
+            </button>
+            <button
+              class="chat__sugerencia"
+              type="button"
+              data-chat-sugerencia="¿Cuánto se vendió hoy?"
+            >
+              ¿Cuánto se vendió hoy?
             </button>
           </div>
+          <details class="chat__sugerencias-extra">
+            <summary>Explorar 12 preguntas más por tema</summary>
+            <div class="chat__sugerencias-categorias">
+              <details class="chat__sugerencias-categoria">
+                <summary>Stock <span>4 preguntas</span></summary>
+                <div
+                  class="chat__sugerencias-lista"
+                  role="group"
+                  aria-label="Preguntas adicionales sobre stock"
+                >
+                  <button
+                    class="chat__sugerencia"
+                    type="button"
+                    data-chat-sugerencia="¿Qué productos están agotados?"
+                  >
+                    ¿Qué productos están agotados?
+                  </button>
+                  <button
+                    class="chat__sugerencia"
+                    type="button"
+                    data-chat-sugerencia="¿Cuánto stock queda del TAL-650?"
+                  >
+                    ¿Cuánto stock queda del TAL-650?
+                  </button>
+                  <button
+                    class="chat__sugerencia"
+                    type="button"
+                    data-chat-sugerencia="¿Cuánto stock tiene la marca FuerzaPro?"
+                  >
+                    ¿Cuánto stock tiene la marca FuerzaPro?
+                  </button>
+                  <button
+                    class="chat__sugerencia"
+                    type="button"
+                    data-chat-sugerencia="¿Cuántas unidades hay en inventario?"
+                  >
+                    ¿Cuántas unidades hay en inventario?
+                  </button>
+                </div>
+              </details>
+              <details class="chat__sugerencias-categoria">
+                <summary>Ventas <span>3 preguntas</span></summary>
+                <div
+                  class="chat__sugerencias-lista"
+                  role="group"
+                  aria-label="Preguntas adicionales sobre ventas"
+                >
+                  <button
+                    class="chat__sugerencia"
+                    type="button"
+                    data-chat-sugerencia="¿Cuántas facturas hubo hoy?"
+                  >
+                    ¿Cuántas facturas hubo hoy?
+                  </button>
+                  <button
+                    class="chat__sugerencia"
+                    type="button"
+                    data-chat-sugerencia="¿Cuánto vendimos este mes?"
+                  >
+                    ¿Cuánto vendimos este mes?
+                  </button>
+                  <button
+                    class="chat__sugerencia"
+                    type="button"
+                    data-chat-sugerencia="¿Cuál fue el menos vendido?"
+                  >
+                    ¿Cuál fue el menos vendido?
+                  </button>
+                </div>
+              </details>
+              <details class="chat__sugerencias-categoria">
+                <summary>Productos y resumen <span>5 preguntas</span></summary>
+                <div
+                  class="chat__sugerencias-lista"
+                  role="group"
+                  aria-label="Preguntas adicionales sobre productos e inventario"
+                >
+                  <button
+                    class="chat__sugerencia"
+                    type="button"
+                    data-chat-sugerencia="Muéstrame el catálogo"
+                  >
+                    Muéstrame el catálogo
+                  </button>
+                  <button
+                    class="chat__sugerencia"
+                    type="button"
+                    data-chat-sugerencia="¿Cuántos productos tenemos?"
+                  >
+                    ¿Cuántos productos tenemos?
+                  </button>
+                  <button
+                    class="chat__sugerencia"
+                    type="button"
+                    data-chat-sugerencia="¿Qué producto tiene más stock?"
+                  >
+                    ¿Qué producto tiene más stock?
+                  </button>
+                  <button
+                    class="chat__sugerencia"
+                    type="button"
+                    data-chat-sugerencia="¿Qué artículo tiene menos existencias?"
+                  >
+                    ¿Qué artículo tiene menos existencias?
+                  </button>
+                  <button
+                    class="chat__sugerencia"
+                    type="button"
+                    data-chat-sugerencia="Dame un resumen del inventario"
+                  >
+                    Dame un resumen del inventario
+                  </button>
+                </div>
+              </details>
+            </div>
+          </details>
           <div class="chat__aviso-preparacion" role="status" aria-live="polite">
             <svg
               viewBox="0 0 24 24"
@@ -101,26 +217,26 @@
               <path d="M12 11v5M12 8h.01" />
             </svg>
             <div>
-              <strong>El chat todavía no está conectado.</strong>
+              <strong>Modo demostración: no son datos reales de la ferretería.</strong>
               <p>
-                Puede escribir una consulta, pero no se enviará ni se guardará
-                hasta integrar el sistema de ventas.
+                Las respuestas usan datos ficticios locales y no consultan el
+                sistema de ventas.
               </p>
             </div>
           </div>
         </div>
+        <div
+          class="chat__mensajes"
+          id="chat-mensajes"
+          role="log"
+          aria-live="polite"
+          aria-relevant="additions text"
+          hidden
+        ></div>
       </div>
-      <div
-        class="chat__mensajes"
-        id="chat-mensajes"
-        role="log"
-        aria-live="polite"
-        aria-relevant="additions text"
-        hidden
-      ></div>
       <p class="chat__escribiendo" id="chat-cargando" role="status" hidden>
         <span class="chat__giro" aria-hidden="true"></span>
-        Consultando el sistema de ventas…
+        Consultando los datos de demostración…
       </p>
       <p class="chat__sin-resultados" id="chat-sin-resultados"
          role="status" hidden>
@@ -128,8 +244,8 @@
       </p>
       <p class="chat__error fipca-campo__error" id="chat-error"
          role="alert" hidden>
-        No se pudo consultar el sistema de ventas. Intente de nuevo; si el
-        problema continúa, informe al administrador.
+        No se pudo completar la consulta de demostración. Intente de nuevo; si
+        el problema continúa, informe al administrador.
       </p>
     </section>
 
@@ -220,11 +336,32 @@
     >
       Nueva conversación
     </button>
+    <div class="chat__sesiones-lote" id="acciones-sesiones" hidden>
+      <label class="chat__seleccionar-todas">
+        <input id="seleccionar-todas-sesiones" type="checkbox" />
+        <span>Seleccionar todas</span>
+      </label>
+      <button
+        class="chat__sesiones-eliminar-lote"
+        id="eliminar-seleccionadas"
+        type="button"
+        disabled
+      >
+        Eliminar seleccionadas
+      </button>
+    </div>
+    <p
+      class="chat__sesiones-estado"
+      id="estado-sesiones"
+      role="status"
+      aria-live="polite"
+      hidden
+    ></p>
     <p class="chat__sesiones-nota" role="status">
-      Las conversaciones se conservan en esta cuenta.
+      Las conversaciones y mensajes se conservan en esta cuenta.
     </p>
     <p class="chat__sesiones-nota">
-      Las consultas no se enviarán hasta completar la conexión con ventas.
+      La demostración usa datos ficticios; no representa existencias reales.
     </p>
     <ul class="chat__sesiones-lista" aria-label="Sesiones guardadas"></ul>
   </aside>

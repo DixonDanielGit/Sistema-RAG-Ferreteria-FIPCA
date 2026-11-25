@@ -1,8 +1,12 @@
 """Pruebas de acceso y vista inicial del chat de ventas."""
 
+import re
+
 from starlette.requests import Request
 
 from app.api.v1 import web
+from app.services import chat_demo
+from app.services.chat_intents import detectar
 
 
 def _peticion(ruta: str = "/chat") -> Request:
@@ -32,7 +36,7 @@ def test_chat_sin_sesion_redirige_al_login(monkeypatch):
     assert respuesta.headers["location"] == "/login"
 
 
-def test_chat_con_sesion_muestra_interfaz_sin_simular_respuesta(monkeypatch):
+def test_chat_con_sesion_muestra_modo_demostracion(monkeypatch):
     usuario = {
         "id": 1,
         "rol": "admin",
@@ -55,11 +59,21 @@ def test_chat_con_sesion_muestra_interfaz_sin_simular_respuesta(monkeypatch):
     assert 'id="panel-sesiones"' in html
     assert 'id="boton-nueva-conversacion"' in html
     assert 'data-tour-start="chat"' in html
-    assert "Integración pendiente" in html
-    assert "Las conversaciones se conservan en esta cuenta." in html
-    assert "no se enviará ni se guardará" in html
+    assert "Demostración · datos ficticios" in html
+    assert "Modo demostración: no son datos reales de la ferretería." in html
+    assert "Las conversaciones y mensajes se conservan en esta cuenta." in html
     assert "/static/js/chat.js" in html
     assert "No se envió la consulta" not in html
+
+    sugerencias = re.findall(r'data-chat-sugerencia="([^"]+)"', html)
+    productos = chat_demo._cargar_datos()["productos"]
+    assert len(sugerencias) == 15
+    assert len(set(sugerencias)) == 15
+    assert all(detectar(pregunta, productos) for pregunta in sugerencias)
+    assert "Explorar 12 preguntas más por tema" in html
+    assert "Stock <span>4 preguntas</span>" in html
+    assert "Ventas <span>3 preguntas</span>" in html
+    assert "Productos y resumen <span>5 preguntas</span>" in html
 
 
 def test_chat_redirige_al_perfil_si_el_cambio_de_clave_es_obligatorio(monkeypatch):

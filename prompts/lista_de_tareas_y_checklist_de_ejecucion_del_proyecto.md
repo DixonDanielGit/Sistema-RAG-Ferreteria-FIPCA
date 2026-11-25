@@ -416,12 +416,12 @@ pendientes.
 - [x] Crear la interfaz del chat en la aplicación existente, con estados
   inicial, cargando, respuesta, sin resultados y error; incluir el panel visual
   de conversaciones por usuario y mantener autenticación, permisos, protección
-  CSRF, temas y tour. (Preparar primero la experiencia de conversación, sin
-  simular respuestas del sistema de ventas.)
-  **Evidencia:** `/chat` muestra el estado de integración pendiente, preguntas
+  CSRF, temas y tour. (Preparar la experiencia de conversación y los controles
+  para el flujo de demostración.)
+  **Evidencia:** `/chat` muestra preguntas de ejemplo, compositor y panel
   de ejemplo, compositor y panel de conversaciones por usuario. El panel carga
-  y crea conversaciones; todavía no envía consultas al sistema de ventas ni
-  persiste mensajes escritos en el compositor.
+  y crea conversaciones; las consultas de demostración se guardan como
+  mensajes, sin consultar el sistema de ventas real.
 - [x] Diseñar e implementar el almacenamiento de conversaciones y mensajes
   asociado a cada usuario, definiendo tablas, base de destino, permisos,
   retención y API antes de persistir el historial. (Guardar y recuperar las
@@ -430,8 +430,18 @@ pendientes.
   tablas `chat_conversaciones` y `chat_mensajes`, clave foránea por usuario,
   permisos mínimos de la API, retención de 50 conversaciones y 500 mensajes,
   DTO Pydantic con `extra="forbid"` y rutas autenticadas bajo
-  `/api/v1/chat/conversaciones`. La interfaz carga y crea conversaciones sin
-  enviar ni guardar consultas mientras la integración con ventas siga pendiente.
+  `/api/v1/chat/conversaciones`. La interfaz carga y crea conversaciones y
+  conserva las preguntas y respuestas de demostración.
+- [x] Implementar un flujo demostrativo de extremo a extremo con un endpoint
+  autenticado que consulte un JSON local de inventario/ventas ficticios,
+  responda mediante reglas deterministas y muestre la respuesta en el chat.
+  (Probar interfaz, intents, endpoint y persistencia antes de conectar la base
+  real.)
+  **Evidencia:** `/api/v1/chat/conversaciones/{id}/consultar` resuelve consultas
+  de stock, ventas y métricas mediante 19 intents y 27 frases de prueba desde
+  `app/data/chat_inventario_demo.json`; guarda ambos mensajes y etiqueta las
+  respuestas como datos ficticios. Este prototipo no representa el inventario
+  real y no sustituye la conexión de solo lectura pendiente.
 - [ ] Levantar y aprobar los requisitos de conexión: servidor y dirección en
   la red Wi-Fi, motor y versión de base de datos, esquema, usuario de solo
   lectura, 15-20 preguntas/intents prioritarios, alrededor de 25 variantes de
@@ -448,12 +458,20 @@ pendientes.
   interno de lectura con pool/conexión independiente y credenciales de solo
   lectura. (Consultar el sistema de ventas sin desplegar otro servicio ni
   modificar la base original.)
-- [ ] Implementar normalización de texto y detección determinista de intents
+- [x] Implementar normalización de texto y detección determinista de intents
   mediante reglas/regex; spaCy y NLTK no son requisitos para este alcance.
   (Reconocer ventas, stock y métricas sin generar SQL desde la pregunta.)
-- [ ] Crear un catálogo cerrado de 15-20 intents con alrededor de 25 variantes
-  de redacción en total y consultas SQL parametrizadas asociadas. (Cubrir las
-  preguntas frecuentes acordadas, sin aceptar SQL arbitrario.)
+  **Evidencia:** `app/services/chat_intents.py` normaliza acentos, corrige de
+  forma conservadora errores de una edición/transposición en palabras clave y
+  detecta intents sin modelo ni SQL dinámico. La respuesta indica la corrección.
+- [x] Crear un catálogo cerrado inicial de 15-20 intents con alrededor de 25
+  variantes de redacción en total. (Cubrir preguntas de stock, ventas y
+  resumen del inventario con frases frecuentes.)
+  **Evidencia:** 19 intents definidos y 27 frases de prueba en
+  `tests/unit/test_chat_demo.py`.
+- [ ] Asociar cada intent con consultas SQL parametrizadas, solo después de
+  aprobar el esquema real del sistema de ventas. (No generar ni aceptar SQL a
+  partir del texto libre del usuario.)
 - [ ] Implementar extractor de entidades para fechas, productos y montos.
   (Convertir expresiones acordadas como "mes pasado" o "primer trimestre" en
   parámetros tipados; implementar solo las entidades necesarias por intent.)
