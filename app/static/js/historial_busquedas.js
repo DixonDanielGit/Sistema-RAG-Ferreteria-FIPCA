@@ -12,6 +12,7 @@
   var aviso = document.getElementById("aviso-historial-global");
   var rol = document.getElementById("filtro-historial-rol");
   var limite = document.getElementById("filtro-historial-limite");
+  var columnasOrden = ["fecha", "usuario", "rol", "consulta"];
   var botonLimpiar = document.getElementById("limpiar-filtros-historial");
   var tabla = null;
   var rolesCargados = false;
@@ -44,7 +45,7 @@
   }
 
   function limiteDePagina() {
-    return Number(limite && limite.value) || 50;
+    return Number(limite && limite.value) || 10;
   }
 
   function parametros(datos) {
@@ -54,6 +55,32 @@
       var limpio = String(valor || "").trim();
       if (limpio && clave !== "limite") params.set(clave, limpio);
     });
+
+    var busqueda = datos.search && datos.search.value.trim();
+    if (busqueda) params.set("buscar", busqueda);
+
+    var orden = datos.order && datos.order[0];
+    var columnaOrden = -1;
+    var direccionOrden = "";
+    if (Array.isArray(orden)) {
+      columnaOrden = Number(orden[0]);
+      direccionOrden = orden[1];
+    } else if (orden) {
+      columnaOrden = Number(orden.column);
+      direccionOrden = orden.dir;
+    }
+
+    if ((!Number.isInteger(columnaOrden) || !columnasOrden[columnaOrden]) && tabla) {
+      var ordenActual = tabla.order()[0];
+      if (ordenActual) {
+        columnaOrden = Number(ordenActual[0]);
+        direccionOrden = ordenActual[1];
+      }
+    }
+    if (Number.isInteger(columnaOrden) && columnasOrden[columnaOrden]) {
+      params.set("ordenar_por", columnasOrden[columnaOrden]);
+      params.set("direccion", direccionOrden === "asc" ? "asc" : "desc");
+    }
 
     var tamano = Number(datos.length) || limiteDePagina();
     var pagina = Math.floor((Number(datos.start) || 0) / tamano) + 1;
@@ -93,12 +120,20 @@
     return window.jQuery(tablaElemento).DataTable({
       serverSide: true,
       processing: true,
-      searching: false,
-      ordering: false,
+      searching: true,
+      ordering: true,
       autoWidth: false,
       deferRender: true,
       pageLength: limiteDePagina(),
       lengthMenu: [10, 25, 50, 100],
+      order: [[0, "desc"]],
+      initComplete: function () {
+        var entradaBusqueda = this.api()
+          .table()
+          .container()
+          .querySelector('input[type="search"]');
+        if (entradaBusqueda) entradaBusqueda.maxLength = 200;
+      },
       ajax: function (datos, callback) {
         window.Fipca.pedir(
           "/api/v1/historial-busquedas?" + parametros(datos).toString()
@@ -140,6 +175,7 @@
         lengthMenu: "Mostrar _MENU_",
         loadingRecords: "Cargando búsquedas…",
         processing: "Procesando…",
+        search: "Buscar:",
         zeroRecords: "No hay búsquedas que coincidan con los filtros.",
         paginate: {
           first: "Primera",
@@ -154,6 +190,7 @@
       },
       layout: {
         topStart: "pageLength",
+        topEnd: "search",
         bottomStart: "info",
         bottomEnd: "paging",
       },
@@ -181,6 +218,7 @@
     botonLimpiar.addEventListener("click", function () {
       formulario.reset();
       if (tabla) {
+        tabla.search("");
         tabla.page.len(limiteDePagina());
         tabla.page(0);
         tabla.draw(false);

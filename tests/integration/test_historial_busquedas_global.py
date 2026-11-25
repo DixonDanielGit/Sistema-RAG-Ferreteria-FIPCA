@@ -221,6 +221,55 @@ class TestConsulta:
         assert "admin" in por_fecha["roles"]
         assert "ventas" in por_fecha["roles"]
 
+    def test_busqueda_general_y_ordenamiento_de_columnas(
+        self, cliente, crear_cuenta, auditor, token_de, conexion_limpieza
+    ):
+        admin = crear_cuenta(usuario="admin_hist", rol="admin")
+        ventas = crear_cuenta(usuario="ventas_hist", rol="ventas")
+        token = uuid.uuid4().hex[:8]
+        fecha_antigua = datetime(2020, 1, 1, 10, 0, 0)
+        fecha_reciente = datetime(2021, 1, 1, 10, 0, 0)
+        _insertar(conexion_limpieza, admin["id"], f"taladro {token}", fecha_antigua)
+        _insertar(
+            conexion_limpieza,
+            ventas["id"],
+            f"manguera {token}",
+            fecha_reciente,
+        )
+        headers = _token(auditor, token_de)
+
+        por_consulta = cliente.get(
+            HISTORIAL_GLOBAL,
+            params={
+                "buscar": token,
+                "ordenar_por": "consulta",
+                "direccion": "asc",
+            },
+            headers=headers,
+        )
+        por_fecha = cliente.get(
+            HISTORIAL_GLOBAL,
+            params={
+                "buscar": token,
+                "ordenar_por": "fecha",
+                "direccion": "asc",
+            },
+            headers=headers,
+        )
+
+        assert por_consulta.status_code == 200, por_consulta.text
+        assert por_fecha.status_code == 200, por_fecha.text
+        assert por_consulta.json()["total"] == 2
+        assert por_consulta.json()["limite"] == 10
+        assert [evento["consulta"] for evento in por_consulta.json()["eventos"]] == [
+            f"manguera {token}",
+            f"taladro {token}",
+        ]
+        assert [evento["consulta"] for evento in por_fecha.json()["eventos"]] == [
+            f"taladro {token}",
+            f"manguera {token}",
+        ]
+
     def test_rechaza_rango_invertido_y_limite_mayor(
         self, cliente, auditor, token_de
     ):

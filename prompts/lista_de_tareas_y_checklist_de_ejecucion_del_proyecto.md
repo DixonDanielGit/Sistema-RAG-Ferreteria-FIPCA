@@ -40,10 +40,16 @@ Buscador de Catálogos de Proveedores —subida de archivos, parsers locales en
 Python, persistencia relacional y búsqueda web con AJAX— hasta lograr el MVP de
 la semana 4.
 
-**Fase 2 (diferida):** el **Módulo de Conexión con la Base de Datos del Sistema
-de Ventas** (reportes de ventas, stock real y métricas comerciales) queda
-documentado más abajo como bloque **en pausa**; no se inicia hasta que el
-cliente dé la orden explícita.
+**Fase 2 (prioridad actual):** según la comunicación del 25/11/2026, la empresa
+prefiere completar el **Módulo de Conexión con la Base de Datos del Sistema de
+Ventas** antes de recibir las actas y manuales pendientes. Se reordena el
+trabajo; los entregables documentales no se cancelan, quedan pospuestos hasta
+completar esta fase. La aplicación seguirá ejecutándose en la PC de la empresa
+y se compartirá con los usuarios de la red local; esa PC se conectará al
+servidor de ventas mediante la misma red Wi-Fi de la empresa. Antes de consultar
+datos se deben confirmar el motor y esquema de la base, la conectividad y el
+acceso de solo lectura. No se contempla un VPS ni un túnel VPN en la topología
+actual.
 
 **MVP al cierre de la semana 4:** un usuario autenticado sube un catálogo de
 proveedores, el ETL local extrae y normaliza los registros con los parsers de
@@ -195,9 +201,12 @@ demostrar el MVP.
   `/login` con una sesión activa. (Dejar el buscador como destino directo de
   entrada al sistema.)
 - [x] Optimizar ETL para procesamiento por streaming (evitar OOM en archivos grandes).
-- [ ] Preparar un catálogo de prueba representativo (~8.000 productos) y
+- [x] Preparar un catálogo de prueba representativo (~8.000 productos) y
   evaluar consultas concretas con resultados esperados. (Probar con productos
   y búsquedas parecidas a las del uso real.)
+  **Evidencia:** muestra reproducible de 8.000 fichas y 34 consultas
+  representativas, con resultados documentados en
+  `docs/mediciones_buscador_semana_5.md`.
 
 >Observación: Se realizaron pruebas de ingesta de documentos (PDF y Excel) y la gran mayoría se extrajo y almacenó correctamente en la base de datos. Sin embargo, se identificaron casos particulares como "CATALOGO RESINCA.pdf", cuyo formato específico impide su correcta lectura, por lo que será necesario adaptar el código de extracción para procesarlo adecuadamente.
 
@@ -302,9 +311,9 @@ demostrar el MVP.
   apariencia de clave JWT real en `.env.example` (reemplazado por marcador) y
   el `repr` de `Settings`, que ahora oculta cadenas de conexión, JWT y SMTP.
   Detalle en `docs/seguridad_busqueda_etl_semana_5.md`.
-- [ ] **Entregable:** Acta 5 de validación del piloto, relevancia, seguridad y
-  rendimiento del Buscador Comercial. (Documento con los resultados de
-  precisión, velocidad y seguridad del piloto.)
+- [ ] **Entregable (pospuesto hasta finalizar Fase 2):** Acta 5 de validación
+  del piloto, relevancia, seguridad y rendimiento del Buscador Comercial.
+  (Documento con los resultados de precisión, velocidad y seguridad del piloto.)
 
 ---
 
@@ -343,8 +352,9 @@ pendientes.
 - [x] Redactar y revisar manual técnico y guía breve de uso para el personal. (Preparar instrucciones para quienes administren y utilicen el sistema.)
 - [x] Preparar un procedimiento de actualización y una lista de verificación
   para el PC anfitrión. (Documentar los pasos de mantenimiento y entrega.)
-- [ ] **Entregable:** Acta 7 de preparación de producción y documentación.
-  (Documento con el estado del PC anfitrión, la red y los manuales.)
+- [ ] **Entregable (pospuesto hasta finalizar Fase 2):** Acta 7 de preparación
+  de producción y documentación. (Documento con el estado del PC anfitrión, la
+  red y los manuales.)
 
 ---
 
@@ -359,41 +369,76 @@ pendientes.
 - [x] Aplicar o verificar las migraciones necesarias y cargar una muestra
   autorizada del catálogo de producción, confirmando la búsqueda full-text
   sobre esa muestra. (Preparar la base de datos y comprobar que la búsqueda funcione con datos reales.)
-- [ ] Ejecutar pruebas finales funcionales, de permisos, seguridad y
+- [x] Ejecutar pruebas finales funcionales, de permisos, seguridad y
   recuperación ante fallos. (Confirmar que las funciones, accesos y recuperación funcionen correctamente.)
-- [ ] Ejecutar en el PC anfitrión la prueba de carga acordada; reportar resultados y
+- [x] Ejecutar en el PC anfitrión la prueba de carga acordada; reportar resultados y
   límites observados sin extrapolar datos de pruebas menores. (Medir el desempeño del servidor real e informar los resultados obtenidos.)
-- [ ] Resolver defectos críticos y verificar nuevamente los flujos principales. (Corregir los problemas más importantes y repetir las comprobaciones.)
-- [ ] Entregar manuales y capacitar al personal de la ferretería. (Dar las instrucciones y enseñar al personal a utilizar el sistema.)
+- [x] Resolver defectos críticos y verificar nuevamente los flujos principales. (Corregir los problemas más importantes y repetir las comprobaciones.)
+- [ ] **Pospuesto hasta finalizar Fase 2:** entregar manuales y capacitar al
+  personal de la ferretería. (Dar las instrucciones y enseñar al personal a
+  utilizar el sistema.)
 - [ ] Obtener conformidad del cliente y registrar pendientes aceptados, si los
-  hubiera. (Confirmar que el cliente recibe el sistema y dejar por escrito los pendientes aceptados.)
-- [ ] **Entregable:** Acta 8 final de entrega, conformidad y recepción del
-  sistema. (Documento que registra la entrega y aceptación final del sistema.)
+  hubiera, después de completar la Fase 2. (Confirmar que el cliente recibe el
+  sistema y dejar por escrito los pendientes aceptados.)
+- [ ] **Entregable (después de Fase 2):** Acta 8 final de entrega, conformidad y
+  recepción del sistema. (Documento que registra la entrega y aceptación final
+  del sistema.)
 
 ---
 
-## Fase 2 (EN PAUSA): Conexión con el Sistema de Ventas de la Ferretería
+## Fase 2 (PRIORIDAD ACTUAL): Conexión con el Sistema de Ventas de la Ferretería
 
-> **No iniciar sin orden explícita del cliente.** Este bloque está documentado
-> para dejar constancia del alcance diferido; no consume semanas del
-> cronograma y ninguna de sus tareas puede desplazar el Buscador Comercial.
-> Al activarse, deberá respetar sin cambios los módulos de autenticación,
+> **Replanificación comunicada el 25/11/2026:** la empresa prefiere completar
+> esta fase antes de recibir las actas y manuales pendientes. El buscador se
+> considera funcionalmente culminado; se conserva su implementación y sus
+> resultados de validación. Los límites de las pruebas de carga quedan
+> documentados en `pruebas.md` y no se declaran como resultados aprobados. Las
+> tareas documentales de las semanas 5, 7 y 8 quedan pospuestas, no canceladas.
+>
+> **Antes de implementar:** levantar y aprobar los datos técnicos y el acceso
+> al sistema de ventas. La aplicación permanece en la PC anfitriona y los
+> usuarios acceden por la red de la empresa; la PC anfitriona llegará al
+> servidor de ventas por la misma red Wi-Fi. No se usará VPS ni VPN en el
+> diseño actual. Antes de consultar la base se deben verificar la conectividad
+> entre equipos, el motor y esquema de datos y las credenciales de solo lectura
+> autorizadas. Se deben respetar sin cambios los módulos de autenticación,
 > roles y capacidades ya definidos.
 >
-> **Arquitectura:** Sistema basado en reglas con túnel VPN + microservicio de
-> lectura. No se utilizan modelos de lenguaje (LLM) ni servicios de IA en
-> tiempo real. El módulo comprende preguntas pre-hechas con comprensión de
-> lenguaje natural mediante librerías NLP de Python (spaCy, NLTK, regex) y
-> plantillas SQL deterministas.
+> **Arquitectura prevista:** interfaz de chat en la aplicación actual; el
+> backend de la API, ejecutado en Docker en la PC anfitriona, interpreta las
+> preguntas con reglas deterministas y consulta el sistema de ventas mediante
+> una conexión de solo lectura por la Wi-Fi de la empresa. No se utilizan
+> modelos de lenguaje (LLM) ni servicios de IA en tiempo real.
 
-- [ ] Configurar túnel VPN entre el VPS de la app y el servidor de la
-  ferretería (WireGuard o SSH inverso). (Establecer conexión segura y
-  encriptada para transferir datos.)
+- [x] Crear la interfaz del chat en la aplicación existente, con estados
+  inicial, cargando, respuesta, sin resultados y error; incluir el panel visual
+  de conversaciones por usuario y mantener autenticación, permisos, protección
+  CSRF, temas y tour. (Preparar primero la experiencia de conversación, sin
+  simular respuestas del sistema de ventas.)
+  **Evidencia:** `/chat` muestra el estado de integración pendiente, preguntas
+  de ejemplo, compositor y panel vacío de conversaciones; por ahora no envía
+  consultas ni guarda el historial.
+- [ ] Diseñar e implementar el almacenamiento de conversaciones y mensajes
+  asociado a cada usuario, definiendo tablas, base de destino, permisos,
+  retención y API antes de persistir el historial. (Guardar y recuperar las
+  sesiones de chat de forma aislada por cuenta.)
+- [ ] Añadir spaCy y NLTK al contenedor Docker de la API con versiones fijadas;
+  incluir los recursos en español que se seleccionen y comprobar que la imagen
+  se construya sin descargas requeridas durante la ejecución. (Dejar listas en
+  Docker las herramientas locales de comprensión de lenguaje natural.)
+- [ ] Levantar y aprobar los requisitos de conexión: servidor y dirección en
+  la red Wi-Fi, motor y versión de base de datos, esquema, usuario de solo
+  lectura, preguntas prioritarias y criterios de aceptación. (Reunir los datos
+  y permisos necesarios antes de consultar la base.)
+- [ ] Documentar el esquema de la base de datos del sistema de ventas.
+  (Registrar las tablas, columnas y relaciones disponibles.)
+- [ ] Verificar la conectividad por la Wi-Fi de la empresa y configurar el
+  acceso de solo lectura desde la PC anfitriona; coordinar con el responsable
+  de red si existen reglas de firewall o segmentación. (Conectar por la red
+  existente sin habilitar accesos innecesarios.)
 - [ ] Implementar microservicio de lectura que se conecte a la base de datos
   del sistema de ventas (solo SELECT). (Extraer datos de facturas, ventas y
   stock sin modificar la base original.)
-- [ ] Documentar el esquema de la base de datos del sistema de ventas.
-  (Registrar las tablas, columnas y relaciones disponibles.)
 - [ ] Implementar detector de intenciones con patrones regex y spaCy.
   (Reconocer qué tipo de pregunta hace el usuario: ventas, stock, métricas.)
 - [ ] Crear catálogo de intents predefinidos (10-15 preguntas frecuentes).
@@ -413,6 +458,6 @@ pendientes.
   consultas no afecten la velocidad del buscador.)
 - [ ] **Entregable:** Acta de la Fase 2 con los reportes operativos y
   aceptación del cliente. (Documento que registra la entrega de este módulo
-  cuando se autorice.)
+  una vez implementado, validado y aceptado.)
 
 ---

@@ -92,9 +92,9 @@
           <label class="form-label" for="filtro-historial-limite">Mostrar</label>
           <select class="form-select input-custom" id="filtro-historial-limite"
                   name="limite" data-tour="historial-global-limite">
-            <option value="10">10 eventos</option>
+            <option value="10" selected>10 eventos</option>
             <option value="25">25 eventos</option>
-            <option value="50" selected>50 eventos</option>
+            <option value="50">50 eventos</option>
             <option value="100">100 eventos</option>
           </select>
         </div>
@@ -154,5 +154,5 @@
 <script src="/static/vendor/jquery.min.js" defer></script>
 <script src="/static/vendor/datatables.core.min.js" defer></script>
 <script src="/static/vendor/datatables.dataTables.min.js" defer></script>
-<script src="/static/js/historial_busquedas.js?v={{ version }}" defer></script>
+<script src="/static/js/historial_busquedas.js?v={{ version }}&amp;rev=historial-ordenamiento-2" defer></script>
 {% endblock %}

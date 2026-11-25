@@ -53,6 +53,7 @@ def _filtros(
     usuario: str | None,
     rol: str | None,
     texto: str | None,
+    buscar: str | None,
 ) -> tuple[str, list[Any]]:
     """Construye el WHERE con marcadores parametrizados."""
     condiciones: list[str] = []
@@ -73,6 +74,16 @@ def _filtros(
     if texto and texto.strip():
         condiciones.append("b.consulta ILIKE %s")
         parametros.append(f"%{texto.strip()}%")
+    if buscar and buscar.strip():
+        coincidencia = f"%{buscar.strip()}%"
+        condiciones.append(
+            "("
+            "b.consulta ILIKE %s OR u.usuario ILIKE %s OR r.nombre ILIKE %s "
+            "OR to_char(b.consultada_en, 'DD/MM/YYYY HH24:MI:SS') ILIKE %s "
+            "OR b.consultada_en::text ILIKE %s"
+            ")"
+        )
+        parametros.extend([coincidencia] * 5)
 
     where = f"WHERE {' AND '.join(condiciones)}" if condiciones else ""
     return where, parametros
@@ -85,24 +96,35 @@ def listar(
     usuario: str | None = None,
     rol: str | None = None,
     texto: str | None = None,
+    buscar: str | None = None,
+    ordenar_por: str = "fecha",
+    direccion: str = "desc",
     pagina: int = 1,
     limite: int = LIMITE_DEFECTO,
 ) -> tuple[list[dict[str, Any]], int, list[str]]:
     """Devuelve una pagina de eventos, el total y los roles disponibles.
 
-    El orden es siempre del mas reciente al mas antiguo; el desempate por
-    ``id_evento`` mantiene la paginacion estable aunque dos eventos compartan
-    la misma marca temporal.
+    El orden usa una columna permitida; el desempate por ``id_evento`` mantiene
+    la paginacion estable aunque varios eventos compartan el valor ordenado.
     """
     pagina = max(1, int(pagina))
     limite = max(1, min(int(limite), LIMITE_MAXIMO))
     desplazamiento = (pagina - 1) * limite
+    columnas_orden = {
+        "fecha": "b.consultada_en",
+        "usuario": "u.usuario",
+        "rol": "r.nombre",
+        "consulta": "b.consulta",
+    }
+    columna_orden = columnas_orden.get(ordenar_por, columnas_orden["fecha"])
+    direccion_sql = "ASC" if direccion == "asc" else "DESC"
     where, parametros = _filtros(
         desde=desde,
         hasta=hasta,
         usuario=usuario,
         rol=rol,
         texto=texto,
+        buscar=buscar,
     )
 
     with cursor_usuarios(commit=False) as cursor:
@@ -129,7 +151,7 @@ def listar(
                   JOIN usuarios u ON u.id = b.id_usuario
                   JOIN rol r ON r.id_rol = u.id_rol
                   {where}
-                 ORDER BY b.consultada_en DESC, b.id_evento DESC
+                 ORDER BY {columna_orden} {direccion_sql}, b.id_evento DESC
                  LIMIT %s OFFSET %s
                 """,
                 [*parametros, limite, desplazamiento],

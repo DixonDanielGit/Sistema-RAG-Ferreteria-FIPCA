@@ -267,6 +267,7 @@ class TestGestionDeRoles:
             "catalogos:eliminar",
             "configuracion:diagnostico",
             "bitacora:consultar",
+            "consultar_historial_busquedas_global",
         }
         assert cliente.put(
             f"/api/v1/auth/roles/{rol_admin['id_rol']}",

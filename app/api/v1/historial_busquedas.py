@@ -9,7 +9,7 @@ acceso queda registrado en la bitacora de auditoria.
 from __future__ import annotations
 
 from datetime import date
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 
@@ -51,16 +51,29 @@ def consultar(
         max_length=200,
         description="Texto de la consulta, coincidencia parcial",
     ),
+    buscar: str | None = Query(
+        default=None,
+        max_length=200,
+        description="Coincidencia parcial en todos los campos visibles",
+    ),
+    ordenar_por: Literal["fecha", "usuario", "rol", "consulta"] = Query(
+        default="fecha",
+        description="Campo visible para ordenar los eventos",
+    ),
+    direccion: Literal["asc", "desc"] = Query(
+        default="desc",
+        description="Direccion del ordenamiento",
+    ),
     pagina: int = Query(default=1, ge=1, description="Pagina de resultados"),
     limite: int = Query(
-        default=50,
+        default=10,
         ge=1,
         le=100,
         description="Eventos por pagina (maximo 100)",
     ),
     actor: dict[str, Any] = Depends(requiere_permiso(CAPACIDAD)),
 ) -> RespuestaHistorialGlobal:
-    """Devuelve una pagina de eventos, siempre del mas reciente al mas antiguo."""
+    """Devuelve una pagina de eventos filtrados y ordenados."""
     if desde and hasta and desde > hasta:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -73,6 +86,9 @@ def consultar(
         usuario=usuario,
         rol=rol,
         texto=texto,
+        buscar=buscar,
+        ordenar_por=ordenar_por,
+        direccion=direccion,
         pagina=pagina,
         limite=limite,
     )
@@ -88,6 +104,10 @@ def consultar(
         detalle["rol"] = rol
     if texto:
         detalle["texto"] = texto
+    if buscar:
+        detalle["buscar"] = buscar
+    detalle["ordenar_por"] = ordenar_por
+    detalle["direccion"] = direccion
 
     registrar_evento(
         request,

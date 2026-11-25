@@ -1274,6 +1274,10 @@ body.cuerpo-buscador main {
   width: 100%;
 }
 
+.chat.chat--interfaz {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 /* Columna de la conversacion: cabecera, hilo y redactor. */
 .chat__principal {
   display: flex;
@@ -1429,6 +1433,9 @@ body.cuerpo-buscador main {
 
 .chat__sesiones-velo {
   display: none;
+  padding: 0;
+  border: 0;
+  cursor: pointer;
 }
 
 .chat__sesiones-cerrar {
@@ -1464,6 +1471,10 @@ body.cuerpo-buscador main {
   color: var(--texto-suave);
   font-size: 0.75rem;
   line-height: 1.45;
+}
+
+.chat__sesiones-nueva {
+  width: 100%;
 }
 
 .chat__sesiones-lista {
@@ -1686,6 +1697,56 @@ body.cuerpo-buscador main {
   margin: 0 0 var(--esp-5);
   color: var(--texto-suave);
   font-size: 0.9rem;
+}
+
+.chat__aviso-preparacion {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  gap: var(--esp-2);
+  align-items: start;
+  margin-top: var(--esp-4);
+  padding: var(--esp-3) var(--esp-4);
+  border: 1px solid var(--borde);
+  border-radius: var(--radio-md);
+  background: var(--superficie-alt);
+  color: var(--texto);
+  font-size: 0.84rem;
+  text-align: left;
+}
+
+.chat__aviso-preparacion svg {
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+  color: var(--accion-texto-suave);
+}
+
+.chat__aviso-preparacion strong {
+  display: block;
+  margin-bottom: 2px;
+}
+
+.chat__aviso-preparacion p {
+  margin: 0;
+  color: var(--texto-suave);
+}
+
+.chat__estado-no-conectado {
+  max-width: 780px;
+  margin: var(--esp-2) auto 0;
+  color: var(--texto-suave);
+  font-size: 0.82rem;
+}
+
+.chat__sin-resultados,
+.chat__error {
+  max-width: 780px;
+  margin: var(--esp-3) auto;
+}
+
+.chat__sin-resultados {
+  color: var(--texto-suave);
+  font-size: 0.88rem;
 }
 
 .chat__sugerencias {
@@ -3995,6 +4056,16 @@ body.cuerpo-buscador main {
   }
 }
 
+@media (min-width: 901px) and (max-width: 1199px) {
+  .chat.chat--interfaz {
+    grid-template-columns: minmax(0, 1fr) minmax(220px, 260px);
+  }
+
+  .chat__sesiones {
+    display: flex;
+  }
+}
+
 @media (min-width: 1200px) {
   .chat {
     grid-template-columns:
@@ -4021,6 +4092,10 @@ body.cuerpo-buscador main {
 
   .chat--sin-fuentes.chat--sin-sesiones {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .chat.chat--interfaz {
+    grid-template-columns: minmax(0, 1fr) minmax(220px, 260px);
   }
 }
 

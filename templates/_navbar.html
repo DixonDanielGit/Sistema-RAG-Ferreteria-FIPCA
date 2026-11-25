@@ -19,6 +19,8 @@
        {% if activo == 'dashboard' %}aria-current="page"{% endif %}>Dashboard</a>
     <a class="fipca-nav__enlace" href="/search"
        {% if activo == 'search' %}aria-current="page"{% endif %}>Buscador</a>
+    <a class="fipca-nav__enlace" href="/chat"
+       {% if activo == 'chat' %}aria-current="page"{% endif %}>Chatbot</a>
     <details
       id="submenu-cuenta"
       class="fipca-nav__grupo{% if activo in ['perfil', 'configuracion'] %} fipca-nav__grupo--activo{% endif %}"

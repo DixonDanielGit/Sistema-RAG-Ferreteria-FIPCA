@@ -108,6 +108,43 @@
         },
       },
     ],
+    chat: [
+      {
+        element: '[data-tour="chat-sesiones"]',
+        popover: {
+          title: "Conversaciones",
+          description: "Aquí aparecerá su historial cuando se habilite el guardado por usuario.",
+        },
+      },
+      {
+        element: '[data-tour="chat-conversacion"]',
+        popover: {
+          title: "Conversación de ventas",
+          description: "Aquí aparecerán las respuestas cuando se conecte el sistema de ventas.",
+        },
+      },
+      {
+        element: '[data-tour="chat-sugerencias"]',
+        popover: {
+          title: "Preguntas de ejemplo",
+          description: "Seleccione una pregunta para colocarla en el campo; por ahora no se envía al sistema.",
+        },
+      },
+      {
+        element: '[data-tour="chat-redactor"]',
+        popover: {
+          title: "Escriba una consulta",
+          description: "La interfaz todavía no está conectada y no transmitirá ni guardará su texto.",
+        },
+      },
+      {
+        element: '[data-tour="chat-estado"]',
+        popover: {
+          title: "Integración pendiente",
+          description: "El estado cambiará cuando el chat esté conectado a la base de datos de ventas.",
+        },
+      },
+    ],
     fuentes: [
       {
         element: '[data-tour="fuentes-archivos"]',

@@ -49,7 +49,7 @@ def test_20_catalogos_ingresan_5000_productos_en_425_segundos(
                 [
                     {
                         "proveedor": f"Proveedor estres {archivo}",
-                        "vendedor": f"Vendedor {archivo}",
+                        "vendedor": "Vendedor de prueba",
                         "moneda": "USD",
                     }
                     for archivo in range(20)

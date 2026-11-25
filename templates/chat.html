@@ -1,0 +1,243 @@
+{% extends "base.html" %}
+{% block titulo %}Asistente de ventas{% endblock %}
+{% block clase_cuerpo %}cuerpo-chat{% endblock %}
+{% block navegacion %}
+  {% set activo = 'chat' %}
+  {% include "_navbar.html" %}
+{% endblock %}
+{% block contenido %}
+<div class="chat chat--interfaz">
+  <section class="chat__principal" aria-labelledby="titulo-chat">
+    <header class="chat__cabecera">
+      <div>
+        <h1 id="titulo-chat">Chatbot</h1>
+        <p>Consultas de ventas, existencias y métricas del negocio</p>
+      </div>
+      <div class="chat__acciones">
+        <button
+          class="chat__panel-boton chat__sesiones-boton"
+          id="abrir-sesiones"
+          type="button"
+          data-tour="chat-sesiones"
+          aria-controls="panel-sesiones"
+          aria-expanded="false"
+          aria-label="Abrir historial de conversaciones"
+          title="Abrir historial de conversaciones"
+        >
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M4 5h16M4 10h16M4 15h10" />
+            <path d="M17 17h4m-2-2v4" />
+          </svg>
+          Historial
+        </button>
+        <span class="chat__estado" data-tour="chat-estado">
+          <span class="chat__punto" aria-hidden="true"></span>
+          Integración pendiente
+        </span>
+        {% set tour_name = 'chat' %}
+        {% include "_tour_button.html" %}
+      </div>
+    </header>
+
+    <section
+      class="chat__hilo"
+      aria-label="Conversación"
+      data-tour="chat-conversacion"
+    >
+      <div class="chat__ancho">
+        <div class="chat__vacio">
+          <h2>¿Qué necesita consultar?</h2>
+          <p>
+            Cuando se conecte el sistema de ventas, podrá consultar sus datos
+            con preguntas sencillas.
+          </p>
+          <div
+            class="chat__sugerencias"
+            role="group"
+            aria-label="Preguntas de ejemplo"
+            data-tour="chat-sugerencias"
+          >
+            <button
+              class="chat__sugerencia"
+              type="button"
+              data-chat-sugerencia="¿Cuánto se vendió hoy?"
+            >
+              ¿Cuánto se vendió hoy?
+            </button>
+            <button
+              class="chat__sugerencia"
+              type="button"
+              data-chat-sugerencia="¿Qué productos tienen poco stock?"
+            >
+              ¿Qué productos tienen poco stock?
+            </button>
+            <button
+              class="chat__sugerencia"
+              type="button"
+              data-chat-sugerencia="¿Cuántas unidades se vendieron de un producto?"
+            >
+              ¿Cuántas unidades se vendieron de un producto?
+            </button>
+          </div>
+          <div class="chat__aviso-preparacion" role="status" aria-live="polite">
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="12" r="9" />
+              <path d="M12 11v5M12 8h.01" />
+            </svg>
+            <div>
+              <strong>El chat todavía no está conectado.</strong>
+              <p>
+                Puede escribir una consulta, pero no se enviará ni se guardará
+                hasta integrar el sistema de ventas.
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div
+        class="chat__mensajes"
+        id="chat-mensajes"
+        role="log"
+        aria-live="polite"
+        aria-relevant="additions text"
+        hidden
+      ></div>
+      <p class="chat__escribiendo" id="chat-cargando" role="status" hidden>
+        <span class="chat__giro" aria-hidden="true"></span>
+        Consultando el sistema de ventas…
+      </p>
+      <p class="chat__sin-resultados" id="chat-sin-resultados"
+         role="status" hidden>
+        No se encontraron registros para esta consulta.
+      </p>
+      <p class="chat__error fipca-campo__error" id="chat-error"
+         role="alert" hidden>
+        No se pudo consultar el sistema de ventas. Intente de nuevo; si el
+        problema continúa, informe al administrador.
+      </p>
+    </section>
+
+    <div
+      class="chat__redactor"
+      id="compositor-chat"
+      role="group"
+      aria-label="Escriba una consulta"
+      data-tour="chat-redactor"
+    >
+      <label class="visually-hidden" for="entrada-chat">Escriba su consulta</label>
+      <div class="chat__fila">
+        <textarea
+          class="chat__entrada"
+          id="entrada-chat"
+          name="consulta"
+          rows="1"
+          maxlength="500"
+          placeholder="Escriba una consulta…"
+          autocomplete="off"
+          aria-describedby="ayuda-chat estado-chat contador-chat"
+        ></textarea>
+        <button
+          class="chat__enviar"
+          id="boton-enviar-chat"
+          type="button"
+          aria-label="Enviar consulta"
+          title="Enviar consulta"
+          disabled
+        >
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M12 19V5M5 12l7-7 7 7" />
+          </svg>
+        </button>
+      </div>
+      <p class="chat__estado-no-conectado" id="estado-chat" role="status"
+         aria-live="polite" aria-atomic="true" hidden></p>
+      <div class="chat__pie">
+        <span id="ayuda-chat">Enter intenta enviar · Shift + Enter agrega una línea</span>
+        <span id="contador-chat">0 / 500</span>
+      </div>
+    </div>
+  </section>
+  <aside
+    class="chat__sesiones"
+    id="panel-sesiones"
+    aria-labelledby="titulo-sesiones"
+    data-abierto="false"
+    data-tour="chat-sesiones"
+  >
+    <div class="chat__sesiones-cabecera">
+      <div>
+        <h2 id="titulo-sesiones">Conversaciones</h2>
+        <span class="chat__sesiones-etiqueta">Historial pendiente</span>
+      </div>
+      <button
+        class="chat__sesiones-cerrar"
+        id="cerrar-sesiones"
+        type="button"
+        aria-label="Cerrar historial de conversaciones"
+        data-cerrar-sesiones
+      >
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+          stroke-linecap="round"
+          aria-hidden="true"
+        >
+          <path d="m6 6 12 12M18 6 6 18" />
+        </svg>
+      </button>
+    </div>
+    <button
+      class="btn-fipca chat__sesiones-nueva"
+      id="boton-nueva-conversacion"
+      type="button"
+      data-nueva-conversacion
+    >
+      Nueva conversación
+    </button>
+    <p class="chat__sesiones-nota" role="status">
+      Aún no hay conversaciones guardadas.
+    </p>
+    <p class="chat__sesiones-nota">
+      El historial por usuario todavía no está habilitado; las consultas no se
+      conservarán al salir.
+    </p>
+    <ul class="chat__sesiones-lista" aria-label="Sesiones guardadas"></ul>
+  </aside>
+  <button
+    class="chat__sesiones-velo"
+    type="button"
+    aria-label="Cerrar historial de conversaciones"
+    data-cerrar-sesiones
+    hidden
+  ></button>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="/static/js/chat.js?v={{ version }}" defer></script>
+{% endblock %}

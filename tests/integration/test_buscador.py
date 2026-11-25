@@ -140,11 +140,14 @@ class TestVistaDelBuscador:
             etiquetas
         )
 
-    def test_carga_el_javascript_de_la_vista(self, navegador, sesion):
+    def test_carga_el_javascript_de_fuentes_antes_del_buscador(
+        self, navegador, sesion
+    ):
         html = navegador.get("/search").text
 
-        assert "/static/js/buscador.js" in html
-        assert "/static/js/fuentes.js" not in html
+        assert html.index("/static/js/fuentes.js") < html.index(
+            "/static/js/buscador.js"
+        )
 
     def test_el_menu_marca_buscador_como_activo(self, navegador, sesion):
         html = navegador.get("/search").text
@@ -155,29 +158,32 @@ class TestVistaDelBuscador:
     def test_ofrece_atajos_de_ejemplo(self, navegador, sesion):
         assert navegador.get("/search").text.count("data-buscar=") >= 3
 
-    def test_explica_que_la_busqueda_usa_postgresql(self, navegador, sesion):
+    def test_explica_como_combinar_producto_y_proveedor(self, navegador, sesion):
         html = navegador.get("/search").text
 
-        assert "PostgreSQL" in html
-        assert "Full-Text Search" in html
+        assert "Complete uno o ambos campos. Si usa los dos, se aplican juntos." in html
 
-    def test_no_incluye_el_panel_de_fuentes(self, navegador, sesion):
+    def test_admin_ve_el_panel_de_fuentes_y_sus_controles(self, navegador, sesion):
         html = navegador.get("/search").text
 
-        assert 'id="panel-fuentes"' not in html
-        assert 'id="zona-archivos"' not in html
-        assert 'id="archivos"' not in html
-        assert 'id="dialogo-revision-fuentes"' not in html
-        assert "Agregue sus archivos aquí" not in html
+        assert 'id="panel-fuentes"' in html
+        assert 'id="zona-archivos"' in html
+        assert 'id="archivos"' in html
+        assert 'id="dialogo-revision-fuentes"' in html
+        assert "Agregue sus archivos aquí" in html
 
-    def test_ventas_ve_el_buscador_sin_panel_de_fuentes(self, navegador, sesion_ventas):
+    def test_ventas_ve_fuentes_sin_controles_de_ingesta_o_eliminacion(
+        self, navegador, sesion_ventas
+    ):
         html = navegador.get("/search").text
 
         assert 'id="form-buscador"' in html
-        assert 'id="panel-fuentes"' not in html
+        assert 'id="panel-fuentes"' in html
+        assert 'id="lista-fuentes"' in html
         assert 'id="archivos"' not in html
         assert 'id="zona-archivos"' not in html
         assert 'id="dialogo-revision-fuentes"' not in html
+        assert 'id="acciones-lote"' not in html
 
 
 class TestEndpointDeBusqueda:
@@ -324,9 +330,10 @@ class TestEndpointDeBusqueda:
         ] == [1, 2, 3]
 
     def test_los_comodines_se_buscan_como_texto(self, navegador, sesion):
-        """`%`, `_` y comillas no rompen la sentencia ni devuelven el catalogo."""
+        """Los comodines y sintaxis SQL se tratan como texto literal."""
+        consulta = f"%_' OR 1=1 -- {uuid.uuid4().hex}"
         respuesta = navegador.get(
-            BUSQUEDA, params={"consulta": "%_' OR 1=1 --"}
+            BUSQUEDA, params={"consulta": consulta}
         )
 
         assert respuesta.status_code == 200

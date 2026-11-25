@@ -148,6 +148,17 @@ def dashboard(request: Request) -> HTMLResponse:
     return _html(request, "dashboard.html", _contexto(request, usuario))
 
 
+@router.get("/chat", response_class=HTMLResponse, summary="Asistente de ventas")
+def chat(request: Request) -> HTMLResponse:
+    """Interfaz inicial del chat de ventas, sin conexión al servidor de datos."""
+    usuario = _sesion(request)
+    if usuario is None:
+        return _redirigir("/login")
+    cambio = _redirigir_por_cambio_obligatorio(usuario)
+    if cambio is not None:
+        return cambio
+    return _html(request, "chat.html", _contexto(request, usuario))
+
 
 
 @router.get("/search", response_class=HTMLResponse, summary="Buscador comercial")
