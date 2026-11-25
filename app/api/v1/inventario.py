@@ -49,6 +49,7 @@ from app.schemas.inventario_schema import (
     RespuestaIngesta,
     ResultadoCatalogo,
     ResultadoBusqueda,
+    ResumenDashboard,
     SolicitudEliminacionCatalogos,
     SolicitudObservacionCatalogo,
     SolicitudObservacionProducto,
@@ -125,6 +126,19 @@ def _descartar_previsualizacion(
         inventario_model.eliminar_archivo_por_token(token)
     except Exception:  # noqa: BLE001 - la limpieza no oculta el error original
         logger.exception("No se pudo descartar la previsualizacion %s", token)
+
+
+@router.get(
+    "/dashboard/resumen",
+    response_model=ResumenDashboard,
+    summary="Resumen estadistico del catalogo",
+)
+def resumen_dashboard(
+    _: dict[str, Any] = Depends(usuario_actual),
+) -> dict[str, Any]:
+    resumen = inventario_model.obtener_resumen_dashboard(dias=30)
+    resumen["cargas_recientes"] = inventario_model.listar_archivos(limite=5)
+    return resumen
 
 
 @router.get(

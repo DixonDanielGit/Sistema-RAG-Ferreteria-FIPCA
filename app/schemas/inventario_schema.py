@@ -134,6 +134,19 @@ class ArchivoIngesta(BaseModel):
     moneda: str | None = None
 
 
+class CargasDashboardPorDia(BaseModel):
+    fecha: date
+    total: int = Field(ge=0)
+
+
+class ResumenDashboard(BaseModel):
+    total_productos_activos: int = Field(ge=0)
+    total_proveedores: int = Field(ge=0)
+    total_catalogos: int = Field(ge=0)
+    cargas_por_dia: list[CargasDashboardPorDia]
+    cargas_recientes: list[ArchivoIngesta]
+
+
 class ProductoBusqueda(BaseModel):
     """Coincidencia del catalogo devuelta por el Buscador Comercial (RF-03)."""
 

@@ -25,13 +25,13 @@ def _peticion(ruta: str = "/login") -> Request:
     )
 
 
-def test_sesion_activa_en_login_redirige_al_buscador(monkeypatch):
+def test_sesion_activa_en_login_redirige_al_dashboard(monkeypatch):
     monkeypatch.setattr(web, "_sesion", lambda _request: {"id": 1})
 
     respuesta = web.login(_peticion())
 
     assert respuesta.status_code == 303
-    assert respuesta.headers["location"] == "/search"
+    assert respuesta.headers["location"] == "/dashboard"
 
 
 def test_login_redirige_al_perfil_si_el_cambio_es_obligatorio(monkeypatch):
@@ -76,6 +76,32 @@ def test_pantallas_operativas_redirigen_al_perfil_con_cambio_pendiente(
 
     assert respuesta.status_code == 303
     assert respuesta.headers["location"] == "/perfil"
+
+
+def test_dashboard_sin_sesion_redirige_al_login(monkeypatch):
+    monkeypatch.setattr(web, "_sesion", lambda _request: None)
+
+    respuesta = web.dashboard(_peticion("/dashboard"))
+
+    assert respuesta.status_code == 303
+    assert respuesta.headers["location"] == "/login"
+
+
+def test_dashboard_con_sesion_renderiza_la_vista(monkeypatch):
+    usuario = {
+        "id": 1,
+        "rol": "admin",
+        "nombre": "Ada",
+        "apellido": "Lovelace",
+        "permisos": [],
+        "debe_cambiar_clave": False,
+    }
+    monkeypatch.setattr(web, "_sesion", lambda _request: usuario)
+
+    respuesta = web.dashboard(_peticion("/dashboard"))
+
+    assert respuesta.status_code == 200
+    assert "Cargas recientes" in respuesta.body.decode("utf-8")
 
 
 def test_perfil_sigue_disponible_con_cambio_pendiente(monkeypatch):

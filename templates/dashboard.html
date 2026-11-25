@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+
+{% block titulo %}Dashboard{% endblock %}
+
+{% block navegacion %}
+{% set activo = 'dashboard' %}
+{% include "_navbar.html" %}
+{% endblock %}
+
+{% block contenido %}
+<div class="cuenta-pagina dashboard-pagina" id="dashboard">
+  <header class="cuenta-cabecera dashboard__cabecera">
+    <div>
+      <h1>Dashboard</h1>
+      <p>Resumen del catálogo comercial y de las cargas recientes.</p>
+    </div>
+    <div class="dashboard__acciones">
+      <a class="btn-fipca" href="/search">Buscar en el catálogo</a>
+      {% if 'catalogos:ingestar' in usuario.permisos %}
+      <a class="btn-fipca btn-fipca--fantasma" href="/search">Cargar catálogos</a>
+      {% endif %}
+    </div>
+  </header>
+
+  <div class="cuenta-aviso dashboard__aviso" id="dashboard-aviso"
+       role="alert" aria-live="assertive" hidden></div>
+
+  <section class="dashboard__metricas" aria-label="Indicadores del catálogo">
+    <article class="dashboard__tarjeta">
+      <span class="dashboard__tarjeta-etiqueta">Productos activos</span>
+      <strong class="dashboard__tarjeta-valor" id="dashboard-productos">—</strong>
+      <span class="dashboard__tarjeta-nota">Disponibles en el buscador</span>
+    </article>
+    <article class="dashboard__tarjeta">
+      <span class="dashboard__tarjeta-etiqueta">Proveedores registrados</span>
+      <strong class="dashboard__tarjeta-valor" id="dashboard-proveedores">—</strong>
+      <span class="dashboard__tarjeta-nota">En la base del catálogo</span>
+    </article>
+    <article class="dashboard__tarjeta">
+      <span class="dashboard__tarjeta-etiqueta">Catálogos procesados</span>
+      <strong class="dashboard__tarjeta-valor" id="dashboard-catalogos">—</strong>
+      <span class="dashboard__tarjeta-nota">Sin contar previsualizaciones</span>
+    </article>
+  </section>
+
+  <section class="cuenta-seccion dashboard__seccion"
+           aria-labelledby="dashboard-grafica-titulo">
+    <div class="cuenta-seccion__cabecera">
+      <h2 id="dashboard-grafica-titulo">Actividad de cargas</h2>
+      <p>Cantidad de catálogos procesados por día durante los últimos 30 días.</p>
+    </div>
+    <p class="dashboard__estado" id="dashboard-grafica-estado"
+       role="status" aria-live="polite">Cargando estadísticas…</p>
+    <div class="dashboard__grafica-contenedor" id="dashboard-grafica-contenedor" hidden>
+      <ol class="dashboard__grafica" id="dashboard-grafica"
+          aria-label="Cargas de catálogos por día"></ol>
+    </div>
+    <p class="dashboard__vacio" id="dashboard-grafica-vacia" hidden>
+      No hay cargas de catálogos en este periodo.
+    </p>
+  </section>
+
+  <section class="cuenta-seccion dashboard__seccion"
+           aria-labelledby="dashboard-recientes-titulo">
+    <div class="cuenta-seccion__cabecera dashboard__recientes-cabecera">
+      <div>
+        <h2 id="dashboard-recientes-titulo">Cargas recientes</h2>
+        <p>Los cinco catálogos procesados más recientemente.</p>
+      </div>
+      <a class="btn-fipca btn-fipca--fantasma" href="/search">Ver catálogo</a>
+    </div>
+    <p class="dashboard__estado" id="dashboard-recientes-estado"
+       role="status" aria-live="polite">Cargando cargas recientes…</p>
+    <div class="dashboard__tabla-contenedor" id="dashboard-recientes-contenedor" hidden>
+      <table class="dashboard__tabla">
+        <thead>
+          <tr>
+            <th scope="col">Archivo</th>
+            <th scope="col">Proveedor</th>
+            <th scope="col">Fecha</th>
+            <th scope="col">Estado</th>
+            <th scope="col">Filas OK</th>
+            <th scope="col">Filas con error</th>
+          </tr>
+        </thead>
+        <tbody id="dashboard-recientes"></tbody>
+      </table>
+    </div>
+    <p class="dashboard__vacio" id="dashboard-recientes-vacio" hidden>
+      Todavía no hay catálogos procesados.
+    </p>
+  </section>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/js/dashboard.js?v={{ version }}" defer></script>
+{% endblock %}

@@ -890,6 +890,55 @@ def contar_productos_catalogo() -> int:
     return int(fila["total"]) if fila else 0
 
 
+def obtener_resumen_dashboard(dias: int = 30) -> dict[str, Any]:
+    """Devuelve indicadores del catalogo y cargas agregadas por dia."""
+    totales = consultar_uno(
+        """
+        SELECT
+            (SELECT COUNT(*) FROM productos WHERE activo) AS total_productos_activos,
+            (SELECT COUNT(*) FROM proveedores) AS total_proveedores,
+            (
+                SELECT COUNT(*)
+                  FROM archivos_subidos
+                 WHERE estado <> 'pendiente'
+                   AND NOT (
+                       estado = 'rechazado'
+                       AND token_confirmacion IS NOT NULL
+                   )
+            ) AS total_catalogos
+        """,
+        rag=True,
+    )
+    cargas = consultar_todos(
+        """
+        SELECT dias.fecha::date AS fecha, COUNT(a.id_archivo)::integer AS total
+          FROM generate_series(
+                   (CURRENT_DATE - (%s::integer - 1))::timestamp,
+                   CURRENT_DATE::timestamp,
+                   INTERVAL '1 day'
+               ) AS dias(fecha)
+          LEFT JOIN archivos_subidos AS a
+            ON a.fecha_de_subida >= dias.fecha
+           AND a.fecha_de_subida < dias.fecha + INTERVAL '1 day'
+           AND a.estado <> 'pendiente'
+           AND NOT (
+               a.estado = 'rechazado'
+               AND a.token_confirmacion IS NOT NULL
+           )
+         GROUP BY dias.fecha
+         ORDER BY dias.fecha
+        """,
+        (dias,),
+        rag=True,
+    )
+    return {
+        "total_productos_activos": int(totales["total_productos_activos"]),
+        "total_proveedores": int(totales["total_proveedores"]),
+        "total_catalogos": int(totales["total_catalogos"]),
+        "cargas_por_dia": cargas,
+    }
+
+
 _COLUMNAS_ORDEN_BUSCADOR = {
     "codigo": "p.codigo",
     "nombre": "p.nombre",

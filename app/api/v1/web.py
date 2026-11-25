@@ -118,7 +118,7 @@ def _redirigir_por_cambio_obligatorio(
 def login(request: Request) -> HTMLResponse:
     usuario = _sesion(request)
     if usuario is not None:
-        return _redirigir("/perfil" if _debe_cambiar_clave(usuario) else "/search")
+        return _redirigir("/perfil" if _debe_cambiar_clave(usuario) else "/dashboard")
     return _html(request, "login.html", _contexto(request))
 
 
@@ -136,6 +136,16 @@ def restablecer(request: Request) -> HTMLResponse:
     contexto = {**_contexto(request), "token": token}
     return _html(request, "restablecer.html", contexto)
 
+
+@router.get("/dashboard", response_class=HTMLResponse, summary="Panel de estadísticas")
+def dashboard(request: Request) -> HTMLResponse:
+    usuario = _sesion(request)
+    if usuario is None:
+        return _redirigir("/login")
+    cambio = _redirigir_por_cambio_obligatorio(usuario)
+    if cambio is not None:
+        return cambio
+    return _html(request, "dashboard.html", _contexto(request, usuario))
 
 
 

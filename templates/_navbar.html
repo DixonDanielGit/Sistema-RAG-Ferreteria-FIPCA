@@ -15,6 +15,8 @@
 
   <nav class="fipca-nav__enlaces" id="fipca-menu-enlaces"
        aria-label="Navegación principal">
+    <a class="fipca-nav__enlace" href="/dashboard"
+       {% if activo == 'dashboard' %}aria-current="page"{% endif %}>Dashboard</a>
     <a class="fipca-nav__enlace" href="/search"
        {% if activo == 'search' %}aria-current="page"{% endif %}>Buscador</a>
     {% if usuario and 'usuarios:gestionar' in usuario.permisos %}

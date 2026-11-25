@@ -48,7 +48,7 @@
           Fipca.navegar("/perfil", true);
           return;
         }
-        Fipca.navegar("/search", true);
+        Fipca.navegar("/dashboard", true);
       } catch (error) {
         if (error.estado === 401) {
           Fipca.aviso(aviso, "Usuario o contrasena incorrectos.", "error");

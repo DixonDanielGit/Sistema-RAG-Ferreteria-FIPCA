@@ -176,8 +176,10 @@ una cookie legible; no hay que copiar nada a mano.
 | `/login` | Acceso con usuario o correo |
 | `/recuperar` | Solicitud del enlace de restablecimiento |
 | `/restablecer?token=…` | Nueva contraseña con el enlace recibido |
-| `/dashboard` | Panel: buscar en el catálogo y consultar el estado del sistema |
+| `/dashboard` | Indicadores del catálogo, actividad de cargas y catálogos recientes |
 | `/search` | Buscador comercial con el panel de fuentes |
+
+El Dashboard presenta indicadores de productos activos, proveedores y cargas del catálogo, con actividad de los últimos 30 días y una lista de cargas recientes. Tras iniciar sesión, se abre esta vista; el buscador está disponible en la navegación.
 
 El panel y el buscador se adaptan a escritorio y móvil, y siguen el tema del
 sistema operativo (claro u oscuro) hasta que se cambie con el conmutador.
