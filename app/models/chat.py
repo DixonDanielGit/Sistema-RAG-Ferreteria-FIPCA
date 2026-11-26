@@ -152,6 +152,205 @@ def agregar_mensaje(
     return mensaje
 
 
+def eliminar_mensaje(
+    id_usuario: int, id_conversacion: int, id_mensaje: int
+) -> dict | None:
+    _validar_usuario(id_usuario)
+    if id_conversacion < 1 or id_mensaje < 1:
+        raise ValueError("Los identificadores deben ser positivos")
+
+    with cursor_usuarios() as cursor:
+        cursor.execute(
+            """
+            DELETE FROM chat_mensajes AS m
+             USING chat_conversaciones AS c
+             WHERE m.id_conversacion = c.id_conversacion
+               AND c.id_usuario = %s
+               AND c.id_conversacion = %s
+               AND m.id_mensaje = %s
+               AND m.rol IN ('usuario', 'asistente')
+            RETURNING m.id_mensaje, m.rol, m.contenido
+            """,
+            (id_usuario, id_conversacion, id_mensaje),
+        )
+        eliminado = cursor.fetchone()
+        if eliminado is None:
+            return None
+
+        if eliminado["rol"] == "usuario":
+            _actualizar_titulo_si_pregunta_eliminada(
+                cursor,
+                id_usuario,
+                id_conversacion,
+                [eliminado["contenido"]],
+            )
+
+        return {
+            "id_mensaje": eliminado["id_mensaje"],
+            "rol": eliminado["rol"],
+        }
+
+
+def _actualizar_titulo_si_pregunta_eliminada(
+    cursor, id_usuario: int, id_conversacion: int, preguntas_eliminadas: list[str]
+) -> None:
+    if not preguntas_eliminadas:
+        return
+
+    cursor.execute(
+        """
+        SELECT titulo
+          FROM chat_conversaciones
+         WHERE id_conversacion = %s
+           AND id_usuario = %s
+        """,
+        (id_conversacion, id_usuario),
+    )
+    conversacion = cursor.fetchone()
+    if not conversacion or not any(
+        pregunta[:120] == conversacion["titulo"] for pregunta in preguntas_eliminadas
+    ):
+        return
+
+    cursor.execute(
+        """
+        SELECT contenido
+          FROM chat_mensajes
+         WHERE id_conversacion = %s
+           AND rol = 'usuario'
+         ORDER BY creado_en ASC, id_mensaje ASC
+         LIMIT 1
+        """,
+        (id_conversacion,),
+    )
+    siguiente_pregunta = cursor.fetchone()
+    nuevo_titulo = (
+        siguiente_pregunta["contenido"][:120]
+        if siguiente_pregunta
+        else "Nueva conversacion"
+    )
+    cursor.execute(
+        """
+        UPDATE chat_conversaciones
+           SET titulo = %s
+         WHERE id_conversacion = %s
+           AND id_usuario = %s
+        """,
+        (nuevo_titulo, id_conversacion, id_usuario),
+    )
+
+
+def eliminar_mensajes_seleccionados(
+    id_usuario: int, id_conversacion: int, ids_mensajes: list[int]
+) -> list[int] | None:
+    _validar_usuario(id_usuario)
+    if id_conversacion < 1:
+        raise ValueError("El identificador de la conversacion debe ser positivo")
+    if (
+        not ids_mensajes
+        or len(ids_mensajes) > MAXIMO_MENSAJES
+        or any(id_mensaje < 1 for id_mensaje in ids_mensajes)
+        or len(set(ids_mensajes)) != len(ids_mensajes)
+    ):
+        raise ValueError("La seleccion de mensajes no es valida")
+
+    ids_solicitados = set(ids_mensajes)
+    with cursor_usuarios() as cursor:
+        cursor.execute(
+            """
+            SELECT id_conversacion
+              FROM chat_conversaciones
+             WHERE id_usuario = %s
+               AND id_conversacion = %s
+             FOR UPDATE
+            """,
+            (id_usuario, id_conversacion),
+        )
+        if cursor.fetchone() is None:
+            return None
+
+        cursor.execute(
+            """
+            SELECT id_mensaje, rol, contenido
+              FROM chat_mensajes
+             WHERE id_conversacion = %s
+               AND id_mensaje = ANY(%s)
+               AND rol IN ('usuario', 'asistente')
+             ORDER BY id_mensaje
+             FOR UPDATE
+            """,
+            (id_conversacion, ids_mensajes),
+        )
+        mensajes_seleccionados = cursor.fetchall()
+        if {mensaje["id_mensaje"] for mensaje in mensajes_seleccionados} != ids_solicitados:
+            return None
+
+        cursor.execute(
+            """
+            DELETE FROM chat_mensajes
+             WHERE id_conversacion = %s
+               AND id_mensaje = ANY(%s)
+               AND rol IN ('usuario', 'asistente')
+            RETURNING id_mensaje
+            """,
+            (id_conversacion, ids_mensajes),
+        )
+        mensajes_eliminados = cursor.fetchall()
+        _actualizar_titulo_si_pregunta_eliminada(
+            cursor,
+            id_usuario,
+            id_conversacion,
+            [
+                mensaje["contenido"]
+                for mensaje in mensajes_seleccionados
+                if mensaje["rol"] == "usuario"
+            ],
+        )
+
+    return sorted(mensaje["id_mensaje"] for mensaje in mensajes_eliminados)
+
+
+def vaciar_mensajes(id_usuario: int, id_conversacion: int) -> int | None:
+    _validar_usuario(id_usuario)
+    if id_conversacion < 1:
+        raise ValueError("El identificador de la conversacion debe ser positivo")
+
+    with cursor_usuarios() as cursor:
+        cursor.execute(
+            """
+            SELECT id_conversacion
+              FROM chat_conversaciones
+             WHERE id_usuario = %s
+               AND id_conversacion = %s
+             FOR UPDATE
+            """,
+            (id_usuario, id_conversacion),
+        )
+        if cursor.fetchone() is None:
+            return None
+
+        cursor.execute(
+            """
+            DELETE FROM chat_mensajes
+             WHERE id_conversacion = %s
+            RETURNING id_mensaje
+            """,
+            (id_conversacion,),
+        )
+        mensajes_eliminados = cursor.fetchall()
+        cursor.execute(
+            """
+            UPDATE chat_conversaciones
+               SET titulo = %s,
+                   actualizada_en = clock_timestamp()
+             WHERE id_conversacion = %s
+               AND id_usuario = %s
+            """,
+            ("Nueva conversacion", id_conversacion, id_usuario),
+        )
+        return len(mensajes_eliminados)
+
+
 def guardar_interaccion(
     id_usuario: int, id_conversacion: int, pregunta: str, respuesta: str
 ) -> list[dict] | None:

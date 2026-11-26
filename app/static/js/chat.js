@@ -29,6 +29,24 @@
   var botonNuevaConversacion = document.getElementById(
     "boton-nueva-conversacion"
   );
+  var botonVaciarMensajes = document.getElementById(
+    "vaciar-mensajes-conversacion"
+  );
+  var botonSeleccionarMensajes = document.getElementById(
+    "seleccionar-mensajes-conversacion"
+  );
+  var barraSeleccionMensajes = document.getElementById(
+    "barra-seleccion-mensajes"
+  );
+  var cuentaMensajesSeleccionados = document.getElementById(
+    "cuenta-mensajes-seleccionados"
+  );
+  var botonCancelarSeleccionMensajes = document.getElementById(
+    "cancelar-seleccion-mensajes"
+  );
+  var botonEliminarMensajesSeleccionados = document.getElementById(
+    "eliminar-mensajes-seleccionados"
+  );
   var hilo = document.querySelector(".chat__hilo");
   var chatVacio = document.getElementById("chat-vacio");
   var chatMensajes = document.getElementById("chat-mensajes");
@@ -40,6 +58,12 @@
   var inicializacionChat = null;
   var enviando = false;
   var eliminandoConversaciones = false;
+  var eliminandoMensajes = Object.create(null);
+  var eliminandoMensajesSeleccionados = false;
+  var vaciandoMensajes = false;
+  var seleccionandoMensajes = false;
+  var mensajesSeleccionados = Object.create(null);
+  var temporizadoresCopiar = new WeakMap();
   var siguientePanelEstadisticas = 0;
   var conversacionesHistorial = [];
   var seleccionadasSesiones = Object.create(null);
@@ -55,11 +79,16 @@
     return;
   }
 
+  function mostrarEstadoMensaje(texto, esError) {
+    estado.textContent = texto;
+    estado.hidden = !texto;
+    estado.classList.toggle("fipca-campo__error", Boolean(esError));
+  }
+
   function actualizarEntrada() {
     botonEnviar.disabled = !entrada.value.trim() || enviando;
     contador.textContent = entrada.value.length + " / 500";
-    estado.hidden = true;
-    estado.textContent = "";
+    mostrarEstadoMensaje("", false);
     entrada.style.height = "auto";
     entrada.style.height = Math.min(entrada.scrollHeight, 150) + "px";
   }
@@ -498,7 +527,110 @@
   function mostrarConversacion() {
     if (chatVacio) chatVacio.hidden = true;
     chatMensajes.hidden = false;
+    actualizarAccionesMensajes();
     if (hilo) hilo.scrollTop = hilo.scrollHeight;
+  }
+
+  function actualizarAccionesMensajes() {
+    var hayMensajes = Boolean(chatMensajes.querySelector(".chat__mensaje"));
+    var hayMensajesSeleccionables = Boolean(
+      chatMensajes.querySelector(".chat__mensaje-seleccion-casilla")
+    );
+    if (botonVaciarMensajes) {
+      botonVaciarMensajes.hidden =
+        !conversacionActiva || !hayMensajes || seleccionandoMensajes;
+    }
+    if (botonSeleccionarMensajes) {
+      botonSeleccionarMensajes.hidden =
+        !conversacionActiva ||
+        !hayMensajesSeleccionables ||
+        seleccionandoMensajes;
+      botonSeleccionarMensajes.setAttribute(
+        "aria-pressed",
+        String(seleccionandoMensajes)
+      );
+    }
+  }
+
+  function idsMensajesSeleccionados() {
+    return Object.keys(mensajesSeleccionados)
+      .map(Number)
+      .filter(function (id) {
+        return Number.isSafeInteger(id) && id > 0;
+      });
+  }
+
+  function actualizarEstadoSeleccionMensajes() {
+    var cantidad = idsMensajesSeleccionados().length;
+    if (cuentaMensajesSeleccionados) {
+      cuentaMensajesSeleccionados.textContent =
+        cantidad +
+        (cantidad === 1
+          ? " mensaje seleccionado"
+          : " mensajes seleccionados");
+    }
+    if (botonEliminarMensajesSeleccionados) {
+      botonEliminarMensajesSeleccionados.disabled =
+        cantidad === 0 || eliminandoMensajesSeleccionados;
+    }
+    if (botonCancelarSeleccionMensajes) {
+      botonCancelarSeleccionMensajes.disabled =
+        eliminandoMensajesSeleccionados;
+    }
+    chatMensajes
+      .querySelectorAll(".chat__mensaje-seleccion-casilla")
+      .forEach(function (casilla) {
+        casilla.disabled = eliminandoMensajesSeleccionados;
+      });
+  }
+
+  function establecerModoSeleccionMensajes(activar, devolverFoco) {
+    if (
+      activar &&
+      !chatMensajes.querySelector(".chat__mensaje-seleccion-casilla")
+    ) {
+      return;
+    }
+    seleccionandoMensajes = Boolean(activar);
+    if (!seleccionandoMensajes) {
+      mensajesSeleccionados = Object.create(null);
+    }
+    if (chatInterfaz) {
+      chatInterfaz.classList.toggle(
+        "chat--seleccionando-mensajes",
+        seleccionandoMensajes
+      );
+    }
+    if (barraSeleccionMensajes) {
+      barraSeleccionMensajes.hidden = !seleccionandoMensajes;
+    }
+    chatMensajes
+      .querySelectorAll(".chat__mensaje-seleccion-casilla")
+      .forEach(function (casilla) {
+        casilla.checked =
+          seleccionandoMensajes && mensajesSeleccionados[casilla.value] === true;
+        var articulo = casilla.closest(".chat__mensaje");
+        if (articulo) {
+          articulo.classList.toggle(
+            "chat__mensaje--seleccionado",
+            casilla.checked
+          );
+        }
+      });
+    actualizarAccionesMensajes();
+    actualizarEstadoSeleccionMensajes();
+    if (seleccionandoMensajes) {
+      var primeraCasilla = chatMensajes.querySelector(
+        ".chat__mensaje-seleccion-casilla"
+      );
+      if (primeraCasilla) primeraCasilla.focus();
+    } else if (
+      devolverFoco &&
+      botonSeleccionarMensajes &&
+      !botonSeleccionarMensajes.hidden
+    ) {
+      botonSeleccionarMensajes.focus();
+    }
   }
 
   function establecerSugerenciasAbiertas(abiertas) {
@@ -1106,6 +1238,421 @@
     contenido.appendChild(estadoOperacion);
   }
 
+  function crearIconoAccion(tipo) {
+    var espacioSvg = "http://www.w3.org/2000/svg";
+    var icono = document.createElementNS(espacioSvg, "svg");
+    icono.setAttribute("viewBox", "0 0 24 24");
+    icono.setAttribute("fill", "none");
+    icono.setAttribute("stroke", "currentColor");
+    icono.setAttribute("stroke-width", "1.8");
+    icono.setAttribute("stroke-linecap", "round");
+    icono.setAttribute("stroke-linejoin", "round");
+    icono.setAttribute("aria-hidden", "true");
+    icono.setAttribute("focusable", "false");
+
+    if (tipo === "copiar") {
+      var copiaPosterior = document.createElementNS(espacioSvg, "rect");
+      copiaPosterior.setAttribute("x", "3");
+      copiaPosterior.setAttribute("y", "3");
+      copiaPosterior.setAttribute("width", "13");
+      copiaPosterior.setAttribute("height", "13");
+      copiaPosterior.setAttribute("rx", "2");
+      icono.appendChild(copiaPosterior);
+      var copiaFrontal = document.createElementNS(espacioSvg, "rect");
+      copiaFrontal.setAttribute("x", "8");
+      copiaFrontal.setAttribute("y", "8");
+      copiaFrontal.setAttribute("width", "13");
+      copiaFrontal.setAttribute("height", "13");
+      copiaFrontal.setAttribute("rx", "2");
+      icono.appendChild(copiaFrontal);
+    } else {
+      var trazo = document.createElementNS(espacioSvg, "path");
+      trazo.setAttribute(
+        "d",
+        tipo === "eliminar"
+          ? "M4 7h16M10 11v6M14 11v6M5 7l1 13h12l1-13M9 7V4h6v3"
+          : "m5 12 4 4L19 6"
+      );
+      icono.appendChild(trazo);
+    }
+
+    return icono;
+  }
+
+  function reemplazarIconoAccion(boton, tipo) {
+    var iconoActual = boton.querySelector("svg");
+    if (iconoActual) {
+      iconoActual.replaceWith(crearIconoAccion(tipo));
+    }
+  }
+
+  async function escribirPortapapeles(texto) {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(texto);
+      return;
+    }
+
+    var elementoActivo = document.activeElement;
+    var campoTemporal = document.createElement("textarea");
+    campoTemporal.value = texto;
+    campoTemporal.setAttribute("readonly", "");
+    campoTemporal.style.position = "fixed";
+    campoTemporal.style.left = "-9999px";
+    document.body.appendChild(campoTemporal);
+    campoTemporal.select();
+    try {
+      if (!document.execCommand("copy")) {
+        throw new Error("No se pudo copiar");
+      }
+    } finally {
+      campoTemporal.remove();
+      if (elementoActivo && typeof elementoActivo.focus === "function") {
+        elementoActivo.focus();
+      }
+    }
+  }
+
+  async function copiarMensaje(
+    texto,
+    boton,
+    etiqueta,
+    etiquetaOriginal
+  ) {
+    var temporizadorAnterior = temporizadoresCopiar.get(boton);
+    if (temporizadorAnterior) window.clearTimeout(temporizadorAnterior);
+    temporizadoresCopiar.delete(boton);
+    boton.disabled = true;
+    reemplazarIconoAccion(boton, "copiar");
+    boton.removeAttribute("data-copiado");
+    etiqueta.textContent = etiquetaOriginal;
+    boton.title = etiquetaOriginal;
+
+    try {
+      await escribirPortapapeles(texto);
+      reemplazarIconoAccion(boton, "copiado");
+      boton.setAttribute("data-copiado", "true");
+      etiqueta.textContent = "Copiado al portapapeles";
+      boton.title = "Copiado al portapapeles";
+      var temporizador = window.setTimeout(function () {
+        reemplazarIconoAccion(boton, "copiar");
+        boton.removeAttribute("data-copiado");
+        etiqueta.textContent = etiquetaOriginal;
+        boton.title = etiquetaOriginal;
+        temporizadoresCopiar.delete(boton);
+      }, 5000);
+      temporizadoresCopiar.set(boton, temporizador);
+    } catch (error) {
+      mostrarEstadoMensaje(
+        "No se pudo copiar el mensaje. Selecciónelo y cópielo manualmente.",
+        true
+      );
+      boton.focus();
+    } finally {
+      boton.disabled = false;
+    }
+  }
+
+  async function eliminarMensaje(idConversacion, mensaje, articulo, boton) {
+    var idMensaje = Number(mensaje.id_mensaje);
+    if (
+      !Number.isSafeInteger(idConversacion) ||
+      idConversacion < 1 ||
+      !Number.isSafeInteger(idMensaje) ||
+      idMensaje < 1
+    ) {
+      mostrarEstadoMensaje("No se pudo identificar el mensaje.", true);
+      return;
+    }
+
+    var clave = idConversacion + ":" + idMensaje;
+    if (eliminandoMensajes[clave]) return;
+    if (!window.Swal || typeof window.Swal.fire !== "function") {
+      mostrarEstadoMensaje(
+        "No se pudo cargar la confirmación para eliminar el mensaje.",
+        true
+      );
+      return;
+    }
+    eliminandoMensajes[clave] = true;
+
+    var confirmacion;
+    try {
+      confirmacion = await window.Swal.fire({
+        icon: "warning",
+        title: "¿Eliminar este mensaje?",
+        text:
+          "Se eliminará solo " +
+          (mensaje.rol === "usuario" ? "tu mensaje" : "la respuesta del chatbot") +
+          " de esta conversación. Esta acción no se puede deshacer.",
+        showCancelButton: true,
+        confirmButtonText: "Eliminar mensaje",
+        cancelButtonText: "Conservar",
+        reverseButtons: true,
+        focusCancel: true,
+        buttonsStyling: false,
+        customClass: {
+          popup: "fipca-alerta",
+          confirmButton: "btn-fipca",
+          cancelButton: "btn-fipca btn-fipca--fantasma",
+          actions: "fipca-alerta__acciones",
+        },
+      });
+    } catch (error) {
+      delete eliminandoMensajes[clave];
+      mostrarEstadoMensaje(
+        "No se pudo abrir la confirmación. " +
+          (error.message || "Intente de nuevo."),
+        true
+      );
+      return;
+    }
+    if (!confirmacion.isConfirmed) {
+      delete eliminandoMensajes[clave];
+      return;
+    }
+
+    boton.disabled = true;
+    try {
+      await Fipca.pedir(
+        "/api/v1/chat/conversaciones/" +
+          encodeURIComponent(idConversacion) +
+          "/mensajes/" +
+          encodeURIComponent(idMensaje),
+        { metodo: "DELETE" }
+      );
+      articulo.remove();
+      actualizarAccionesMensajes();
+      if (!chatMensajes.querySelector(".chat__mensaje")) {
+        chatMensajes.hidden = true;
+        if (chatVacio) chatVacio.hidden = false;
+      }
+      var conversaciones = await cargarConversaciones();
+      mostrarEstadoMensaje(
+        conversaciones === null
+          ? "Mensaje eliminado, pero no se pudo actualizar el historial."
+          : "Mensaje eliminado.",
+        conversaciones === null
+      );
+      entrada.focus();
+    } catch (error) {
+      mostrarEstadoMensaje(
+        "No se pudo eliminar el mensaje. " +
+          (error.message || "Actualice la conversación e inténtelo de nuevo."),
+        true
+      );
+    } finally {
+      boton.disabled = false;
+      delete eliminandoMensajes[clave];
+    }
+  }
+
+  async function eliminarMensajesSeleccionados() {
+    if (!seleccionandoMensajes || eliminandoMensajesSeleccionados) return;
+    try {
+      if (inicializacionChat) await inicializacionChat;
+      var idConversacion = Number(conversacionActiva);
+      var ids = idsMensajesSeleccionados();
+      if (
+        !Number.isSafeInteger(idConversacion) ||
+        idConversacion < 1 ||
+        !ids.length
+      ) {
+        return;
+      }
+      if (!window.Swal || typeof window.Swal.fire !== "function") {
+        mostrarEstadoMensaje(
+          "No se pudo cargar la confirmación para eliminar los mensajes.",
+          true
+        );
+        return;
+      }
+
+      var confirmacion;
+      try {
+        confirmacion = await window.Swal.fire({
+          icon: "warning",
+          title: "¿Eliminar los mensajes seleccionados?",
+          text:
+            "Se eliminarán permanentemente " +
+            ids.length +
+            (ids.length === 1 ? " mensaje." : " mensajes.") +
+            " La conversación seguirá en el historial. Esta acción no se puede deshacer.",
+          showCancelButton: true,
+          confirmButtonText: "Eliminar seleccionados",
+          cancelButtonText: "Conservar",
+          reverseButtons: true,
+          focusCancel: true,
+          buttonsStyling: false,
+          customClass: {
+            popup: "fipca-alerta",
+            confirmButton: "btn-fipca",
+            cancelButton: "btn-fipca btn-fipca--fantasma",
+            actions: "fipca-alerta__acciones",
+          },
+        });
+      } catch (error) {
+        mostrarEstadoMensaje(
+          "No se pudo abrir la confirmación. " +
+            (error.message || "Intente de nuevo."),
+          true
+        );
+        return;
+      }
+      if (!confirmacion.isConfirmed) return;
+
+      eliminandoMensajesSeleccionados = true;
+      actualizarEstadoSeleccionMensajes();
+      await Fipca.pedir(
+        "/api/v1/chat/conversaciones/" +
+          encodeURIComponent(idConversacion) +
+          "/mensajes/seleccionados",
+        { metodo: "DELETE", cuerpo: { ids: ids } }
+      );
+      if (Number(conversacionActiva) === idConversacion) {
+        var idsEliminados = Object.create(null);
+        ids.forEach(function (id) {
+          idsEliminados[String(id)] = true;
+        });
+        chatMensajes
+          .querySelectorAll(".chat__mensaje[data-id-mensaje]")
+          .forEach(function (articulo) {
+            if (idsEliminados[articulo.dataset.idMensaje]) {
+              articulo.remove();
+            }
+          });
+        establecerModoSeleccionMensajes(false);
+        if (!chatMensajes.querySelector(".chat__mensaje")) {
+          chatMensajes.hidden = true;
+          if (chatVacio) chatVacio.hidden = false;
+        }
+      }
+      var conversaciones = await cargarConversaciones();
+      mostrarEstadoMensaje(
+        conversaciones === null
+          ? "Se eliminaron los mensajes, pero no se pudo actualizar el historial."
+          : ids.length === 1
+            ? "Se eliminó 1 mensaje seleccionado."
+            : "Se eliminaron " + ids.length + " mensajes seleccionados.",
+        conversaciones === null
+      );
+      entrada.focus();
+    } catch (error) {
+      mostrarEstadoMensaje(
+        "No se pudieron eliminar los mensajes seleccionados. " +
+          (error.message || "Intente de nuevo."),
+        true
+      );
+    } finally {
+      eliminandoMensajesSeleccionados = false;
+      actualizarEstadoSeleccionMensajes();
+    }
+  }
+
+  if (botonSeleccionarMensajes) {
+    botonSeleccionarMensajes.addEventListener("click", function () {
+      establecerModoSeleccionMensajes(true);
+    });
+  }
+
+  if (botonCancelarSeleccionMensajes) {
+    botonCancelarSeleccionMensajes.addEventListener("click", function () {
+      establecerModoSeleccionMensajes(false, true);
+    });
+  }
+
+  if (botonEliminarMensajesSeleccionados) {
+    botonEliminarMensajesSeleccionados.addEventListener(
+      "click",
+      eliminarMensajesSeleccionados
+    );
+  }
+
+  async function vaciarMensajes() {
+    if (!botonVaciarMensajes || vaciandoMensajes) return;
+    vaciandoMensajes = true;
+    botonVaciarMensajes.disabled = true;
+
+    try {
+      if (inicializacionChat) await inicializacionChat;
+      var idConversacion = Number(conversacionActiva);
+      var cantidadMensajes =
+        chatMensajes.querySelectorAll(".chat__mensaje").length;
+      if (
+        !Number.isSafeInteger(idConversacion) ||
+        idConversacion < 1 ||
+        cantidadMensajes === 0
+      ) {
+        actualizarAccionesMensajes();
+        return;
+      }
+      if (!window.Swal || typeof window.Swal.fire !== "function") {
+        mostrarEstadoMensaje(
+          "No se pudo cargar la confirmación para vaciar la conversación.",
+          true
+        );
+        return;
+      }
+
+      var confirmacion = await window.Swal.fire({
+        icon: "warning",
+        title: "¿Vaciar esta conversación?",
+        text:
+          "Se eliminarán permanentemente " +
+          cantidadMensajes +
+          (cantidadMensajes === 1 ? " mensaje." : " mensajes.") +
+          " La conversación seguirá en el historial. Esta acción no se puede deshacer.",
+        showCancelButton: true,
+        confirmButtonText: "Vaciar mensajes",
+        cancelButtonText: "Conservar",
+        reverseButtons: true,
+        focusCancel: true,
+        buttonsStyling: false,
+        customClass: {
+          popup: "fipca-alerta",
+          confirmButton: "btn-fipca",
+          cancelButton: "btn-fipca btn-fipca--fantasma",
+          actions: "fipca-alerta__acciones",
+        },
+      });
+      if (!confirmacion.isConfirmed) return;
+
+      await Fipca.pedir(
+        "/api/v1/chat/conversaciones/" +
+          encodeURIComponent(idConversacion) +
+          "/mensajes",
+        { metodo: "DELETE" }
+      );
+      if (Number(conversacionActiva) === idConversacion) {
+        chatMensajes.replaceChildren();
+        establecerModoSeleccionMensajes(false);
+        chatMensajes.hidden = true;
+        if (chatVacio) chatVacio.hidden = false;
+        actualizarAccionesMensajes();
+      }
+      var conversaciones = await cargarConversaciones();
+      mostrarEstadoMensaje(
+        conversaciones === null
+          ? "Se vaciaron los mensajes, pero no se pudo actualizar el historial."
+          : "Se eliminaron los mensajes de la conversación.",
+        conversaciones === null
+      );
+      entrada.focus();
+    } catch (error) {
+      mostrarEstadoMensaje(
+        "No se pudieron vaciar los mensajes. " +
+          (error.message || "Intente de nuevo."),
+        true
+      );
+    } finally {
+      vaciandoMensajes = false;
+      botonVaciarMensajes.disabled = false;
+    }
+  }
+
+  if (botonVaciarMensajes) {
+    botonVaciarMensajes.addEventListener("click", vaciarMensajes);
+  }
+
   function renderizarMensaje(mensaje, preguntaAsociada, fuenteRespuesta) {
     var esUsuario = mensaje.rol === "usuario";
     var articulo = document.createElement("article");
@@ -1119,7 +1666,6 @@
 
     var burbuja = document.createElement("div");
     burbuja.className = "chat__burbuja";
-    burbuja.classList.add("mb-3");
     burbuja.textContent = mensaje.contenido;
     if (!esUsuario) {
       var fuente = document.createElement("div");
@@ -1129,29 +1675,119 @@
       burbuja.appendChild(fuente);
     }
 
-    articulo.appendChild(avatar);
-    if (!esUsuario && mensaje.estadisticas_disponibles && preguntaAsociada) {
-      var contenido = document.createElement("div");
-      contenido.className = "chat__mensaje-contenido";
-      contenido.appendChild(burbuja);
-      agregarControlEstadisticas(contenido, preguntaAsociada);
-      articulo.appendChild(contenido);
+    var contenido = document.createElement("div");
+    contenido.className = "chat__mensaje-contenido";
+    var filaMensaje = document.createElement("div");
+    filaMensaje.className = "chat__mensaje-fila";
+    filaMensaje.appendChild(burbuja);
+    var idMensaje = Number(mensaje.id_mensaje);
+    var idConversacion = Number(conversacionActiva);
+    if (
+      (mensaje.rol === "usuario" || mensaje.rol === "asistente") &&
+      Number.isSafeInteger(idMensaje) &&
+      idMensaje > 0 &&
+      Number.isSafeInteger(idConversacion) &&
+      idConversacion > 0
+    ) {
+      articulo.dataset.idMensaje = String(idMensaje);
+      var controlSeleccion = document.createElement("label");
+      controlSeleccion.className = "chat__mensaje-seleccion";
+      var casillaSeleccion = document.createElement("input");
+      casillaSeleccion.className = "chat__mensaje-seleccion-casilla";
+      casillaSeleccion.type = "checkbox";
+      casillaSeleccion.value = String(idMensaje);
+      casillaSeleccion.setAttribute(
+        "aria-label",
+        esUsuario ? "Seleccionar mi mensaje" : "Seleccionar respuesta del chatbot"
+      );
+      casillaSeleccion.addEventListener("change", function () {
+        if (!seleccionandoMensajes) return;
+        if (casillaSeleccion.checked) {
+          mensajesSeleccionados[casillaSeleccion.value] = true;
+        } else {
+          delete mensajesSeleccionados[casillaSeleccion.value];
+        }
+        articulo.classList.toggle(
+          "chat__mensaje--seleccionado",
+          casillaSeleccion.checked
+        );
+        actualizarEstadoSeleccionMensajes();
+      });
+      controlSeleccion.appendChild(casillaSeleccion);
+      articulo.appendChild(controlSeleccion);
+
+      var acciones = document.createElement("div");
+      acciones.className = "chat__mensaje-acciones";
+
+      var etiquetaCopiarOriginal = esUsuario
+        ? "Copiar mi mensaje"
+        : "Copiar respuesta del chatbot";
+      var botonCopiar = document.createElement("button");
+      botonCopiar.className =
+        "chat__mensaje-accion chat__mensaje-accion--copiar";
+      botonCopiar.type = "button";
+      botonCopiar.title = etiquetaCopiarOriginal;
+      var iconoCopiar = crearIconoAccion("copiar");
+      var etiquetaCopiar = document.createElement("span");
+      etiquetaCopiar.className = "visually-hidden";
+      etiquetaCopiar.setAttribute("aria-live", "polite");
+      etiquetaCopiar.setAttribute("aria-atomic", "true");
+      etiquetaCopiar.textContent = etiquetaCopiarOriginal;
+      botonCopiar.append(iconoCopiar, etiquetaCopiar);
+      botonCopiar.addEventListener("click", function () {
+        copiarMensaje(
+          mensaje.contenido,
+          botonCopiar,
+          etiquetaCopiar,
+          etiquetaCopiarOriginal
+        );
+      });
+
+      var botonEliminar = document.createElement("button");
+      botonEliminar.className =
+        "chat__mensaje-accion chat__mensaje-accion--eliminar";
+      botonEliminar.type = "button";
+      var etiquetaEliminar = document.createElement("span");
+      etiquetaEliminar.className = "visually-hidden";
+      etiquetaEliminar.textContent = esUsuario
+        ? "Eliminar mi mensaje"
+        : "Eliminar respuesta del chatbot";
+      botonEliminar.title = etiquetaEliminar.textContent;
+      botonEliminar.append(
+        crearIconoAccion("eliminar"),
+        etiquetaEliminar
+      );
+      botonEliminar.addEventListener("click", function () {
+        eliminarMensaje(idConversacion, mensaje, articulo, botonEliminar);
+      });
+      acciones.append(botonCopiar, botonEliminar);
+      filaMensaje.appendChild(acciones);
     } else {
-      articulo.appendChild(burbuja);
+      filaMensaje.classList.add("chat__mensaje-fila--sin-acciones");
     }
+    contenido.appendChild(filaMensaje);
+    if (!esUsuario && mensaje.estadisticas_disponibles && preguntaAsociada) {
+      agregarControlEstadisticas(contenido, preguntaAsociada);
+    }
+
+    articulo.appendChild(avatar);
+    articulo.appendChild(contenido);
     chatMensajes.appendChild(articulo);
     mostrarConversacion();
   }
 
   async function cargarConversacion(id, opciones) {
     opciones = opciones || {};
+    establecerModoSeleccionMensajes(false);
     try {
       var detalle = await Fipca.pedir(
         "/api/v1/chat/conversaciones/" + encodeURIComponent(id)
       );
+      establecerModoSeleccionMensajes(false);
       conversacionActiva = detalle.id_conversacion;
       actualizarSesionActiva();
       chatMensajes.replaceChildren();
+      actualizarAccionesMensajes();
       var preguntaAsociada = null;
       (detalle.mensajes || []).forEach(function (mensaje) {
         if (mensaje.rol === "usuario") {
@@ -1177,7 +1813,9 @@
 
   function limpiarConversacionActiva() {
     conversacionActiva = null;
+    establecerModoSeleccionMensajes(false);
     chatMensajes.replaceChildren();
+    actualizarAccionesMensajes();
     chatMensajes.hidden = true;
     if (chatVacio) chatVacio.hidden = false;
   }
@@ -1323,6 +1961,8 @@
     });
     conversacionActiva = creada.id_conversacion;
     chatMensajes.replaceChildren();
+    establecerModoSeleccionMensajes(false);
+    actualizarAccionesMensajes();
     chatMensajes.hidden = true;
     if (chatVacio) chatVacio.hidden = false;
     if (entradaBusquedaSesiones) entradaBusquedaSesiones.value = "";
@@ -1360,6 +2000,7 @@
     var pregunta = entrada.value.trim();
     if (!pregunta || enviando) return;
 
+    establecerModoSeleccionMensajes(false);
     enviando = true;
     establecerSugerenciasAbiertas(false);
     actualizarEntrada();

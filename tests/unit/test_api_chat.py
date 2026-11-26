@@ -141,6 +141,151 @@ def test_eliminar_lote_rechaza_ids_repetidos():
     assert respuesta.status_code == 422
 
 
+def test_eliminar_mensaje_usa_usuario_autenticado(monkeypatch):
+    llamada = {}
+
+    def eliminar_mensaje(id_usuario, id_conversacion, id_mensaje):
+        llamada.update(
+            id_usuario=id_usuario,
+            id_conversacion=id_conversacion,
+            id_mensaje=id_mensaje,
+        )
+        return {"id_mensaje": id_mensaje, "rol": "usuario"}
+
+    monkeypatch.setattr(chat_api.chat_model, "eliminar_mensaje", eliminar_mensaje)
+
+    respuesta = _cliente().delete(
+        "/api/v1/chat/conversaciones/8/mensajes/42"
+    )
+
+    assert respuesta.status_code == 204
+    assert llamada == {
+        "id_usuario": 17,
+        "id_conversacion": 8,
+        "id_mensaje": 42,
+    }
+
+
+def test_eliminar_mensajes_seleccionados_usa_usuario_autenticado(monkeypatch):
+    llamada = {}
+
+    def eliminar_mensajes_seleccionados(id_usuario, id_conversacion, ids):
+        llamada.update(
+            id_usuario=id_usuario,
+            id_conversacion=id_conversacion,
+            ids=ids,
+        )
+        return ids
+
+    monkeypatch.setattr(
+        chat_api.chat_model,
+        "eliminar_mensajes_seleccionados",
+        eliminar_mensajes_seleccionados,
+    )
+
+    respuesta = _cliente().request(
+        "DELETE",
+        "/api/v1/chat/conversaciones/8/mensajes/seleccionados",
+        json={"ids": [42, 43]},
+    )
+
+    assert respuesta.status_code == 204
+    assert llamada == {
+        "id_usuario": 17,
+        "id_conversacion": 8,
+        "ids": [42, 43],
+    }
+
+
+def test_eliminar_mensajes_seleccionados_rechaza_seleccion_incompleta(monkeypatch):
+    monkeypatch.setattr(
+        chat_api.chat_model,
+        "eliminar_mensajes_seleccionados",
+        lambda *_args: None,
+    )
+
+    respuesta = _cliente().request(
+        "DELETE",
+        "/api/v1/chat/conversaciones/8/mensajes/seleccionados",
+        json={"ids": [42, 999]},
+    )
+
+    assert respuesta.status_code == 404
+    assert "todos los mensajes" in respuesta.json()["detail"]
+
+
+def test_eliminar_mensajes_seleccionados_rechaza_ids_repetidos():
+    respuesta = _cliente().request(
+        "DELETE",
+        "/api/v1/chat/conversaciones/8/mensajes/seleccionados",
+        json={"ids": [42, 42]},
+    )
+
+    assert respuesta.status_code == 422
+
+
+def test_eliminar_mensaje_no_permite_mensajes_ajenos(monkeypatch):
+    monkeypatch.setattr(
+        chat_api.chat_model,
+        "eliminar_mensaje",
+        lambda *_args: None,
+    )
+
+    respuesta = _cliente().delete(
+        "/api/v1/chat/conversaciones/8/mensajes/42"
+    )
+
+    assert respuesta.status_code == 404
+    assert respuesta.json()["detail"] == "Mensaje no encontrado"
+
+
+def test_eliminar_mensaje_rechaza_ids_no_positivos():
+    respuesta = _cliente().delete(
+        "/api/v1/chat/conversaciones/8/mensajes/0"
+    )
+
+    assert respuesta.status_code == 400
+
+
+def test_vaciar_mensajes_usa_usuario_autenticado(monkeypatch):
+    llamada = {}
+
+    def vaciar_mensajes(id_usuario, id_conversacion):
+        llamada.update(
+            id_usuario=id_usuario,
+            id_conversacion=id_conversacion,
+        )
+        return 3
+
+    monkeypatch.setattr(chat_api.chat_model, "vaciar_mensajes", vaciar_mensajes)
+
+    respuesta = _cliente().delete(
+        "/api/v1/chat/conversaciones/8/mensajes"
+    )
+
+    assert respuesta.status_code == 204
+    assert llamada == {"id_usuario": 17, "id_conversacion": 8}
+
+
+def test_vaciar_mensajes_no_permite_conversaciones_ajenas(monkeypatch):
+    monkeypatch.setattr(chat_api.chat_model, "vaciar_mensajes", lambda *_args: None)
+
+    respuesta = _cliente().delete(
+        "/api/v1/chat/conversaciones/8/mensajes"
+    )
+
+    assert respuesta.status_code == 404
+    assert respuesta.json()["detail"] == "Conversacion no encontrada"
+
+
+def test_vaciar_mensajes_rechaza_ids_no_positivos():
+    respuesta = _cliente().delete(
+        "/api/v1/chat/conversaciones/0/mensajes"
+    )
+
+    assert respuesta.status_code == 400
+
+
 def test_estadisticas_usa_existencias_dbisam(datos_chat_dbisam):
     respuesta = _cliente().post(
         "/api/v1/chat/estadisticas",

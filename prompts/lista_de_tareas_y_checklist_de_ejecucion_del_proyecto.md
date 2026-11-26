@@ -422,6 +422,14 @@ pendientes.
   de ejemplo, compositor y panel de conversaciones por usuario. El panel carga
   y crea conversaciones; las consultas de demostración se guardan como
   mensajes, sin consultar el sistema de ventas real.
+- [x] Migrar los gráficos estadísticos existentes del chat y del Dashboard a
+  Chart.js 4.5.1 servido localmente, con tooltips, leyendas interactivas,
+  adaptación al tema y tablas accesibles; conservar la generación del PDF en
+  el servidor. (Actualizar la visualización sin depender de un CDN.)
+  **Evidencia:** bundle y helper compartido en `app/static/vendor/` y
+  `app/static/js/graficas.js`; las vistas usan Chart.js para los gráficos del
+  chat y del Dashboard. Esta mejora de presentación no completa la conexión
+  con la base real de ventas ni los reportes basados en sus datos.
 - [x] Diseñar e implementar el almacenamiento de conversaciones y mensajes
   asociado a cada usuario, definiendo tablas, base de destino, permisos,
   retención y API antes de persistir el historial. (Guardar y recuperar las

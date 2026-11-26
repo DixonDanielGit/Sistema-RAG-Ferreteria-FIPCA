@@ -27,6 +27,21 @@ class EliminarConversaciones(BaseModel):
         return valores
 
 
+class EliminarMensajesSeleccionados(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    ids: list[int] = Field(min_length=1, max_length=500)
+
+    @field_validator("ids")
+    @classmethod
+    def ids_validos(cls, valores: list[int]) -> list[int]:
+        if any(id_mensaje < 1 for id_mensaje in valores):
+            raise ValueError("Los identificadores deben ser positivos")
+        if len(set(valores)) != len(valores):
+            raise ValueError("No se permiten identificadores repetidos")
+        return valores
+
+
 class Conversacion(BaseModel):
     model_config = ConfigDict(extra="ignore")
 

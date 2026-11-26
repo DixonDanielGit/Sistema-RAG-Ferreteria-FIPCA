@@ -111,7 +111,8 @@
     </div>
     <div class="chat__sesiones-pie">
       <p class="chat__sesiones-nota" role="status">
-        Las conversaciones y mensajes se conservan en esta cuenta.
+        Puede eliminar mensajes individuales, seleccionar varios para eliminarlos
+        o vaciar todos los mensajes de la conversación.
       </p>
 
     </div>
@@ -146,6 +147,52 @@
             <path d="M17 17h4m-2-2v4" />
           </svg>
           Historial
+        </button>
+        <button
+          class="chat__panel-boton chat__seleccionar-boton"
+          id="seleccionar-mensajes-conversacion"
+          type="button"
+          aria-label="Seleccionar mensajes"
+          aria-controls="chat-mensajes"
+          aria-pressed="false"
+          title="Seleccionar mensajes"
+          hidden
+        >
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <rect x="3" y="4" width="18" height="16" rx="2" />
+            <path d="m7 10 2 2 4-4M7 16h10" />
+          </svg>
+          <span class="chat__seleccionar-etiqueta">Seleccionar</span>
+        </button>
+        <button
+          class="chat__panel-boton chat__vaciar-boton"
+          id="vaciar-mensajes-conversacion"
+          type="button"
+          aria-label="Vaciar los mensajes de esta conversación"
+          aria-controls="chat-mensajes"
+          title="Vaciar los mensajes de esta conversación"
+          hidden
+        >
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M4 7h16M10 11v6M14 11v6M5 7l1 13h12l1-13M9 7V4h6v3" />
+          </svg>
+          <span class="chat__vaciar-etiqueta">Vaciar chat</span>
         </button>
         <span class="chat__estado" data-tour="chat-estado">
           <span class="chat__punto" aria-hidden="true"></span>
@@ -269,6 +316,52 @@
         DBISAM; si el problema continúa, informe al administrador.
       </p>
     </section>
+
+    <div
+      class="chat__seleccion-toolbar"
+      id="barra-seleccion-mensajes"
+      role="group"
+      aria-label="Acciones para mensajes seleccionados"
+      hidden
+    >
+      <div class="chat__seleccion-contenido">
+        <span
+          class="chat__seleccion-cuenta"
+          id="cuenta-mensajes-seleccionados"
+          role="status"
+          aria-live="polite"
+          aria-atomic="true"
+        >0 mensajes seleccionados</span>
+        <div class="chat__seleccion-acciones">
+          <button
+            class="chat__seleccion-boton chat__seleccion-cancelar"
+            id="cancelar-seleccion-mensajes"
+            type="button"
+          >
+            Cancelar
+          </button>
+          <button
+            class="chat__seleccion-boton chat__seleccion-eliminar"
+            id="eliminar-mensajes-seleccionados"
+            type="button"
+            disabled
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M4 7h16M10 11v6M14 11v6M5 7l1 13h12l1-13M9 7V4h6v3" />
+            </svg>
+            Eliminar seleccionados
+          </button>
+        </div>
+      </div>
+    </div>
 
     <div
       class="chat__redactor"

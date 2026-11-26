@@ -91,7 +91,28 @@ def test_chat_muestra_origen_dbisam_y_sugerencias_de_la_copia(
     assert html.index('id="chat-mensajes"') < html.index(
         'class="chat__sugerencias-pie"'
     )
-    assert "Las conversaciones y mensajes se conservan en esta cuenta." in html
+    assert re.search(
+        r"Puede eliminar mensajes individuales, seleccionar varios para eliminarlos"
+        r"\s+o vaciar todos los mensajes de la conversación.",
+        html,
+    )
+    assert 'id="seleccionar-mensajes-conversacion"' in html
+    assert 'aria-controls="chat-mensajes"' in html
+    assert 'id="barra-seleccion-mensajes"' in html
+    assert 'id="cuenta-mensajes-seleccionados"' in html
+    assert 'id="cancelar-seleccion-mensajes"' in html
+    assert 'id="eliminar-mensajes-seleccionados"' in html
+    assert re.search(
+        r'<div\b[^>]*id="barra-seleccion-mensajes"[^>]*\shidden(?:\s|>)',
+        html,
+        re.DOTALL,
+    )
+    assert 'id="vaciar-mensajes-conversacion"' in html
+    assert re.search(
+        r'<button\b[^>]*id="vaciar-mensajes-conversacion"[^>]*\shidden(?:\s|>)',
+        html,
+        re.DOTALL,
+    )
     assert "/static/vendor/chart.umd.min.js" in html
     assert "/static/js/graficas.js" in html
     assert "/static/js/chat.js" in html

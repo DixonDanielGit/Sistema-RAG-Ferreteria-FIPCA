@@ -15,6 +15,7 @@ from app.schemas.chat_schema import (
     CrearMensaje,
     DetalleConversacion,
     EliminarConversaciones,
+    EliminarMensajesSeleccionados,
     RespuestaEstadisticas,
     Mensaje,
     RespuestaConversaciones,
@@ -198,6 +199,94 @@ def agregar_mensaje(
         detalle={"id_conversacion": id_conversacion, "rol": datos.rol},
     )
     return Mensaje(**mensaje)
+
+
+@router.delete(
+    "/conversaciones/{id_conversacion}/mensajes/seleccionados",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def eliminar_mensajes_seleccionados(
+    id_conversacion: int,
+    datos: EliminarMensajesSeleccionados,
+    request: Request,
+    usuario: dict[str, Any] = Depends(usuario_actual),
+) -> None:
+    if id_conversacion < 1:
+        raise HTTPException(status_code=400, detail="La conversacion no es valida")
+    try:
+        eliminados = chat_model.eliminar_mensajes_seleccionados(
+            usuario["id"], id_conversacion, datos.ids
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if eliminados is None:
+        raise HTTPException(
+            status_code=404,
+            detail="No se encontraron todos los mensajes seleccionados",
+        )
+    registrar_evento(
+        request,
+        "elimino mensajes seleccionados de una conversacion del chat",
+        id_usuario=usuario["id"],
+        detalle={"id_conversacion": id_conversacion, "cantidad": len(eliminados)},
+    )
+
+
+@router.delete(
+    "/conversaciones/{id_conversacion}/mensajes/{id_mensaje}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def eliminar_mensaje(
+    id_conversacion: int,
+    id_mensaje: int,
+    request: Request,
+    usuario: dict[str, Any] = Depends(usuario_actual),
+) -> None:
+    if id_conversacion < 1 or id_mensaje < 1:
+        raise HTTPException(status_code=400, detail="El mensaje no es valido")
+    try:
+        eliminado = chat_model.eliminar_mensaje(
+            usuario["id"], id_conversacion, id_mensaje
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if eliminado is None:
+        raise HTTPException(status_code=404, detail="Mensaje no encontrado")
+    registrar_evento(
+        request,
+        "elimino un mensaje de una conversacion del chat",
+        id_usuario=usuario["id"],
+        detalle={
+            "id_conversacion": id_conversacion,
+            "id_mensaje": eliminado["id_mensaje"],
+            "rol": eliminado["rol"],
+        },
+    )
+
+
+@router.delete(
+    "/conversaciones/{id_conversacion}/mensajes",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def vaciar_mensajes_conversacion(
+    id_conversacion: int,
+    request: Request,
+    usuario: dict[str, Any] = Depends(usuario_actual),
+) -> None:
+    if id_conversacion < 1:
+        raise HTTPException(status_code=400, detail="La conversacion no es valida")
+    try:
+        cantidad = chat_model.vaciar_mensajes(usuario["id"], id_conversacion)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if cantidad is None:
+        raise HTTPException(status_code=404, detail="Conversacion no encontrada")
+    registrar_evento(
+        request,
+        "vacio los mensajes de una conversacion del chat",
+        id_usuario=usuario["id"],
+        detalle={"id_conversacion": id_conversacion, "cantidad": cantidad},
+    )
 
 
 @router.post(
