@@ -36,9 +36,10 @@ class DeteccionIntent:
     producto: dict[str, Any] | None = None
     marca: str | None = None
     terminos_corregidos: tuple[tuple[str, str], ...] = ()
+    categoria: str | None = None
 
 
-# 19 intents cubren consultas de existencias, ventas y resumen del catalogo.
+# 21 intents cubren consultas de existencias, ventas y resumen del catalogo.
 # Cada patron acepta varias variantes habituales de redaccion.
 CATALOGO_INTENTS = (
     Intent(
@@ -58,6 +59,10 @@ CATALOGO_INTENTS = (
             r"\b(stock total|total de unidades en stock|unidades en inventario)\b",
             r"\b(cuantas|total)\b.*\b(unidades|stock)\b.*\b(inventario|stock)\b",
         ),
+    ),
+    Intent(
+        "stock_categoria",
+        (r"\b(stock|existencias|unidades)\b.*\b(de|del|para)\b",),
     ),
     Intent(
         "stock_marca",
@@ -83,6 +88,13 @@ CATALOGO_INTENTS = (
     Intent(
         "cantidad_productos",
         (r"\b(cuantos|cantidad|numero)\b.*\b(productos|articulos|items)\b",),
+    ),
+    Intent(
+        "cantidad_generadores",
+        (
+            r"\b(cuantos|cantidad|numero)\b.*\b(generador(?:es)?)\b",
+            r"\btotal\b.*\b(generador(?:es)?)\b",
+        ),
     ),
     Intent(
         "resumen_inventario",
@@ -147,6 +159,59 @@ CATALOGO_INTENTS = (
 
 PATRONES_POR_INTENT = {intent.clave: intent.patrones for intent in CATALOGO_INTENTS}
 
+_PALABRAS_IGNORADAS_CATEGORIA = frozenset(
+    {
+        "cuanto",
+        "cuanta",
+        "cuantos",
+        "cuantas",
+        "de",
+        "del",
+        "el",
+        "la",
+        "las",
+        "los",
+        "un",
+        "una",
+        "unos",
+        "unas",
+        "stock",
+        "existencia",
+        "existencias",
+        "unidad",
+        "unidades",
+        "hay",
+        "tengo",
+        "tenemos",
+        "disponemos",
+        "contamos",
+        "queda",
+        "quedan",
+        "tiene",
+        "tienen",
+        "en",
+        "inventario",
+        "registrado",
+        "registrados",
+        "registrada",
+        "registradas",
+        "disponible",
+        "disponibles",
+        "total",
+        "producto",
+        "productos",
+        "articulo",
+        "articulos",
+        "modelo",
+        "modelos",
+        "marca",
+        "fabricante",
+        "con",
+        "por",
+        "favor",
+    }
+)
+
 PALABRAS_CLAVE = frozenset(
     {
         "agotada",
@@ -168,6 +233,8 @@ PALABRAS_CLAVE = frozenset(
         "fabricante",
         "facturado",
         "facturas",
+        "generador",
+        "generadores",
         "hay",
         "hoy",
         "inventario",
@@ -203,6 +270,69 @@ PALABRAS_CLAVE = frozenset(
         "vendio",
     }
 )
+
+
+def extraer_categoria_stock(pregunta: str) -> str | None:
+    consulta = normalizar(pregunta)
+    if re.search(r"\b(marca|fabricante)\b", consulta):
+        return None
+    coincidencia = re.search(
+        r"\b(stock|existencias|unidades)\b.*\b(de|del|para)\s+(.+)$",
+        consulta,
+    )
+    if coincidencia is None:
+        return None
+    palabras = [
+        palabra
+        for palabra in coincidencia.group(3).split()
+        if palabra not in _PALABRAS_IGNORADAS_CATEGORIA
+        and len(palabra) >= 2
+        and palabra.isalpha()
+    ]
+    return " ".join(palabras) or None
+
+
+def _frase_en_consulta(frase: str, consulta: str) -> bool:
+    return bool(frase) and f" {frase} " in f" {consulta} "
+
+
+def _formas_termino_categoria(termino: str) -> set[str]:
+    formas = {termino}
+    if termino.endswith("ces") and len(termino) > 4:
+        formas.add(termino[:-3] + "z")
+    if termino.endswith("es") and len(termino) > 4:
+        formas.add(termino[:-2])
+    if termino.endswith("s") and len(termino) > 3:
+        formas.add(termino[:-1])
+    if termino.endswith("z") and len(termino) > 3:
+        formas.add(termino[:-1] + "ces")
+    elif termino[-1] in "aeiou":
+        formas.add(termino + "s")
+    else:
+        formas.add(termino + "es")
+    return formas
+
+
+def productos_por_categoria(
+    categoria: str, productos: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    terminos_categoria = categoria.split()
+    formas_categoria = [
+        _formas_termino_categoria(termino) for termino in terminos_categoria
+    ]
+    return [
+        producto
+        for producto in productos
+        if all(
+            any(
+                formas_termino.intersection(
+                    _formas_termino_categoria(palabra)
+                )
+                for palabra in normalizar(producto["nombre"]).split()
+            )
+            for formas_termino in formas_categoria
+        )
+    ]
 
 
 def _una_edicion(texto: str, palabra: str) -> bool:
@@ -327,12 +457,38 @@ def detectar(
         "producto_mas_stock",
         "producto_menos_stock",
         "listar_productos",
+        "cantidad_generadores",
         "cantidad_productos",
         "resumen_inventario",
     )
     for clave in intents_generales:
         if _coincide(consulta, *PATRONES_POR_INTENT[clave]):
             return DeteccionIntent(clave, terminos_corregidos=corregidos)
+
+    categoria = extraer_categoria_stock(consulta)
+    codigo_explicito = any(
+        _frase_en_consulta(normalizar(producto["codigo"]), consulta)
+        for producto in productos
+    )
+    nombre_explicito = any(
+        _frase_en_consulta(normalizar(producto["nombre"]), consulta)
+        for producto in productos
+    )
+    categoria_plural = bool(
+        categoria
+        and any(
+            termino.endswith(("s", "es")) and len(termino) > 3
+            for termino in categoria.split()
+        )
+    )
+    if categoria and not codigo_explicito and (
+        categoria_plural or not nombre_explicito
+    ):
+        return DeteccionIntent(
+            "stock_categoria",
+            terminos_corregidos=corregidos,
+            categoria=categoria,
+        )
 
     producto = _buscar_producto(pregunta, productos)
     marca = _buscar_marca(pregunta, productos)
@@ -378,6 +534,8 @@ def detectar(
         return DeteccionIntent("ventas_producto_mes", producto, marca, corregidos)
 
     for intent in CATALOGO_INTENTS:
+        if intent.clave == "stock_categoria":
+            continue
         if _coincide(consulta, *intent.patrones):
             return DeteccionIntent(intent.clave, producto, marca, corregidos)
     return None

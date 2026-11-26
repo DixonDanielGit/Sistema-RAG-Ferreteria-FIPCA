@@ -15,10 +15,15 @@ VARIANTES_INTENTS = (
     ("Existencias del martillo", "stock_producto"),
     ("¿Cuántas unidades hay en inventario?", "stock_total"),
     ("Stock total del negocio", "stock_total"),
+    ("¿Cuánto stock hay de tornillos?", "stock_categoria"),
+    ("Stock de tornillo", "stock_categoria"),
     ("¿Cuánto stock tiene la marca FuerzaPro?", "stock_marca"),
     ("Muéstrame el catálogo", "listar_productos"),
     ("¿Qué productos hay?", "listar_productos"),
     ("¿Cuántos productos tenemos?", "cantidad_productos"),
+    ("¿Cuántos generadores tenemos?", "cantidad_generadores"),
+    ("¿Cuántos generadores hay?", "cantidad_generadores"),
+    ("Número de generadores", "cantidad_generadores"),
     ("¿Qué producto tiene más stock?", "producto_mas_stock"),
     ("¿Qué artículo tiene menos existencias?", "producto_menos_stock"),
     ("¿Cuánto se vendió hoy?", "ventas_hoy"),
@@ -50,9 +55,22 @@ def test_detecta_variantes_de_intents(
     assert deteccion.clave == esperada
 
 
-def test_catalogo_cubre_19_intents_y_27_variantes():
-    assert len(CATALOGO_INTENTS) == 19
-    assert len(VARIANTES_INTENTS) == 27
+def test_catalogo_cubre_21_intents_y_32_variantes():
+    assert len(CATALOGO_INTENTS) == 21
+    assert len(VARIANTES_INTENTS) == 32
+
+
+def test_detecta_la_categoria_solicitada_en_consulta_de_stock(
+    datos_chat_dbisam,
+):
+    deteccion = detectar(
+        "¿Cuánto stock hay de tornillos?",
+        datos_chat_dbisam["productos"],
+    )
+
+    assert deteccion is not None
+    assert deteccion.clave == "stock_categoria"
+    assert deteccion.categoria == "tornillos"
 
 
 def test_respuesta_stock_bajo_indica_que_el_minimo_no_esta_validado(

@@ -120,7 +120,7 @@
     <header class="chat__cabecera">
       <div>
         <h1 id="titulo-chat">Chatbot</h1>
-        <p>Consulta el catálogo y las existencias registradas en la copia en la base de datos del sitema</p>
+        <p>Consulta el catálogo y las existencias registradas en la copia en la base de datos del sistema</p>
       </div>
       <div class="chat__acciones">
         <button
@@ -241,7 +241,7 @@
                 aria-label="Preguntas frecuentes según la copia DBISAM"
                 data-tour="chat-sugerencias"
               >
-                {% for pregunta in preguntas_sugeridas[:3] %}
+                {% for pregunta in preguntas_sugeridas[:12] %}
                   <button
                     class="chat__sugerencia"
                     type="button"
@@ -251,28 +251,6 @@
                   </button>
                 {% endfor %}
               </div>
-              {% if preguntas_sugeridas|length > 3 %}
-                <details class="chat__sugerencias-extra">
-                  <summary>
-                    Ver {{ preguntas_sugeridas|length - 3 }} preguntas más
-                  </summary>
-                  <div
-                    class="chat__sugerencias-lista"
-                    role="group"
-                    aria-label="Más preguntas sugeridas según la copia"
-                  >
-                    {% for pregunta in preguntas_sugeridas[3:] %}
-                      <button
-                        class="chat__sugerencia"
-                        type="button"
-                        data-chat-sugerencia="{{ pregunta }}"
-                      >
-                        {{ pregunta }}
-                      </button>
-                    {% endfor %}
-                  </div>
-                </details>
-              {% endif %}
             </div>
           </div>
         {% endif %}

@@ -1296,13 +1296,42 @@
     if (eliminandoConversaciones) return;
     var mensajeConfirmacion =
       ids.length === 1
-        ? "¿Eliminar la conversación" +
-          (titulo ? " «" + titulo + "»" : " seleccionada") +
-          "? Esta acción no se puede deshacer."
-        : "¿Eliminar las " +
+        ? "Se eliminará la conversación" +
+          (titulo ? " «" + titulo + "»." : " seleccionada.") +
+          " Esta acción no se puede deshacer."
+        : "Se eliminarán las " +
           ids.length +
-          " conversaciones seleccionadas? Esta acción no se puede deshacer.";
-    if (!window.confirm(mensajeConfirmacion)) return;
+          " conversaciones seleccionadas. Esta acción no se puede deshacer.";
+    if (!window.Swal || typeof window.Swal.fire !== "function") {
+      mostrarEstadoSesiones(
+        "No se pudo cargar la confirmación para eliminar conversaciones.",
+        true
+      );
+      return;
+    }
+
+    var confirmacion = await window.Swal.fire({
+      icon: "warning",
+      title:
+        ids.length === 1
+          ? "¿Eliminar la conversación?"
+          : "¿Eliminar las conversaciones seleccionadas?",
+      text: mensajeConfirmacion,
+      showCancelButton: true,
+      confirmButtonText:
+        ids.length === 1 ? "Eliminar conversación" : "Eliminar conversaciones",
+      cancelButtonText: "Conservar",
+      reverseButtons: true,
+      focusCancel: true,
+      buttonsStyling: false,
+      customClass: {
+        popup: "fipca-alerta",
+        confirmButton: "btn-fipca",
+        cancelButton: "btn-fipca btn-fipca--fantasma",
+        actions: "fipca-alerta__acciones",
+      },
+    });
+    if (!confirmacion.isConfirmed) return;
 
     eliminandoConversaciones = true;
     actualizarSeleccionLote();

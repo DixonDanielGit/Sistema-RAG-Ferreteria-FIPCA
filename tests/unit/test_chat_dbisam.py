@@ -35,6 +35,139 @@ def test_consulta_de_stock_total_explica_cobertura(datos_chat_dbisam):
     assert resultado["estadisticas_disponibles"] is True
 
 
+def test_conteo_generadores_agrega_referencias_y_existencias(
+    datos_chat_dbisam,
+):
+    datos_chat_dbisam["productos"] = [
+        {
+            "codigo": "G-1",
+            "nombre": "Generador 3000",
+            "marca": "",
+            "stock": 4.0,
+        },
+        {
+            "codigo": "G-2",
+            "nombre": "Generadores diesel",
+            "marca": "",
+            "stock": 0.0,
+        },
+        {
+            "codigo": "G-3",
+            "nombre": "Equipo generador",
+            "marca": "",
+            "stock": None,
+        },
+        {
+            "codigo": "T-1",
+            "nombre": "Taladro",
+            "marca": "",
+            "stock": 100.0,
+        },
+    ]
+
+    resultado = chat_dbisam.responder("¿Cuántos generadores tenemos?")
+
+    assert resultado["intencion"] == "cantidad_generadores"
+    assert "3 referencias distintas de generador" in resultado["respuesta"]
+    assert "4 unidades para 2 de ellas" in resultado["respuesta"]
+    assert "1 producto del catálogo no tiene fila de existencia" in resultado[
+        "respuesta"
+    ]
+    assert "Generador 3000" not in resultado["respuesta"]
+    assert resultado["estadisticas_disponibles"] is False
+
+
+def test_conteo_generadores_distingue_stock_cero_de_fila_ausente(
+    datos_chat_dbisam,
+):
+    datos_chat_dbisam["productos"] = [
+        {
+            "codigo": "G-1",
+            "nombre": "Generador portátil",
+            "marca": "",
+            "stock": 0.0,
+        },
+        {
+            "codigo": "G-2",
+            "nombre": "Generador industrial",
+            "marca": "",
+            "stock": None,
+        },
+    ]
+
+    resultado = chat_dbisam.responder("¿Cuántos generadores hay?")
+
+    assert "2 referencias distintas de generador" in resultado["respuesta"]
+    assert "0 unidades para 1 de ellas" in resultado["respuesta"]
+    assert "1 producto del catálogo no tiene fila de existencia" in resultado[
+        "respuesta"
+    ]
+
+
+def test_conteo_generadores_sin_coincidencias_no_enumera_productos(
+    datos_chat_dbisam,
+):
+    resultado = chat_dbisam.responder("¿Cuántos generadores tenemos?")
+
+    assert resultado["intencion"] == "cantidad_generadores"
+    assert "No encontré productos cuya descripción incluya" in resultado[
+        "respuesta"
+    ]
+    assert "No reconocí esa consulta" not in resultado["respuesta"]
+
+
+def test_stock_de_categoria_suma_todas_las_referencias_coincidentes(
+    datos_chat_dbisam,
+):
+    datos_chat_dbisam["productos"] = [
+        {
+            "codigo": "T-1",
+            "nombre": "Tornillo cabeza plana",
+            "marca": "",
+            "stock": 6.0,
+        },
+        {
+            "codigo": "T-2",
+            "nombre": "Tornillos autoperforantes",
+            "marca": "",
+            "stock": 0.0,
+        },
+        {
+            "codigo": "T-3",
+            "nombre": "Tornillo para madera",
+            "marca": "",
+            "stock": None,
+        },
+        {
+            "codigo": "G-1",
+            "nombre": "Generador portátil",
+            "marca": "",
+            "stock": 100.0,
+        },
+    ]
+
+    resultado = chat_dbisam.responder("¿Cuánto stock hay de tornillos?")
+
+    assert resultado["intencion"] == "stock_categoria"
+    assert "6 unidades para 2 de 3 productos" in resultado["respuesta"]
+    assert "1 producto del catálogo no tiene fila de existencia" in resultado[
+        "respuesta"
+    ]
+    assert "Tornillo cabeza plana" not in resultado["respuesta"]
+    assert resultado["estadisticas_disponibles"] is False
+
+
+def test_stock_de_categoria_sin_coincidencias_lo_indica(
+    datos_chat_dbisam,
+):
+    resultado = chat_dbisam.responder("¿Cuánto stock hay de tuercas?")
+
+    assert resultado["intencion"] == "stock_categoria"
+    assert "No encontré productos cuya descripción coincida con" in resultado[
+        "respuesta"
+    ]
+
+
 @pytest.mark.parametrize(
     "pregunta,frase",
     [
@@ -57,7 +190,7 @@ def test_sugerencias_solo_usen_intents_y_entidades_de_la_copia(
 ):
     sugerencias = chat_dbisam.preguntas_sugeridas()
 
-    assert len(sugerencias) >= 5
+    assert len(sugerencias) == 12
     assert all(
         detectar(pregunta, datos_chat_dbisam["productos"]) is not None
         for pregunta in sugerencias

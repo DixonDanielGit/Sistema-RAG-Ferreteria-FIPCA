@@ -7,7 +7,11 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from app.services.chat_intents import DeteccionIntent, detectar
+from app.services.chat_intents import (
+    DeteccionIntent,
+    detectar,
+    productos_por_categoria,
+)
 from app.services.dbisam_lector import leer_tabla_dbisam
 
 RUTA_DBISAM = Path("/dbisam")
@@ -144,6 +148,12 @@ def _productos_con_existencia(productos: list[dict[str, Any]]) -> list[dict[str,
     return [producto for producto in productos if producto["stock"] is not None]
 
 
+def _productos_generadores(
+    productos: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    return productos_por_categoria("generador", productos)
+
+
 def permite_estadisticas(deteccion: DeteccionIntent | None) -> bool:
     if deteccion is None or deteccion.clave not in _INTENTS_CON_ESTADISTICAS:
         return False
@@ -218,6 +228,29 @@ def _responder_intent(
             f"{_sin_fila_texto(resumen['productos_sin_fila_existencia'])}"
         )
 
+    if clave == "stock_categoria":
+        if deteccion.categoria is None:
+            raise ValueError("El intent de stock por categoría requiere una categoría.")
+        seleccion = productos_por_categoria(deteccion.categoria, productos)
+        if not seleccion:
+            return (
+                f"No encontré productos cuya descripción coincida con "
+                f"“{deteccion.categoria}” en el catálogo."
+            )
+        con_existencia_categoria = _productos_con_existencia(seleccion)
+        unidades_registradas = sum(
+            producto["stock"] for producto in con_existencia_categoria
+        )
+        respuesta = (
+            f"SinvDep registra {_cantidad(unidades_registradas)} unidades para "
+            f"{len(con_existencia_categoria)} de {len(seleccion)} productos "
+            f"que coinciden con “{deteccion.categoria}”."
+        )
+        sin_fila = len(seleccion) - len(con_existencia_categoria)
+        if sin_fila:
+            respuesta += f" {_sin_fila_texto(sin_fila)}"
+        return respuesta
+
     if clave == "stock_marca":
         if deteccion.marca is None:
             marcas = sorted(
@@ -272,6 +305,30 @@ def _responder_intent(
             f"{resumen['productos_con_existencia']} de ellos."
         )
 
+    if clave == "cantidad_generadores":
+        generadores = _productos_generadores(productos)
+        if not generadores:
+            return (
+                "No encontré productos cuya descripción incluya "
+                "“generador” o “generadores” en el catálogo."
+            )
+        con_existencia_generadores = _productos_con_existencia(generadores)
+        unidades_registradas = sum(
+            producto["stock"] for producto in con_existencia_generadores
+        )
+        sin_fila = len(generadores) - len(con_existencia_generadores)
+        respuesta = (
+            f"El catálogo contiene {len(generadores)} referencias distintas "
+            "de generador. "
+            f"SinvDep registra {_cantidad(unidades_registradas)} unidades para "
+            f"{len(con_existencia_generadores)} de ellas."
+        )
+        if sin_fila:
+            respuesta += f" {_sin_fila_texto(sin_fila)}"
+        else:
+            respuesta += " Todas tienen fila de existencia en SinvDep."
+        return respuesta
+
     if clave == "resumen_inventario":
         return (
             f"El catálogo tiene {resumen['productos_catalogo']} productos. "
@@ -319,25 +376,32 @@ def preguntas_sugeridas() -> list[str]:
     con_existencia.sort(key=lambda producto: producto["codigo"])
     preguntas = [
         "¿Cuántos productos tenemos?",
+        "¿Cuántos artículos hay?",
         "Dame un resumen del inventario",
+        "¿Cuál es el estado del inventario?",
+        "¿Cuánto stock total está registrado?",
+        "¿Cuántas unidades hay en inventario?",
+        "¿Qué producto tiene más stock?",
+        "¿Qué artículo tiene menos existencias?",
+        "Muéstrame el catálogo",
+        "¿Qué productos hay?",
     ]
-    if con_existencia:
-        preguntas.extend(
-            (
-                "¿Cuánto stock total está registrado?",
-                "¿Qué producto tiene más stock?",
-                "¿Qué artículo tiene menos existencias?",
-                f"¿Cuánto stock queda del {con_existencia[0]['codigo']}?",
-            )
-        )
-        marcas = sorted(
-            {
-                producto["marca"]
-                for producto in con_existencia
-                if producto["marca"]
-            },
-            key=str.casefold,
-        )
-        if marcas:
-            preguntas.append(f"¿Cuánto stock tiene la marca {marcas[0]}?")
+    preguntas.append(
+        f"¿Cuánto stock queda del {con_existencia[0]['codigo']}?"
+        if con_existencia
+        else "¿Cuánto stock queda de un producto?"
+    )
+    marcas = sorted(
+        {
+            producto["marca"]
+            for producto in con_existencia
+            if producto["marca"]
+        },
+        key=str.casefold,
+    )
+    preguntas.append(
+        f"¿Cuánto stock tiene la marca {marcas[0]}?"
+        if marcas
+        else "¿Cuánto stock tiene una marca?"
+    )
     return preguntas

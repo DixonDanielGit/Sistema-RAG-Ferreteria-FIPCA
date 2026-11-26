@@ -98,6 +98,7 @@ def test_chat_muestra_origen_dbisam_y_sugerencias_de_la_copia(
     sugerencias = re.findall(r'data-chat-sugerencia="([^"]+)"', html)
     esperadas = chat_dbisam.preguntas_sugeridas()
     assert sugerencias == esperadas
+    assert len(sugerencias) == 12
     assert len(set(sugerencias)) == len(sugerencias)
     assert all(
         detectar(pregunta, datos_chat_dbisam["productos"])
