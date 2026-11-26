@@ -255,52 +255,6 @@
           aria-relevant="additions text"
           hidden
         ></div>
-        {% if dbisam_disponible and preguntas_sugeridas %}
-          <div class="chat__sugerencias-pie">
-            <button
-              class="chat__sugerencias-toggle"
-              id="boton-sugerencias-chat"
-              type="button"
-              aria-expanded="false"
-              aria-controls="panel-sugerencias-chat"
-            >
-              Preguntas sugeridas
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
-              >
-                <path d="m6 9 6 6 6-6" />
-              </svg>
-            </button>
-            <div
-              class="chat__sugerencias-panel"
-              id="panel-sugerencias-chat"
-              hidden
-            >
-              <div
-                class="chat__sugerencias"
-                role="group"
-                aria-label="Preguntas frecuentes según la copia DBISAM"
-                data-tour="chat-sugerencias"
-              >
-                {% for pregunta in preguntas_sugeridas[:12] %}
-                  <button
-                    class="chat__sugerencia"
-                    type="button"
-                    data-chat-sugerencia="{{ pregunta }}"
-                  >
-                    {{ pregunta }}
-                  </button>
-                {% endfor %}
-              </div>
-            </div>
-          </div>
-        {% endif %}
       </div>
       <p class="chat__escribiendo" id="chat-cargando" role="status" hidden>
         <span class="chat__giro" aria-hidden="true"></span>
@@ -316,6 +270,75 @@
         DBISAM; si el problema continúa, informe al administrador.
       </p>
     </section>
+
+    {% if dbisam_disponible and preguntas_sugeridas %}
+      <div class="chat__sugerencias-pie">
+        <button
+          class="chat__sugerencias-toggle"
+          id="boton-sugerencias-chat"
+          type="button"
+          aria-expanded="false"
+          aria-controls="panel-sugerencias-chat"
+        >
+          Preguntas sugeridas
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="m6 9 6 6 6-6" />
+          </svg>
+        </button>
+        <div
+          class="chat__sugerencias-panel"
+          id="panel-sugerencias-chat"
+          hidden
+        >
+          <div
+            class="chat__sugerencias"
+            role="group"
+            aria-label="Preguntas frecuentes según la copia DBISAM"
+            data-tour="chat-sugerencias"
+          >
+            {% for pregunta in preguntas_sugeridas[:12] %}
+              <button
+                class="chat__sugerencia"
+                type="button"
+                data-chat-sugerencia="{{ pregunta }}"
+              >
+                {{ pregunta }}
+              </button>
+            {% endfor %}
+          </div>
+        </div>
+      </div>
+    {% endif %}
+
+    <button
+      class="chat__ir-abajo"
+      id="chat-ir-abajo"
+      type="button"
+      aria-label="Ir al mensaje más reciente"
+      title="Ir al mensaje más reciente"
+      aria-controls="chat-mensajes"
+      hidden
+    >
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M12 5v14m-7-7 7 7 7-7" />
+      </svg>
+    </button>
 
     <div
       class="chat__seleccion-toolbar"

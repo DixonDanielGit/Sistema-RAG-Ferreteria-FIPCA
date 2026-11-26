@@ -1281,6 +1281,7 @@ body.cuerpo-buscador main {
 /* Columna de la conversacion: cabecera, hilo y redactor. */
 .chat__principal {
   display: flex;
+  position: relative;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
@@ -2348,8 +2349,26 @@ body.cuerpo-buscador main {
 }
 
 .chat__sugerencias-pie {
-  display: grid;
-  gap: var(--esp-2);
+  position: absolute;
+  bottom: calc(
+    var(--chat-flotantes-abajo, 88px) + env(safe-area-inset-bottom, 0px)
+  );
+  left: var(--esp-5);
+  z-index: 20;
+}
+
+.chat__sugerencias-panel {
+  position: absolute;
+  bottom: calc(100% + var(--esp-2));
+  left: 0;
+  width: min(680px, calc(100vw - 48px));
+  max-height: min(55vh, 480px);
+  overflow: auto;
+  padding: var(--esp-3);
+  border: 1px solid var(--borde);
+  border-radius: var(--radio-md);
+  background: var(--superficie);
+  box-shadow: var(--sombra-2);
 }
 
 .chat__sugerencias-toggle {
@@ -2361,11 +2380,12 @@ body.cuerpo-buscador main {
   padding: var(--esp-2) var(--esp-3);
   border: 1px solid var(--borde);
   border-radius: var(--radio-sm);
-  background: transparent;
+  background: var(--superficie);
   color: var(--accion-texto-suave);
   font-size: 0.88rem;
   font-weight: 600;
   cursor: pointer;
+  box-shadow: var(--sombra-1);
 }
 
 .chat__sugerencias-toggle:hover {
@@ -2386,6 +2406,48 @@ body.cuerpo-buscador main {
 
 .chat__sugerencias-toggle[aria-expanded="true"] svg {
   transform: rotate(180deg);
+}
+
+.chat__ir-abajo {
+  position: absolute;
+  right: var(--esp-5);
+  bottom: calc(
+    var(--chat-flotantes-abajo, 88px) + env(safe-area-inset-bottom, 0px)
+  );
+  z-index: 19;
+  display: grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  padding: 0;
+  border: 1px solid var(--borde);
+  border-radius: 50%;
+  background: var(--superficie);
+  color: var(--accion-texto-suave);
+  box-shadow: var(--sombra-1);
+  cursor: pointer;
+  transition:
+    background var(--transicion),
+    border-color var(--transicion),
+    color var(--transicion),
+    transform var(--transicion);
+}
+
+.chat__ir-abajo:hover {
+  border-color: var(--accion-borde);
+  background: var(--accion-suave);
+  color: var(--accion-texto-suave);
+  transform: translateY(2px);
+}
+
+.chat__ir-abajo:focus-visible {
+  outline: 3px solid var(--anillo);
+  outline-offset: 3px;
+}
+
+.chat__ir-abajo svg {
+  width: 20px;
+  height: 20px;
 }
 
 .chat__sugerencias-categorias {
@@ -4791,6 +4853,19 @@ body.cuerpo-buscador main {
 
   .chat__hilo {
     padding: var(--esp-5) var(--esp-4);
+  }
+
+  .chat__sugerencias-pie {
+    left: var(--esp-4);
+  }
+
+  .chat__sugerencias-panel {
+    width: calc(100vw - 32px);
+    max-height: min(55vh, 420px);
+  }
+
+  .chat__ir-abajo {
+    right: var(--esp-4);
   }
 
   .chat__sugerencias {

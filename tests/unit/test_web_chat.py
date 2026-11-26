@@ -83,6 +83,13 @@ def test_chat_muestra_origen_dbisam_y_sugerencias_de_la_copia(
     assert 'id="boton-sugerencias-chat"' in html
     assert 'aria-expanded="false"' in html
     assert 'aria-controls="panel-sugerencias-chat"' in html
+    assert 'id="chat-ir-abajo"' in html
+    assert 'aria-label="Ir al mensaje más reciente"' in html
+    assert re.search(
+        r'<button\b[^>]*id="chat-ir-abajo"[^>]*\shidden(?:\s|>)',
+        html,
+        re.DOTALL,
+    )
     assert re.search(
         r'<div\b[^>]*id="panel-sugerencias-chat"[^>]*\shidden(?:\s|>)',
         html,

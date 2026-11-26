@@ -48,6 +48,7 @@
     "eliminar-mensajes-seleccionados"
   );
   var hilo = document.querySelector(".chat__hilo");
+  var botonIrAbajo = document.getElementById("chat-ir-abajo");
   var chatVacio = document.getElementById("chat-vacio");
   var chatMensajes = document.getElementById("chat-mensajes");
   var botonSugerencias = document.getElementById("boton-sugerencias-chat");
@@ -91,9 +92,23 @@
     mostrarEstadoMensaje("", false);
     entrada.style.height = "auto";
     entrada.style.height = Math.min(entrada.scrollHeight, 150) + "px";
+    actualizarPosicionControlesFlotantes();
+  }
+
+  function actualizarPosicionControlesFlotantes() {
+    if (!chatInterfaz || !compositor) return;
+    var alturaBarra =
+      barraSeleccionMensajes && !barraSeleccionMensajes.hidden
+        ? barraSeleccionMensajes.offsetHeight
+        : 0;
+    chatInterfaz.style.setProperty(
+      "--chat-flotantes-abajo",
+      compositor.offsetHeight + alturaBarra + 12 + "px"
+    );
   }
 
   entrada.addEventListener("input", actualizarEntrada);
+  actualizarPosicionControlesFlotantes();
 
   function actualizarBotonSesiones(abierto) {
     if (!botonAbrirSesiones) return;
@@ -529,6 +544,30 @@
     chatMensajes.hidden = false;
     actualizarAccionesMensajes();
     if (hilo) hilo.scrollTop = hilo.scrollHeight;
+    actualizarBotonIrAbajo();
+  }
+
+  function actualizarBotonIrAbajo() {
+    if (!botonIrAbajo || !hilo) return;
+    var distanciaAlFinal = hilo.scrollHeight - hilo.scrollTop - hilo.clientHeight;
+    botonIrAbajo.hidden =
+      chatMensajes.hidden || distanciaAlFinal <= 120;
+  }
+
+  if (hilo) {
+    hilo.addEventListener("scroll", actualizarBotonIrAbajo, { passive: true });
+    window.addEventListener("resize", function () {
+      actualizarBotonIrAbajo();
+      actualizarPosicionControlesFlotantes();
+    });
+  }
+
+  if (botonIrAbajo) {
+    botonIrAbajo.addEventListener("click", function () {
+      if (!hilo) return;
+      hilo.scrollTop = hilo.scrollHeight;
+      actualizarBotonIrAbajo();
+    });
   }
 
   function actualizarAccionesMensajes() {
@@ -604,6 +643,7 @@
     if (barraSeleccionMensajes) {
       barraSeleccionMensajes.hidden = !seleccionandoMensajes;
     }
+    actualizarPosicionControlesFlotantes();
     chatMensajes
       .querySelectorAll(".chat__mensaje-seleccion-casilla")
       .forEach(function (casilla) {
@@ -1422,9 +1462,11 @@
       );
       articulo.remove();
       actualizarAccionesMensajes();
+      actualizarBotonIrAbajo();
       if (!chatMensajes.querySelector(".chat__mensaje")) {
         chatMensajes.hidden = true;
         if (chatVacio) chatVacio.hidden = false;
+        actualizarBotonIrAbajo();
       }
       var conversaciones = await cargarConversaciones();
       mostrarEstadoMensaje(
@@ -1520,10 +1562,12 @@
               articulo.remove();
             }
           });
+        actualizarBotonIrAbajo();
         establecerModoSeleccionMensajes(false);
         if (!chatMensajes.querySelector(".chat__mensaje")) {
           chatMensajes.hidden = true;
           if (chatVacio) chatVacio.hidden = false;
+          actualizarBotonIrAbajo();
         }
       }
       var conversaciones = await cargarConversaciones();
@@ -1628,6 +1672,7 @@
         chatMensajes.hidden = true;
         if (chatVacio) chatVacio.hidden = false;
         actualizarAccionesMensajes();
+        actualizarBotonIrAbajo();
       }
       var conversaciones = await cargarConversaciones();
       mostrarEstadoMensaje(
@@ -1799,6 +1844,7 @@
       if (!detalle.mensajes || !detalle.mensajes.length) {
         chatMensajes.hidden = true;
         if (chatVacio) chatVacio.hidden = false;
+        actualizarBotonIrAbajo();
       }
       if (opciones.cerrarPanel !== false && !escritorio.matches) {
         establecerPanelSesiones(false);
@@ -1818,6 +1864,7 @@
     actualizarAccionesMensajes();
     chatMensajes.hidden = true;
     if (chatVacio) chatVacio.hidden = false;
+    actualizarBotonIrAbajo();
   }
 
   function idsSeleccionadas() {
@@ -1965,6 +2012,7 @@
     actualizarAccionesMensajes();
     chatMensajes.hidden = true;
     if (chatVacio) chatVacio.hidden = false;
+    actualizarBotonIrAbajo();
     if (entradaBusquedaSesiones) entradaBusquedaSesiones.value = "";
     await cargarConversaciones();
     return creada;
@@ -2049,7 +2097,6 @@
     botonSugerencias.addEventListener("click", function () {
       var abrir = botonSugerencias.getAttribute("aria-expanded") !== "true";
       establecerSugerenciasAbiertas(abrir);
-      if (abrir && hilo) hilo.scrollTop = hilo.scrollHeight;
     });
   }
 
