@@ -106,6 +106,11 @@ def test_dashboard_con_sesion_renderiza_la_vista(monkeypatch):
     assert "Productos con mayor existencia" in html
     assert "Inventario del sistema externo" in html
     assert 'data-tour-start="dashboard"' in html
+    assert "/static/vendor/chart.umd.min.js" in html
+    assert "/static/js/graficas.js" in html
+    assert html.index("/static/vendor/chart.umd.min.js") < html.index(
+        "/static/js/graficas.js"
+    ) < html.index("/static/js/dashboard.js")
 
 
 def test_perfil_sigue_disponible_con_cambio_pendiente(monkeypatch):

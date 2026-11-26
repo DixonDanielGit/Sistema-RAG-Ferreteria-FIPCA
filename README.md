@@ -6,7 +6,8 @@ proveedores.
 
 - **Backend:** Python 3.11+ / FastAPI / Uvicorn / Pydantic
 - **Base de datos:** PostgreSQL 16 con Full-Text Search nativo (`tsvector`/`tsquery`)
-- **Frontend:** Jinja2 + Bootstrap 5 + JavaScript vanilla (fetch/AJAX)
+- **Frontend:** Jinja2 + Bootstrap 5 + JavaScript vanilla (fetch/AJAX) y
+  Chart.js 4.5.1 para las gráficas de estadísticas
 - **Interfaz:** SweetAlert2 global y DataTables Responsive en tablas; recursos
   locales en `app/static/vendor/` sin dependencia de CDN
 - **Ingesta:** ETL 100 % local y determinista (openpyxl, PyMuPDF, python-docx y lectura de texto plano), sin modelos de IA ni servicios externos
@@ -19,9 +20,9 @@ proveedores.
 Las versiones fuente de las dependencias JavaScript se fijan en `package.json`.
 Los archivos de distribución y sus licencias están incluidos en
 `app/static/vendor/`, por lo que ejecutar la interfaz no requiere Node.js ni
-conexión a un CDN. Se incluyen jQuery 3.7.1, DataTables 2.3.4, Responsive
-3.0.7, SweetAlert2 11.26.25 y el visor PDF.js 6.5.438 (Apache-2.0), que dibuja
-el PDF del catálogo en cualquier navegador con el producto resaltado.
+conexión a un CDN. Se incluyen Chart.js 4.5.1, jQuery 3.7.1, DataTables 2.3.4,
+Responsive 3.0.7, SweetAlert2 11.26.25 y el visor PDF.js 6.5.438 (Apache-2.0),
+que dibuja el PDF del catálogo en cualquier navegador con el producto resaltado.
 
 ## Requisitos
 
@@ -205,10 +206,16 @@ una cookie legible; no hay que copiar nada a mano.
 | `/login` | Acceso con usuario o correo |
 | `/recuperar` | Solicitud del enlace de restablecimiento |
 | `/restablecer?token=…` | Nueva contraseña con el enlace recibido |
-| `/dashboard` | Indicadores del catálogo, actividad de cargas y catálogos recientes |
+| `/dashboard` | Indicadores del catálogo, existencias DBISAM y gráficas de actividad |
 | `/search` | Buscador comercial con el panel de fuentes |
 
-El Dashboard presenta indicadores de productos activos, proveedores y cargas del catálogo, con actividad de los últimos 30 días y una lista de cargas recientes. Tras iniciar sesión, se abre esta vista; el buscador está disponible en la navegación.
+El Dashboard presenta indicadores del catálogo, existencias de la copia DBISAM,
+cobertura del registro y actividad de cargas de los últimos 30 días. Sus gráficas,
+al igual que los gráficos de estadísticas mostrados en el chat, usan Chart.js
+servido localmente. Incluyen tooltips, leyendas operables y una tabla accesible
+con los datos. El PDF de estadísticas del chat se sigue generando en el servidor.
+Tras iniciar sesión, se abre esta vista; el buscador está disponible en la
+navegación.
 
 El panel y el buscador se adaptan a escritorio y móvil, y siguen el tema del
 sistema operativo (claro u oscuro) hasta que se cambie con el conmutador.

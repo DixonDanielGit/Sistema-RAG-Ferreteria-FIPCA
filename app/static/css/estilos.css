@@ -1897,58 +1897,16 @@ body.cuerpo-buscador main {
   line-height: 1.45;
 }
 
-.chat__grafico-svg {
+.chat__grafico-canvas {
   display: block;
   width: 100%;
-  height: auto;
-  overflow: visible;
+  height: 100%;
 }
 
 .chat__grafico-visualizacion {
+  position: relative;
+  width: 100%;
   max-width: 100%;
-  overflow-x: auto;
-}
-
-.chat__grafico-svg--barras,
-.chat__grafico-svg--barras_apiladas,
-.chat__grafico-svg--pareto {
-  min-width: 560px;
-}
-
-.chat__grafico-svg--circular {
-  width: min(100%, 300px);
-  margin: 0 auto;
-}
-
-.chat__grafico-svg text {
-  font-family: var(--fuente);
-}
-
-.chat__grafico-cuadricula {
-  stroke: var(--borde);
-  stroke-width: 1;
-}
-
-.chat__grafico-eje,
-.chat__grafico-etiqueta,
-.chat__grafico-valor,
-.chat__grafico-porcentaje {
-  fill: var(--texto-suave);
-  font-size: 11px;
-}
-
-.chat__grafico-etiqueta {
-  fill: var(--texto);
-}
-
-.chat__grafico-valor,
-.chat__grafico-porcentaje {
-  font-size: 10px;
-  font-weight: 700;
-}
-
-.chat__grafico-porcentaje {
-  fill: var(--violeta-texto);
 }
 
 .chat__grafico-leyenda {
@@ -1961,14 +1919,40 @@ body.cuerpo-buscador main {
 }
 
 .chat__grafico-leyenda li {
+  min-width: 0;
+}
+
+.chat__grafico-leyenda-control {
   display: flex;
+  width: 100%;
+  min-height: 36px;
   align-items: flex-start;
   gap: var(--esp-2);
-  min-width: 0;
+  padding: var(--esp-1) var(--esp-2);
+  border: 1px solid transparent;
+  border-radius: var(--radio-md);
+  background: transparent;
   color: var(--texto-suave);
+  font: inherit;
   font-size: 0.72rem;
   line-height: 1.4;
+  text-align: left;
   overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.chat__grafico-leyenda-control:hover,
+.chat__grafico-leyenda-control:focus-visible {
+  background: var(--superficie-alt);
+}
+
+.chat__grafico-leyenda-control[aria-pressed="false"] {
+  opacity: 0.55;
+}
+
+.chat__grafico-leyenda-control:focus-visible {
+  outline: 2px solid var(--fipca-azul-acento);
+  outline-offset: 2px;
 }
 
 .chat__grafico-muestra {
@@ -1977,6 +1961,56 @@ body.cuerpo-buscador main {
   height: 12px;
   margin-top: 2px;
   border-radius: 2px;
+}
+
+.fipca-grafica-datos {
+  margin-top: var(--esp-3);
+  color: var(--texto-suave);
+  font-size: 0.8rem;
+}
+
+.fipca-grafica-datos summary {
+  width: fit-content;
+  cursor: pointer;
+  text-underline-offset: 0.2em;
+}
+
+.fipca-grafica-datos summary:focus-visible {
+  outline: 2px solid var(--fipca-azul-acento);
+  outline-offset: 3px;
+}
+
+.fipca-grafica-tabla-contenedor {
+  max-width: 100%;
+  margin-top: var(--esp-2);
+  overflow-x: auto;
+}
+
+.fipca-grafica-tabla {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+.fipca-grafica-tabla caption {
+  padding: var(--esp-2) 0;
+  color: var(--texto);
+  font-weight: 700;
+  text-align: left;
+}
+
+.fipca-grafica-tabla th,
+.fipca-grafica-tabla td {
+  padding: var(--esp-2);
+  border-bottom: 1px solid var(--borde);
+  color: var(--texto);
+  font-size: 0.78rem;
+  overflow-wrap: anywhere;
+}
+
+.fipca-grafica-tabla thead th {
+  color: var(--texto-suave);
+  font-weight: 600;
 }
 
 .chat__estadisticas-subtitulo {
@@ -7067,44 +7101,22 @@ div.datatable-contenedor .dt-paging .dt-paging-button.disabled:active {
   border: 0;
 }
 
-.dashboard__pastel-svg {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  overflow: visible;
-}
-
-.dashboard__segmento {
-  fill: var(--dashboard-color);
-  stroke: var(--superficie);
-  stroke-width: 1.5px;
-  cursor: pointer;
-  transition: opacity 140ms ease-out, filter 140ms ease-out;
-}
-
-.dashboard__segmento.is-dimmed {
-  opacity: 0.38;
-}
-
-.dashboard__segmento.is-active {
-  filter: brightness(1.1);
-  stroke: var(--texto);
-  stroke-width: 2.5px;
-}
-
-.dashboard__segmento:focus-visible {
-  outline: none;
-  stroke: var(--texto);
-  stroke-width: 3px;
+.dashboard__pastel canvas {
+  display: block;
+  width: 100% !important;
+  height: 100% !important;
 }
 
 .dashboard__pastel-centro {
+  position: absolute;
+  top: 50%;
+  left: 50%;
   z-index: 1;
   display: grid;
   width: 45%;
   aspect-ratio: 1;
   place-items: center;
+  transform: translate(-50%, -50%);
   border-radius: 50%;
   background: var(--superficie);
   color: var(--texto);
@@ -7159,6 +7171,10 @@ div.datatable-contenedor .dt-paging .dt-paging-button.disabled:active {
   opacity: 0.55;
 }
 
+.dashboard__leyenda-control[aria-pressed="false"] {
+  opacity: 0.55;
+}
+
 .dashboard__leyenda-muestra {
   width: 12px;
   height: 12px;
@@ -7185,13 +7201,6 @@ div.datatable-contenedor .dt-paging .dt-paging-button.disabled:active {
   font-variant-numeric: tabular-nums;
 }
 
-.dashboard__detalle-grafica {
-  min-height: 1.4em;
-  margin: var(--esp-3) 0 0;
-  color: var(--texto-suave);
-  font-size: 0.85rem;
-}
-
 .dashboard__estado,
 .dashboard__vacio {
   margin: 0;
@@ -7199,64 +7208,19 @@ div.datatable-contenedor .dt-paging .dt-paging-button.disabled:active {
 }
 
 .dashboard__grafica-contenedor {
-  max-width: 100%;
-  overflow-x: auto;
+  min-width: 0;
 }
 
-.dashboard__grafica {
-  display: grid;
+.dashboard__grafica-actividad {
+  position: relative;
   width: 100%;
-  min-width: 0;
   height: 224px;
-  grid-template-columns: repeat(30, minmax(0, 1fr));
-  align-items: stretch;
-  gap: clamp(2px, 0.55vw, var(--esp-2));
-  margin: 0;
-  padding: var(--esp-2) 0;
-  list-style: none;
-  border-bottom: 1px solid var(--borde);
+  min-height: 180px;
 }
 
-.dashboard__dia {
-  display: grid;
-  min-width: 0;
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr) auto;
-  gap: var(--esp-2);
-  text-align: center;
-}
-
-.dashboard__barra-area {
-  display: flex;
-  min-height: 0;
-  align-items: flex-end;
-  justify-content: center;
-}
-
-.dashboard__barra {
-  width: min(100%, 24px);
-  min-height: 2px;
-  border-radius: 6px 6px 2px 2px;
-  background: linear-gradient(180deg, var(--fipca-cian), var(--fipca-azul-acento));
-  transition: height var(--transicion);
-}
-
-.dashboard__fecha {
-  min-width: 0;
-  min-height: 1.25em;
-  color: var(--texto-suave);
-  font-size: clamp(0.55rem, 0.72vw, 0.72rem);
-  white-space: nowrap;
-}
-
-.dashboard__dia:first-child .dashboard__fecha {
-  justify-self: start;
-  text-align: left;
-}
-
-.dashboard__dia:last-child .dashboard__fecha {
-  justify-self: end;
-  text-align: right;
+.dashboard__grafica-actividad canvas {
+  width: 100% !important;
+  height: 100% !important;
 }
 
 .dashboard__aviso {

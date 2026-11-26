@@ -109,8 +109,6 @@
           <ul class="dashboard__leyenda" id="dashboard-db-stock-leyenda"
               aria-label="Leyenda de existencias por producto"></ul>
         </div>
-        <p class="dashboard__detalle-grafica" id="dashboard-db-stock-detalle"
-           role="status" aria-live="polite" hidden></p>
         <p class="dashboard__vacio" id="dashboard-db-stock-vacio" hidden>
           No hay existencias positivas para graficar.
         </p>
@@ -137,8 +135,6 @@
           <ul class="dashboard__leyenda" id="dashboard-db-cobertura-leyenda"
               aria-label="Leyenda de cobertura del registro"></ul>
         </div>
-        <p class="dashboard__detalle-grafica" id="dashboard-db-cobertura-detalle"
-           role="status" aria-live="polite" hidden></p>
         <p class="dashboard__vacio" id="dashboard-db-cobertura-vacio" hidden>
           No hay productos para mostrar la cobertura.
         </p>
@@ -156,8 +152,12 @@
     <p class="dashboard__estado" id="dashboard-grafica-estado"
        role="status" aria-live="polite">Cargando estadísticas…</p>
     <div class="dashboard__grafica-contenedor" id="dashboard-grafica-contenedor" hidden>
-      <ol class="dashboard__grafica" id="dashboard-grafica"
-          aria-label="Cargas de catálogos por día"></ol>
+      <div class="dashboard__grafica-actividad">
+        <canvas id="dashboard-grafica" role="img"
+                aria-label="Catálogos procesados por día durante los últimos 30 días">
+          Consulte los datos tabulados que aparecen después del gráfico.
+        </canvas>
+      </div>
     </div>
     <p class="dashboard__vacio" id="dashboard-grafica-vacia" hidden>
       No hay cargas de catálogos en este periodo.
@@ -168,5 +168,7 @@
 {% endblock %}
 
 {% block scripts %}
+<script src="/static/vendor/chart.umd.min.js" defer></script>
+<script src="/static/js/graficas.js?v={{ version }}" defer></script>
 <script src="/static/js/dashboard.js?v={{ version }}" defer></script>
 {% endblock %}

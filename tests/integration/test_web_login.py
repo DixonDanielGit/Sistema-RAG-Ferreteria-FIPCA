@@ -155,6 +155,13 @@ class TestSesionWeb:
 
         assert 'Fipca.navegar("/search", true);' in javascript
 
+    def test_chartjs_se_sirve_desde_el_bundle_local(self, navegador):
+        respuesta = navegador.get("/static/vendor/chart.umd.min.js")
+
+        assert respuesta.status_code == 200
+        assert "javascript" in respuesta.headers["content-type"]
+        assert len(respuesta.content) > 100_000
+
     def test_el_logout_borra_las_cookies(self, navegador, crear_cuenta):
         _entrar(navegador, crear_cuenta())
         csrf = navegador.cookies.get("csrf_token")

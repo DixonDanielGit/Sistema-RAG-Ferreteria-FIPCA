@@ -92,7 +92,12 @@ def test_chat_muestra_origen_dbisam_y_sugerencias_de_la_copia(
         'class="chat__sugerencias-pie"'
     )
     assert "Las conversaciones y mensajes se conservan en esta cuenta." in html
+    assert "/static/vendor/chart.umd.min.js" in html
+    assert "/static/js/graficas.js" in html
     assert "/static/js/chat.js" in html
+    assert html.index("/static/vendor/chart.umd.min.js") < html.index(
+        "/static/js/graficas.js"
+    ) < html.index("/static/js/chat.js")
     assert "No se envió la consulta" not in html
 
     sugerencias = re.findall(r'data-chat-sugerencia="([^"]+)"', html)

@@ -7,6 +7,7 @@
 
   var numero = new Intl.NumberFormat("es-VE");
   var grafica = document.getElementById("dashboard-grafica");
+  var graficaActividad = null;
   var graficaContenedor = document.getElementById("dashboard-grafica-contenedor");
   var graficaEstado = document.getElementById("dashboard-grafica-estado");
   var graficaVacia = document.getElementById("dashboard-grafica-vacia");
@@ -19,18 +20,11 @@
   var numeroExistencias = new Intl.NumberFormat("es-VE", {
     maximumFractionDigits: 2,
   });
+  var formatoGrafico = new Intl.NumberFormat("es-VE");
   var porcentaje = new Intl.NumberFormat("es-VE", {
     style: "percent",
     maximumFractionDigits: 1,
   });
-  var coloresGrafica = [
-    "var(--fipca-azul-acento)",
-    "var(--fipca-violeta)",
-    "var(--fipca-cian)",
-    "var(--fipca-azul)",
-    "var(--fipca-violeta-claro)",
-    "var(--fipca-azul-acento-claro)",
-  ];
 
   function prepararNavegacionParaAyuda(evento) {
     var origen = evento.target instanceof Element ? evento.target : null;
@@ -71,169 +65,115 @@
   }
 
   function mostrarCargasPorDia(cargas) {
-    grafica.replaceChildren();
+    var tablaAnterior = graficaContenedor.querySelector(".fipca-grafica-datos");
+    if (tablaAnterior) tablaAnterior.remove();
+    if (graficaActividad) {
+      window.FipcaGraficas.destruir(graficaActividad);
+      graficaActividad = null;
+    }
     graficaEstado.hidden = true;
     graficaVacia.hidden = true;
+    graficaContenedor.hidden = true;
 
     if (!Array.isArray(cargas) || cargas.length === 0) {
       graficaVacia.hidden = false;
       return;
     }
 
-    var maximo = Math.max.apply(
-      null,
-      cargas.map(function (carga) {
-        return Number(carga.total) || 0;
-      })
-    );
-    if (maximo === 0) {
+    var valores = cargas.map(function (carga) {
+      return Number(carga.total) || 0;
+    });
+    if (Math.max.apply(null, valores) === 0) {
       graficaVacia.hidden = false;
       return;
     }
 
-    cargas.forEach(function (carga, indice) {
-      var total = Number(carga.total) || 0;
-      var fecha = mostrarFecha(carga.fecha, false);
-      var elemento = document.createElement("li");
-      elemento.className = "dashboard__dia";
-
-      var area = document.createElement("span");
-      area.className = "dashboard__barra-area";
-      var barra = document.createElement("span");
-      barra.className = "dashboard__barra";
-      barra.style.height =
-        total === 0 ? "2px" : Math.max(6, (total / maximo) * 100) + "%";
-      area.appendChild(barra);
-
-      var etiqueta = document.createElement("span");
-      etiqueta.className = "dashboard__fecha";
-      etiqueta.textContent =
-        indice % 5 === 0 || indice === cargas.length - 1 ? fecha : "";
-
-      var accesible = document.createElement("span");
-      accesible.className = "visually-hidden";
-      accesible.textContent =
-        fecha +
-        ": " +
-        numero.format(total) +
-        (total === 1 ? " catálogo" : " catálogos");
-
-      elemento.append(area, etiqueta, accesible);
-      grafica.appendChild(elemento);
+    var etiquetas = cargas.map(function (carga) {
+      return mostrarFecha(carga.fecha, false);
     });
-
     graficaContenedor.hidden = false;
-  }
-
-  function rutaSegmento(inicio, fin, radioInterior) {
-    var radioExterior = 96;
-    var centro = 100;
-    var giro = fin - inicio;
-
-    function punto(radio, angulo) {
-      return {
-        x: centro + radio * Math.cos(angulo),
-        y: centro + radio * Math.sin(angulo),
-      };
-    }
-
-    function coordenadas(puntoActual) {
-      return puntoActual.x.toFixed(3) + " " + puntoActual.y.toFixed(3);
-    }
-
-    if (giro >= 2 * Math.PI - 0.000001) {
-      var externoArriba = punto(radioExterior, inicio);
-      var externoAbajo = punto(radioExterior, inicio + Math.PI);
-      var rutaCompleta =
-        "M " +
-        coordenadas(externoArriba) +
-        " A 96 96 0 1 1 " +
-        coordenadas(externoAbajo) +
-        " A 96 96 0 1 1 " +
-        coordenadas(externoArriba) +
-        " Z";
-
-      if (radioInterior <= 0) return rutaCompleta;
-
-      var internoArriba = punto(radioInterior, inicio);
-      var internoAbajo = punto(radioInterior, inicio + Math.PI);
-      return (
-        rutaCompleta +
-        " M " +
-        coordenadas(internoArriba) +
-        " A " +
-        radioInterior +
-        " " +
-        radioInterior +
-        " 0 1 0 " +
-        coordenadas(internoAbajo) +
-        " A " +
-        radioInterior +
-        " " +
-        radioInterior +
-        " 0 1 0 " +
-        coordenadas(internoArriba) +
-        " Z"
-      );
-    }
-
-    var inicioExterior = punto(radioExterior, inicio);
-    var finExterior = punto(radioExterior, fin);
-    var arcoGrande = giro > Math.PI ? 1 : 0;
-    if (radioInterior <= 0) {
-      return (
-        "M " +
-        centro +
-        " " +
-        centro +
-        " L " +
-        coordenadas(inicioExterior) +
-        " A 96 96 0 " +
-        arcoGrande +
-        " 1 " +
-        coordenadas(finExterior) +
-        " Z"
-      );
-    }
-
-    var inicioInterior = punto(radioInterior, inicio);
-    var finInterior = punto(radioInterior, fin);
-    return (
-      "M " +
-      coordenadas(inicioExterior) +
-      " A 96 96 0 " +
-      arcoGrande +
-      " 1 " +
-      coordenadas(finExterior) +
-      " L " +
-      coordenadas(finInterior) +
-      " A " +
-      radioInterior +
-      " " +
-      radioInterior +
-      " 0 " +
-      arcoGrande +
-      " 0 " +
-      coordenadas(inicioInterior) +
-      " Z"
+    grafica.setAttribute(
+      "aria-label",
+      "Catálogos procesados por día durante los últimos 30 días"
     );
+    graficaActividad = window.FipcaGraficas.crear(grafica, {
+      type: "bar",
+      data: {
+        labels: etiquetas,
+        datasets: [
+          {
+            label: "Catálogos procesados",
+            data: valores,
+            backgroundColor: window.FipcaGraficas.color(0),
+            borderRadius: 3,
+            maxBarThickness: 24,
+          },
+        ],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        interaction: { mode: "index", intersect: false },
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            callbacks: {
+              label: function (contexto) {
+                return (
+                  formatoGrafico.format(Number(contexto.raw) || 0) +
+                  " catálogos"
+                );
+              },
+            },
+          },
+        },
+        scales: {
+          x: {
+            grid: { display: false },
+            ticks: {
+              autoSkip: true,
+              maxTicksLimit: 7,
+              maxRotation: 0,
+            },
+          },
+          y: {
+            beginAtZero: true,
+            ticks: {
+              precision: 0,
+              callback: function (valor) {
+                return numero.format(valor);
+              },
+            },
+          },
+        },
+      },
+    });
+    window.FipcaGraficas.agregarTabla(
+      graficaContenedor,
+      "Catálogos procesados por día",
+      ["Día", "Catálogos"],
+      cargas.map(function (carga, indice) {
+        return [etiquetas[indice], numero.format(valores[indice])];
+      })
+    );
+    graficaContenedor.hidden = false;
   }
 
   function dibujarGrafico(
     grafica,
     leyenda,
-    detalle,
     vacio,
     datos,
     total,
     unidad,
     titulo
   ) {
+    var figura = grafica.closest("figure");
     var centro = grafica.querySelector(".dashboard__pastel-centro");
+    var tablaAnterior = figura.querySelector(".fipca-grafica-datos");
+    if (tablaAnterior) tablaAnterior.remove();
     grafica.replaceChildren();
     leyenda.replaceChildren();
-    if (centro) grafica.appendChild(centro);
-    detalle.hidden = true;
 
     if (!Array.isArray(datos) || datos.length === 0 || total <= 0) {
       grafica.parentElement.hidden = true;
@@ -243,220 +183,118 @@
 
     vacio.hidden = true;
     grafica.parentElement.hidden = false;
-    detalle.hidden = false;
-    detalle.textContent =
-      "Pasa el cursor, enfoca o selecciona un segmento o su leyenda para resaltarlo.";
-
-    var svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    svg.setAttribute("class", "dashboard__pastel-svg");
-    svg.setAttribute("viewBox", "0 0 200 200");
-    svg.setAttribute("role", "group");
-    svg.setAttribute("aria-label", titulo);
-    grafica.insertBefore(svg, centro);
-
-    var segmentosSvg = [];
-    var controles = [];
-    var cursor = -Math.PI / 2;
-    var datosPositivos = datos.filter(function (dato) {
-      return Number(dato.valor) > 0;
+    var etiquetas = datos.map(function (dato) {
+      return dato.codigo ? dato.nombre + " (" + dato.codigo + ")" : dato.nombre;
     });
-    var radioInterior = grafica.classList.contains("dashboard__pastel--dona")
-      ? 58
-      : 0;
-    var seleccionado = null;
-    var enfocado = null;
-    var bajoPuntero = null;
+    var valores = datos.map(function (dato) {
+      return Number(dato.valor);
+    });
+    var colores = datos.map(function (_dato, indice) {
+      return window.FipcaGraficas.color(indice);
+    });
+    var canvas = document.createElement("canvas");
+    canvas.setAttribute("role", "img");
+    canvas.setAttribute("aria-label", titulo);
+    canvas.textContent = "Consulte los datos tabulados bajo el gráfico.";
+    grafica.appendChild(canvas);
+    if (centro) grafica.appendChild(centro);
 
-    function actualizarInteraccion() {
-      var activo =
-        seleccionado !== null
-          ? seleccionado
-          : enfocado !== null
-            ? enfocado
-            : bajoPuntero;
-
-      segmentosSvg.forEach(function (segmento) {
-        var esActivo = segmento.indice === activo;
-        var esSeleccionado = segmento.indice === seleccionado;
-        segmento.elemento.classList.toggle("is-active", esActivo);
-        segmento.elemento.classList.toggle(
-          "is-dimmed",
-          activo !== null && !esActivo
-        );
-        segmento.elemento.setAttribute(
-          "aria-pressed",
-          String(esSeleccionado)
-        );
-      });
-
-      controles.forEach(function (control) {
-        var esActivo = control.indice === activo;
-        var esSeleccionado = control.indice === seleccionado;
-        control.elemento.classList.toggle("is-active", esActivo);
-        control.elemento.setAttribute("aria-pressed", String(esSeleccionado));
-      });
-
-      var indiceDetalle =
-        seleccionado !== null
-          ? seleccionado
-          : enfocado !== null
-            ? enfocado
-            : bajoPuntero;
-      if (indiceDetalle === null) {
-        detalle.textContent =
-          "Pasa el cursor, enfoca o selecciona un segmento o su leyenda para resaltarlo.";
-        return;
-      }
-
-      var dato = datos[indiceDetalle];
-      var nombre = dato.codigo
-        ? dato.nombre + " (" + dato.codigo + ")"
-        : dato.nombre;
-      var valor = Number(dato.valor);
-      var cantidad =
-        unidad === "productos"
-          ? numero.format(valor)
-          : numeroExistencias.format(valor);
-      detalle.textContent =
-        nombre +
-        ": " +
-        cantidad +
-        " " +
-        unidad +
-        " (" +
-        porcentaje.format(valor / total) +
-        ").";
-    }
-
-    function enlazarInteraccion(elemento, indice, esSvg) {
-      elemento.addEventListener("pointerenter", function () {
-        bajoPuntero = indice;
-        actualizarInteraccion();
-      });
-      elemento.addEventListener("pointerleave", function () {
-        if (bajoPuntero === indice) bajoPuntero = null;
-        actualizarInteraccion();
-      });
-      elemento.addEventListener("focus", function () {
-        enfocado = indice;
-        actualizarInteraccion();
-      });
-      elemento.addEventListener("blur", function () {
-        if (enfocado === indice) enfocado = null;
-        actualizarInteraccion();
-      });
-      elemento.addEventListener("click", function () {
-        seleccionado = seleccionado === indice ? null : indice;
-        actualizarInteraccion();
-      });
-      if (esSvg) {
-        elemento.addEventListener("keydown", function (evento) {
-          if (evento.key !== "Enter" && evento.key !== " ") return;
-          evento.preventDefault();
-          seleccionado = seleccionado === indice ? null : indice;
-          actualizarInteraccion();
-        });
-      }
-    }
+    var esDona = grafica.classList.contains("dashboard__pastel--dona");
+    var graficoChart = window.FipcaGraficas.crear(canvas, {
+      type: esDona ? "doughnut" : "pie",
+      data: {
+        labels: etiquetas,
+        datasets: [
+          {
+            data: valores,
+            backgroundColor: colores,
+            hoverOffset: 8,
+          },
+        ],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        cutout: esDona ? "62%" : 0,
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            callbacks: {
+              label: function (contexto) {
+                var valor = Number(contexto.raw) || 0;
+                return (
+                  contexto.label +
+                  ": " +
+                  (unidad === "productos"
+                    ? numero.format(valor)
+                    : numeroExistencias.format(valor)) +
+                  " " +
+                  unidad +
+                  " (" +
+                  porcentaje.format(total ? valor / total : 0) +
+                  ")"
+                );
+              },
+            },
+          },
+        },
+      },
+    });
 
     datos.forEach(function (dato, indice) {
-      var valor = Number(dato.valor);
-      var color = coloresGrafica[indice % coloresGrafica.length];
-
       var elemento = document.createElement("li");
       elemento.className = "dashboard__leyenda-elemento";
-      var control = document.createElement("button");
-      control.className = "dashboard__leyenda-control";
-      control.type = "button";
-      control.disabled = valor <= 0;
-      control.setAttribute("aria-pressed", "false");
+      var boton = document.createElement("button");
+      boton.className = "dashboard__leyenda-control";
+      boton.type = "button";
+      boton.disabled = valores[indice] <= 0;
+      boton.setAttribute("aria-pressed", String(valores[indice] > 0));
+      boton.setAttribute(
+        "aria-label",
+        "Mostrar u ocultar " + etiquetas[indice] + " en el gráfico"
+      );
+
       var muestra = document.createElement("span");
       muestra.className = "dashboard__leyenda-muestra";
-      muestra.style.setProperty("--dashboard-color", color);
+      muestra.style.setProperty("--dashboard-color", colores[indice]);
       muestra.setAttribute("aria-hidden", "true");
-
       var textos = document.createElement("span");
       textos.className = "dashboard__leyenda-textos";
       var nombre = document.createElement("strong");
-      nombre.textContent = dato.codigo
-        ? dato.nombre + " (" + dato.codigo + ")"
-        : dato.nombre;
+      nombre.textContent = etiquetas[indice];
       var valorTexto = document.createElement("span");
-      var cantidad = unidad === "productos"
-        ? numero.format(valor)
-        : numeroExistencias.format(valor);
-      valorTexto.textContent =
-        cantidad + " " + unidad + " · " + porcentaje.format(valor / total);
-
-      textos.append(nombre, valorTexto);
-      control.append(muestra, textos);
-      elemento.appendChild(control);
-      leyenda.appendChild(elemento);
-
-      if (valor > 0) {
-        control.setAttribute(
-          "aria-label",
-          "Resaltar " +
-            (dato.codigo ? dato.nombre + " (" + dato.codigo + ")" : dato.nombre) +
-            ": " +
-            cantidad +
-            " " +
-            unidad +
-            ", " +
-            porcentaje.format(valor / total)
-        );
-        controles.push({ elemento: control, indice: indice });
-        enlazarInteraccion(control, indice, false);
-      }
-    });
-
-    datosPositivos.forEach(function (dato, indicePositivo) {
-      var indice = datos.indexOf(dato);
-      var inicio = cursor;
-      var fin =
-        indicePositivo === datosPositivos.length - 1
-          ? -Math.PI / 2 + 2 * Math.PI
-          : inicio + (Number(dato.valor) / total) * 2 * Math.PI;
       var cantidad =
         unidad === "productos"
-          ? numero.format(Number(dato.valor))
-          : numeroExistencias.format(Number(dato.valor));
-      var nombre = dato.codigo
-        ? dato.nombre + " (" + dato.codigo + ")"
-        : dato.nombre;
-      var segmento = document.createElementNS(
-        "http://www.w3.org/2000/svg",
-        "path"
-      );
-      segmento.setAttribute(
-        "d",
-        rutaSegmento(inicio, fin, radioInterior)
-      );
-      segmento.setAttribute("class", "dashboard__segmento");
-      segmento.setAttribute("role", "button");
-      segmento.setAttribute("tabindex", "0");
-      segmento.setAttribute("focusable", "true");
-      segmento.setAttribute("aria-pressed", "false");
-      segmento.setAttribute(
-        "aria-label",
-        nombre +
-          ": " +
-          cantidad +
-          " " +
-          unidad +
-          ", " +
-          porcentaje.format(Number(dato.valor) / total) +
-          ". Seleccionar para resaltar."
-      );
-      segmento.style.setProperty(
-        "--dashboard-color",
-        coloresGrafica[indice % coloresGrafica.length]
-      );
-      svg.appendChild(segmento);
-      segmentosSvg.push({ elemento: segmento, indice: indice });
-      enlazarInteraccion(segmento, indice, true);
-      cursor = fin;
+          ? numero.format(valores[indice])
+          : numeroExistencias.format(valores[indice]);
+      valorTexto.textContent =
+        cantidad + " " + unidad + " · " + porcentaje.format(valores[indice] / total);
+      textos.append(nombre, valorTexto);
+      boton.append(muestra, textos);
+      boton.addEventListener("click", function () {
+        var visible = boton.getAttribute("aria-pressed") === "true";
+        graficoChart.toggleDataVisibility(indice);
+        graficoChart.update();
+        boton.setAttribute("aria-pressed", String(!visible));
+      });
+      elemento.appendChild(boton);
+      leyenda.appendChild(elemento);
     });
+
+    window.FipcaGraficas.agregarTabla(
+      figura,
+      titulo,
+      [unidad === "productos" ? "Producto" : "Referencia", unidad, "Participación"],
+      datos.map(function (dato, indice) {
+        return [
+          etiquetas[indice],
+          unidad === "productos"
+            ? numero.format(valores[indice])
+            : numeroExistencias.format(valores[indice]),
+          porcentaje.format(total ? valores[indice] / total : 0),
+        ];
+      })
+    );
   }
 
   function mostrarGraficasInventario(resumen) {
@@ -470,7 +308,6 @@
     dibujarGrafico(
       document.getElementById("dashboard-db-stock-pastel"),
       document.getElementById("dashboard-db-stock-leyenda"),
-      document.getElementById("dashboard-db-stock-detalle"),
       document.getElementById("dashboard-db-stock-vacio"),
       productos,
       Number(resumen.unidades_positivas_registradas),
@@ -494,7 +331,6 @@
     dibujarGrafico(
       document.getElementById("dashboard-db-cobertura-pastel"),
       document.getElementById("dashboard-db-cobertura-leyenda"),
-      document.getElementById("dashboard-db-cobertura-detalle"),
       document.getElementById("dashboard-db-cobertura-vacio"),
       cobertura,
       totalProductos,
@@ -502,7 +338,6 @@
       "Gráfico de cobertura del registro"
     );
   }
-
   async function cargarInventarioDBISAM() {
     try {
       var resumen = await window.Fipca.pedir(
@@ -526,15 +361,16 @@
         resumen.fecha_actualizacion
           ? mostrarFecha(resumen.fecha_actualizacion, true)
           : "No informada por la copia DBISAM";
-      mostrarGraficasInventario(resumen);
       inventarioMetricas.hidden = false;
       inventarioMetadatos.hidden = false;
       inventarioGraficas.hidden = false;
       inventarioEstado.hidden = true;
+      mostrarGraficasInventario(resumen);
     } catch (error) {
       inventarioEstado.hidden = true;
       inventarioAviso.textContent =
-        "No se pudo cargar el inventario externo. " + error.message;
+        "No se pudo cargar el inventario externo ni sus gráficas. " +
+        error.message;
       inventarioAviso.hidden = false;
     }
   }

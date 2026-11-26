@@ -515,436 +515,52 @@
     elemento.classList.toggle("fipca-campo__error", Boolean(esError));
   }
 
-  var coloresGraficos = [
-    "#2563eb",
-    "#2cb6c8",
-    "#6b46c1",
-    "#b45309",
-    "#2f6b4f",
-    "#d946ef",
-    "#e11d48",
-    "#0891b2",
-    "#65a30d",
-    "#ea580c",
-  ];
+  var coloresGraficos = window.FipcaGraficas.colores;
+  var formatoGrafico = new Intl.NumberFormat("es-VE");
+  var formatoPorcentajeGrafico = new Intl.NumberFormat("es-VE", {
+    style: "percent",
+    maximumFractionDigits: 1,
+  });
 
-  function crearElementoSvg(nombre, atributos, texto) {
-    var elemento = document.createElementNS(
-      "http://www.w3.org/2000/svg",
-      nombre
-    );
-    Object.keys(atributos || {}).forEach(function (atributo) {
-      elemento.setAttribute(atributo, atributos[atributo]);
-    });
-    if (texto !== undefined) elemento.textContent = texto;
-    return elemento;
-  }
-
-  function agregarLeyendaGrafico(figura, elementos) {
+  function agregarLeyendaGrafico(figura, elementos, alternar) {
     if (!elementos.length) return;
     var leyenda = document.createElement("ul");
     leyenda.className = "chat__grafico-leyenda";
-    elementos.forEach(function (elemento) {
+    elementos.forEach(function (elemento, indice) {
       var fila = document.createElement("li");
+      var boton = document.createElement("button");
+      boton.type = "button";
+      boton.className = "chat__grafico-leyenda-control";
+      boton.setAttribute("aria-pressed", "true");
+
       var muestra = document.createElement("span");
       muestra.className = "chat__grafico-muestra";
       muestra.style.backgroundColor = elemento.color;
       muestra.setAttribute("aria-hidden", "true");
       var texto = document.createElement("span");
       texto.textContent = elemento.texto;
-      fila.appendChild(muestra);
-      fila.appendChild(texto);
+      boton.append(muestra, texto);
+      boton.addEventListener("click", function () {
+        var visible = boton.getAttribute("aria-pressed") === "true";
+        alternar(indice, !visible);
+        boton.setAttribute("aria-pressed", String(!visible));
+      });
+      fila.appendChild(boton);
       leyenda.appendChild(fila);
     });
     figura.appendChild(leyenda);
   }
 
-  function dibujarGraficoBarras(svg, grafico, figura) {
-    var valores = grafico.valores || [];
-    var ancho = 680;
-    var margenIzquierdo = 196;
-    var margenDerecho = 62;
-    var margenSuperior = 12;
-    var altoFila = 40;
-    var alto = Math.max(100, margenSuperior + valores.length * altoFila + 28);
-    var anchoPlot = ancho - margenIzquierdo - margenDerecho;
-    var maximo = Math.max(
-      1,
-      ...valores.map(function (punto) {
-        return punto.valor + (punto.valor_secundario || 0);
-      })
-    );
-    var apilado = grafico.tipo === "barras_apiladas";
-
-    [0, 0.25, 0.5, 0.75, 1].forEach(function (fraccion) {
-      var x = margenIzquierdo + fraccion * anchoPlot;
-      svg.appendChild(
-        crearElementoSvg("line", {
-          x1: x,
-          y1: margenSuperior - 3,
-          x2: x,
-          y2: alto - 24,
-          class: "chat__grafico-cuadricula",
-        })
-      );
-      svg.appendChild(
-        crearElementoSvg(
-          "text",
-          {
-            x: x,
-            y: alto - 6,
-            "text-anchor": "middle",
-            class: "chat__grafico-eje",
-          },
-          String(Math.round(maximo * fraccion))
-        )
-      );
-    });
-
-    valores.forEach(function (punto, indice) {
-      var y = margenSuperior + indice * altoFila + 6;
-      var anchoPrimario = (punto.valor / maximo) * anchoPlot;
-      var anchoSecundario =
-        ((punto.valor_secundario || 0) / maximo) * anchoPlot;
-      var colorBarra = apilado
-        ? coloresGraficos[0]
-        : coloresGraficos[indice % coloresGraficos.length];
-      svg.appendChild(
-        crearElementoSvg(
-          "text",
-          {
-            x: margenIzquierdo - 10,
-            y: y + 13,
-            "text-anchor": "end",
-            class: "chat__grafico-etiqueta",
-          },
-          punto.etiqueta.length > 29
-            ? punto.etiqueta.slice(0, 28) + "…"
-            : punto.etiqueta
-        )
-      );
-      svg.appendChild(
-        crearElementoSvg("rect", {
-          x: margenIzquierdo,
-          y: y,
-          width: anchoPrimario,
-          height: 22,
-          rx: 3,
-          fill: colorBarra,
-        })
-      );
-      if (apilado && anchoSecundario > 0) {
-        svg.appendChild(
-          crearElementoSvg("rect", {
-            x: margenIzquierdo + anchoPrimario,
-            y: y,
-            width: anchoSecundario,
-            height: 22,
-            rx: 3,
-            fill: coloresGraficos[2],
-          })
-        );
-      }
-      var valorTexto = apilado
-        ? punto.valor + " + " + (punto.valor_secundario || 0)
-        : String(punto.valor);
-      svg.appendChild(
-        crearElementoSvg(
-          "text",
-          {
-            x: Math.min(
-              margenIzquierdo + anchoPrimario + anchoSecundario + 6,
-              ancho - margenDerecho + 8
-            ),
-            y: y + 15,
-            class: "chat__grafico-valor",
-          },
-          valorTexto
-        )
-      );
-    });
-    svg.setAttribute("viewBox", "0 0 " + ancho + " " + alto);
-    svg.setAttribute("height", String(alto));
-    if (apilado) {
-      agregarLeyendaGrafico(figura, [
-        { color: coloresGraficos[0], texto: "Stock actual" },
-        { color: coloresGraficos[2], texto: "Faltante para el mínimo" },
-      ]);
-    } else {
-      agregarLeyendaGrafico(
-        figura,
-        valores.map(function (punto, indice) {
-          return {
-            color: coloresGraficos[indice % coloresGraficos.length],
-            texto:
-              punto.etiqueta +
-              ": " +
-              punto.valor.toLocaleString("es-VE") +
-              " unidades",
-          };
-        })
-      );
-    }
-  }
-
-  function dibujarGraficoCircular(svg, grafico, figura) {
-    var valores = (grafico.valores || []).filter(function (punto) {
-      return punto.valor > 0;
-    });
-    var ancho = 300;
-    var alto = 220;
-    var centroX = 110;
-    var centroY = 108;
-    var radio = 84;
-    var total = valores.reduce(function (suma, punto) {
-      return suma + punto.valor;
-    }, 0);
-    var angulo = -Math.PI / 2;
-
-    valores.forEach(function (punto, indice) {
-      var proporcion = punto.valor / total;
-      var siguiente = angulo + proporcion * Math.PI * 2;
-      var inicioX = centroX + radio * Math.cos(angulo);
-      var inicioY = centroY + radio * Math.sin(angulo);
-      var finX = centroX + radio * Math.cos(siguiente);
-      var finY = centroY + radio * Math.sin(siguiente);
-      var arcoLargo = proporcion > 0.5 ? 1 : 0;
-      var ruta;
-      if (proporcion >= 0.9999) {
-        ruta =
-          "M " +
-          centroX +
-          " " +
-          (centroY - radio) +
-          " A " +
-          radio +
-          " " +
-          radio +
-          " 0 1 1 " +
-          centroX +
-          " " +
-          (centroY + radio) +
-          " A " +
-          radio +
-          " " +
-          radio +
-          " 0 1 1 " +
-          centroX +
-          " " +
-          (centroY - radio) +
-          " Z";
-      } else {
-        ruta =
-          "M " +
-          centroX +
-          " " +
-          centroY +
-          " L " +
-          inicioX +
-          " " +
-          inicioY +
-          " A " +
-          radio +
-          " " +
-          radio +
-          " 0 " +
-          arcoLargo +
-          " 1 " +
-          finX +
-          " " +
-          finY +
-          " Z";
-      }
-      svg.appendChild(
-        crearElementoSvg("path", {
-          d: ruta,
-          fill: coloresGraficos[indice % coloresGraficos.length],
-          stroke: "var(--superficie)",
-          "stroke-width": 2,
-        })
-      );
-      angulo = siguiente;
-    });
-
-    svg.setAttribute("viewBox", "0 0 " + ancho + " " + alto);
-    svg.setAttribute("height", String(alto));
-    agregarLeyendaGrafico(
-      figura,
-      valores.map(function (punto, indice) {
-        return {
-          color: coloresGraficos[indice % coloresGraficos.length],
-          texto:
-            punto.etiqueta +
-            ": " +
-            punto.valor.toLocaleString("es-VE") +
-            " (" +
-            ((punto.valor / total) * 100).toFixed(1) +
-            "%)",
-        };
-      })
-    );
-  }
-
-  function dibujarGraficoPareto(svg, grafico, figura) {
-    var valores = grafico.valores || [];
-    var colorLinea = "var(--texto)";
-    var ancho = 680;
-    var alto = 320;
-    var izquierda = 54;
-    var derecha = 50;
-    var arriba = 22;
-    var abajo = 242;
-    var altoPlot = abajo - arriba;
-    var anchoPlot = ancho - izquierda - derecha;
-    var maximo = Math.max(
-      1,
-      ...valores.map(function (punto) {
-        return punto.valor;
-      })
-    );
-    var paso = anchoPlot / Math.max(valores.length, 1);
-    var puntosLinea = [];
-
-    [0, 25, 50, 75, 100].forEach(function (porcentaje) {
-      var y = abajo - (porcentaje / 100) * altoPlot;
-      svg.appendChild(
-        crearElementoSvg("line", {
-          x1: izquierda,
-          y1: y,
-          x2: ancho - derecha,
-          y2: y,
-          class: "chat__grafico-cuadricula",
-        })
-      );
-      svg.appendChild(
-        crearElementoSvg(
-          "text",
-          {
-            x: izquierda - 8,
-            y: y + 4,
-            "text-anchor": "end",
-            class: "chat__grafico-eje",
-          },
-          Math.round((porcentaje / 100) * maximo)
-        )
-      );
-      svg.appendChild(
-        crearElementoSvg(
-          "text",
-          {
-            x: ancho - derecha + 8,
-            y: y + 4,
-            "text-anchor": "start",
-            class: "chat__grafico-eje",
-          },
-          porcentaje + "%"
-        )
-      );
-    });
-
-    valores.forEach(function (punto, indice) {
-      var xCentro = izquierda + paso * (indice + 0.5);
-      var alturaBarra = (punto.valor / maximo) * altoPlot;
-      var xBarra = xCentro - Math.min(42, paso * 0.28);
-      var anchoBarra = Math.min(84, paso * 0.56);
-      var acumulado = (punto.acumulado || 0) * 100;
-      var yLinea = abajo - (acumulado / 100) * altoPlot;
-      puntosLinea.push(xCentro + "," + yLinea);
-
-      svg.appendChild(
-        crearElementoSvg("rect", {
-          x: xBarra,
-          y: abajo - alturaBarra,
-          width: anchoBarra,
-          height: alturaBarra,
-          rx: 3,
-          fill: coloresGraficos[indice % coloresGraficos.length],
-        })
-      );
-      svg.appendChild(
-        crearElementoSvg(
-          "text",
-          {
-            x: xCentro,
-            y: abajo + 19,
-            "text-anchor": "middle",
-            class: "chat__grafico-etiqueta",
-          },
-          punto.etiqueta.length > 16
-            ? punto.etiqueta.slice(0, 15) + "…"
-            : punto.etiqueta
-        )
-      );
-      svg.appendChild(
-        crearElementoSvg(
-          "text",
-          {
-            x: xCentro,
-            y: abajo - alturaBarra - 5,
-            "text-anchor": "middle",
-            class: "chat__grafico-valor",
-          },
-          String(punto.valor)
-        )
-      );
-      svg.appendChild(
-        crearElementoSvg(
-          "text",
-          {
-            x: xCentro,
-            y: yLinea - 8,
-            "text-anchor": "middle",
-            class: "chat__grafico-porcentaje",
-          },
-          acumulado.toFixed(0) + "%"
-        )
-      );
-    });
-    if (puntosLinea.length) {
-      svg.appendChild(
-        crearElementoSvg("polyline", {
-          points: puntosLinea.join(" "),
-          fill: "none",
-          stroke: colorLinea,
-          "stroke-width": 3,
-          "stroke-linecap": "round",
-          "stroke-linejoin": "round",
-        })
-      );
-      puntosLinea.forEach(function (punto) {
-        var coordenadas = punto.split(",");
-        svg.appendChild(
-          crearElementoSvg("circle", {
-            cx: coordenadas[0],
-            cy: coordenadas[1],
-            r: 4,
-            fill: colorLinea,
-          })
-        );
-      });
-    }
-    svg.setAttribute("viewBox", "0 0 " + ancho + " " + alto);
-    svg.setAttribute("height", String(alto));
-    var elementosLeyenda = valores.map(function (punto, indice) {
-      return {
-        color: coloresGraficos[indice % coloresGraficos.length],
-        texto:
-          punto.etiqueta +
-          ": " +
-          punto.valor.toLocaleString("es-VE") +
-          " unidades",
-      };
-    });
-    elementosLeyenda.push({
-      color: colorLinea,
-      texto: "Línea: porcentaje acumulado",
-    });
-    agregarLeyendaGrafico(figura, elementosLeyenda);
+  function etiquetaGraficoAcortada(valor, limite) {
+    var texto = String(valor);
+    return texto.length > limite ? texto.slice(0, limite - 1) + "…" : texto;
   }
 
   function crearGrafico(informe) {
     var grafico = informe.grafico;
-    if (!grafico || !grafico.valores || !grafico.valores.length) return null;
+    if (!grafico || !Array.isArray(grafico.valores) || !grafico.valores.length) {
+      return null;
+    }
 
     var figura = document.createElement("figure");
     figura.className = "chat__grafico";
@@ -959,32 +575,316 @@
     titulo.textContent =
       (nombreTipo[grafico.tipo] || "Gráfico") + ": " + grafico.titulo;
     figura.appendChild(titulo);
+
     var descripcion = document.createElement("p");
     descripcion.className = "chat__grafico-descripcion";
     descripcion.textContent = grafico.descripcion;
     figura.appendChild(descripcion);
 
-    var svg = crearElementoSvg("svg", {
-      role: "img",
-      "aria-label": grafico.titulo + ". " + grafico.descripcion,
-      class: "chat__grafico-svg",
-      preserveAspectRatio: "xMinYMin meet",
+    var valores = grafico.valores;
+    var etiquetas = valores.map(function (punto) {
+      return punto.etiqueta;
     });
-    var contenedorSvg = document.createElement("div");
-    contenedorSvg.className = "chat__grafico-visualizacion";
-    svg.classList.add("chat__grafico-svg--" + grafico.tipo);
-    contenedorSvg.appendChild(svg);
-    figura.appendChild(contenedorSvg);
+    var contenedor = document.createElement("div");
+    contenedor.className = "chat__grafico-visualizacion";
+    var alto =
+      grafico.tipo === "circular"
+        ? 300
+        : grafico.tipo === "pareto"
+          ? 340
+          : Math.min(540, Math.max(240, valores.length * 32 + 96));
+    contenedor.style.height = alto + "px";
+
+    var canvas = document.createElement("canvas");
+    canvas.className = "chat__grafico-canvas";
+    canvas.setAttribute("role", "img");
+    canvas.setAttribute(
+      "aria-label",
+      titulo.textContent + ". " + grafico.descripcion
+    );
+    canvas.textContent = "Consulte los datos tabulados bajo el gráfico.";
+    contenedor.appendChild(canvas);
+    figura.appendChild(contenedor);
+
+    var opciones = {
+      responsive: true,
+      maintainAspectRatio: false,
+      interaction: { mode: "nearest", intersect: true },
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          enabled: true,
+          callbacks: {
+            label: function (contexto) {
+              var valor = Number(contexto.raw) || 0;
+              if (contexto.dataset.type === "line") {
+                return contexto.dataset.label + ": " + valor.toFixed(1) + "%";
+              }
+              if (grafico.tipo === "circular") {
+                var total = contexto.dataset.data.reduce(function (suma, actual) {
+                  return suma + Number(actual || 0);
+                }, 0);
+                return (
+                  contexto.label +
+                  ": " +
+                  formatoGrafico.format(valor) +
+                  " unidades (" +
+                  formatoPorcentajeGrafico.format(total ? valor / total : 0) +
+                  ")"
+                );
+              }
+              return (
+                (contexto.dataset.label
+                  ? contexto.dataset.label + ": "
+                  : "") + formatoGrafico.format(valor)
+              );
+            },
+          },
+        },
+      },
+    };
+    var tipoGrafico = "bar";
+    var datosChart = { labels: etiquetas, datasets: [] };
+    var elementosLeyenda = [];
+    var filasTabla = [];
+    var encabezadosTabla = ["Producto", "Unidades"];
+    var alternarLeyenda;
+
     if (grafico.tipo === "circular") {
-      dibujarGraficoCircular(svg, grafico, figura);
+      tipoGrafico = "pie";
+      datosChart.datasets.push({
+        data: valores.map(function (punto) {
+          return punto.valor;
+        }),
+        backgroundColor: valores.map(function (_punto, indice) {
+          return coloresGraficos[indice % coloresGraficos.length];
+        }),
+        hoverOffset: 8,
+      });
+      elementosLeyenda = valores.map(function (punto, indice) {
+        var total = valores.reduce(function (suma, actual) {
+          return suma + Number(actual.valor || 0);
+        }, 0);
+        return {
+          color: coloresGraficos[indice % coloresGraficos.length],
+          texto:
+            punto.etiqueta +
+            ": " +
+            formatoGrafico.format(punto.valor) +
+            " unidades · " +
+            formatoPorcentajeGrafico.format(total ? punto.valor / total : 0),
+        };
+      });
+      filasTabla = valores.map(function (punto) {
+        var total = valores.reduce(function (suma, actual) {
+          return suma + Number(actual.valor || 0);
+        }, 0);
+        return [
+          punto.etiqueta,
+          formatoGrafico.format(punto.valor),
+          formatoPorcentajeGrafico.format(total ? punto.valor / total : 0),
+        ];
+      });
+      encabezadosTabla = ["Producto", "Unidades", "Participación"];
+      alternarLeyenda = function (indice) {
+        instancia.toggleDataVisibility(indice);
+        instancia.update();
+      };
+    } else if (grafico.tipo === "barras_apiladas") {
+      var valoresSecundarios = valores.map(function (punto) {
+        return punto.valor_secundario || 0;
+      });
+      datosChart.datasets = [
+        {
+          label: "Stock actual",
+          data: valores.map(function (punto) {
+            return punto.valor;
+          }),
+          backgroundColor: coloresGraficos[0],
+          borderRadius: 3,
+          maxBarThickness: 24,
+        },
+        {
+          label: "Faltante para el mínimo",
+          data: valoresSecundarios,
+          backgroundColor: coloresGraficos[2],
+          borderRadius: 3,
+          maxBarThickness: 24,
+        },
+      ];
+      opciones.indexAxis = "y";
+      opciones.scales = {
+        x: {
+          beginAtZero: true,
+          stacked: true,
+          ticks: { precision: 0 },
+        },
+        y: {
+          stacked: true,
+          grid: { display: false },
+          ticks: {
+            callback: function (indice) {
+              return etiquetaGraficoAcortada(etiquetas[indice] || "", 28);
+            },
+          },
+        },
+      };
+      elementosLeyenda = [
+        { color: coloresGraficos[0], texto: "Stock actual" },
+        { color: coloresGraficos[2], texto: "Faltante para el mínimo" },
+      ];
+      filasTabla = valores.map(function (punto, indice) {
+        return [
+          punto.etiqueta,
+          formatoGrafico.format(punto.valor),
+          formatoGrafico.format(valoresSecundarios[indice]),
+        ];
+      });
+      encabezadosTabla = ["Producto", "Stock actual", "Faltante para el mínimo"];
+      alternarLeyenda = function (indice, visible) {
+        instancia.setDatasetVisibility(indice, visible);
+        instancia.update();
+      };
     } else if (grafico.tipo === "pareto") {
-      dibujarGraficoPareto(svg, grafico, figura);
+      datosChart.datasets = [
+        {
+          type: "bar",
+          label: "Unidades vendidas",
+          data: valores.map(function (punto) {
+            return punto.valor;
+          }),
+          backgroundColor: valores.map(function (_punto, indice) {
+            return coloresGraficos[indice % coloresGraficos.length];
+          }),
+          borderRadius: 3,
+          maxBarThickness: 32,
+          yAxisID: "y",
+          order: 2,
+        },
+        {
+          type: "line",
+          label: "Porcentaje acumulado",
+          data: valores.map(function (punto) {
+            return Number(punto.acumulado || 0) * 100;
+          }),
+          borderColor: coloresGraficos[2],
+          backgroundColor: coloresGraficos[2],
+          pointRadius: 3,
+          pointHoverRadius: 5,
+          tension: 0.15,
+          yAxisID: "porcentaje",
+          order: 1,
+        },
+      ];
+      opciones.interaction = { mode: "index", intersect: false };
+      opciones.scales = {
+        x: {
+          ticks: {
+            autoSkip: true,
+            maxTicksLimit: 10,
+            callback: function (indice) {
+              return etiquetaGraficoAcortada(etiquetas[indice] || "", 18);
+            },
+          },
+          grid: { display: false },
+        },
+        y: {
+          beginAtZero: true,
+          ticks: { precision: 0 },
+          title: { display: true, text: "Unidades vendidas" },
+        },
+        porcentaje: {
+          position: "right",
+          min: 0,
+          max: 100,
+          ticks: {
+            callback: function (valor) {
+              return valor + "%";
+            },
+          },
+          grid: { drawOnChartArea: false },
+          title: { display: true, text: "Acumulado" },
+        },
+      };
+      elementosLeyenda = [
+        { color: coloresGraficos[0], texto: "Unidades vendidas" },
+        { color: coloresGraficos[2], texto: "Porcentaje acumulado" },
+      ];
+      filasTabla = valores.map(function (punto) {
+        return [
+          punto.etiqueta,
+          formatoGrafico.format(punto.valor),
+          formatoPorcentajeGrafico.format(Number(punto.acumulado || 0)),
+        ];
+      });
+      encabezadosTabla = ["Producto", "Unidades vendidas", "Acumulado"];
+      alternarLeyenda = function (indice, visible) {
+        instancia.setDatasetVisibility(indice, visible);
+        instancia.update();
+      };
     } else {
-      dibujarGraficoBarras(svg, grafico, figura);
+      datosChart.datasets = [
+        {
+          label: "Unidades",
+          data: valores.map(function (punto) {
+            return punto.valor;
+          }),
+          backgroundColor: valores.map(function (_punto, indice) {
+            return coloresGraficos[indice % coloresGraficos.length];
+          }),
+          borderRadius: 3,
+          maxBarThickness: 24,
+        },
+      ];
+      opciones.indexAxis = "y";
+      opciones.scales = {
+        x: {
+          beginAtZero: true,
+          ticks: { precision: 0 },
+        },
+        y: {
+          grid: { display: false },
+          ticks: {
+            callback: function (indice) {
+              return etiquetaGraficoAcortada(etiquetas[indice] || "", 28);
+            },
+          },
+        },
+      };
+      elementosLeyenda = valores.map(function (punto, indice) {
+        return {
+          color: coloresGraficos[indice % coloresGraficos.length],
+          texto:
+            punto.etiqueta +
+            ": " +
+            formatoGrafico.format(punto.valor) +
+            " unidades",
+        };
+      });
+      filasTabla = valores.map(function (punto) {
+        return [punto.etiqueta, formatoGrafico.format(punto.valor)];
+      });
+      alternarLeyenda = function (indice, visible) {
+        if (visible) instancia.show(0, indice);
+        else instancia.hide(0, indice);
+        instancia.update();
+      };
     }
+
+    var instancia = window.FipcaGraficas.crear(canvas, {
+      type: tipoGrafico,
+      data: datosChart,
+      options: opciones,
+    });
+    agregarLeyendaGrafico(figura, elementosLeyenda, alternarLeyenda);
+    window.FipcaGraficas.agregarTabla(
+      figura,
+      grafico.titulo,
+      encabezadosTabla,
+      filasTabla
+    );
     return figura;
   }
-
   async function descargarEstadisticas(pregunta, boton, estadoDescarga) {
     boton.disabled = true;
     boton.textContent = "Preparando PDF…";
