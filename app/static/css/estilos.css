@@ -1357,8 +1357,7 @@ body.cuerpo-buscador main {
   height: 16px;
 }
 
-/* En telefono este boton abre el panel; en escritorio se usan los controles
-   de paneles que aparecen junto al estado del asistente. */
+/* En movil abre el cajon y en escritorio alterna la columna de historial. */
 .chat__fuentes-boton {
   display: none;
   align-items: center;
@@ -1424,11 +1423,9 @@ body.cuerpo-buscador main {
   min-width: 0;
   min-height: 0;
   flex-direction: column;
-  gap: var(--esp-3);
-  padding: var(--esp-4) var(--esp-3);
-  border-left: 1px solid var(--borde);
+  border-right: 1px solid var(--borde);
   background: var(--superficie);
-  overflow-y: auto;
+  overflow: hidden;
 }
 
 .chat__sesiones-velo {
@@ -1447,12 +1444,31 @@ body.cuerpo-buscador main {
   align-items: center;
   justify-content: space-between;
   gap: var(--esp-2);
+  padding: var(--esp-4) var(--esp-4) var(--esp-2);
 }
 
 .chat__sesiones-cabecera h2 {
   margin: 0;
   font-size: 0.95rem;
   font-weight: 700;
+}
+
+.chat__sesiones-cuerpo {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--esp-3);
+  min-height: 0;
+  padding: var(--esp-2) var(--esp-4) var(--esp-4);
+  overflow-y: auto;
+}
+
+.chat__sesiones-pie {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-2);
+  padding: var(--esp-3) var(--esp-4);
+  border-top: 1px solid var(--borde);
 }
 
 .chat__sesiones-etiqueta {
@@ -1474,7 +1490,40 @@ body.cuerpo-buscador main {
 }
 
 .chat__sesiones-nueva {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--esp-2);
   width: 100%;
+  min-height: 38px;
+  padding: var(--esp-1) var(--esp-3);
+  border: 1px solid var(--borde-fuerte);
+  border-radius: var(--radio-sm);
+  background: var(--superficie-alt);
+  color: var(--texto);
+  font-family: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background var(--transicion),
+    border-color var(--transicion);
+}
+
+.chat__sesiones-nueva:hover {
+  border-color: var(--azul-acento);
+  background: var(--superficie);
+}
+
+.chat__sesiones-nueva:focus-visible {
+  outline: 3px solid var(--anillo);
+  outline-offset: 2px;
+}
+
+.chat__sesiones-nueva svg {
+  width: 15px;
+  height: 15px;
+  color: var(--azul-acento);
 }
 
 .chat__sesiones-lote {
@@ -2118,6 +2167,47 @@ body.cuerpo-buscador main {
   display: flex;
   flex-direction: column;
   gap: var(--esp-2);
+}
+
+.chat__sugerencias-pie {
+  display: grid;
+  gap: var(--esp-2);
+}
+
+.chat__sugerencias-toggle {
+  display: inline-flex;
+  width: fit-content;
+  min-height: 44px;
+  align-items: center;
+  gap: var(--esp-2);
+  padding: var(--esp-2) var(--esp-3);
+  border: 1px solid var(--borde);
+  border-radius: var(--radio-sm);
+  background: transparent;
+  color: var(--accion-texto-suave);
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.chat__sugerencias-toggle:hover {
+  border-color: var(--accion-borde);
+  background: var(--accion-suave);
+}
+
+.chat__sugerencias-toggle:focus-visible {
+  outline: 2px solid var(--accion-borde);
+  outline-offset: 2px;
+}
+
+.chat__sugerencias-toggle svg {
+  width: 16px;
+  height: 16px;
+  transition: transform var(--transicion);
+}
+
+.chat__sugerencias-toggle[aria-expanded="true"] svg {
+  transform: rotate(180deg);
 }
 
 .chat__sugerencias-extra {
@@ -4419,14 +4509,14 @@ body.cuerpo-buscador main {
   .chat__sesiones {
     position: fixed;
     top: 0;
-    right: 0;
+    left: 0;
     bottom: 0;
     z-index: 40;
     display: flex;
     width: min(320px, 86vw);
-    border-left: 1px solid var(--borde-fuerte);
+    border-right: 1px solid var(--borde-fuerte);
     box-shadow: var(--sombra-2);
-    transform: translateX(101%);
+    transform: translateX(-101%);
     visibility: hidden;
     transition:
       transform var(--transicion),
@@ -4491,7 +4581,16 @@ body.cuerpo-buscador main {
 
 @media (min-width: 901px) and (max-width: 1199px) {
   .chat.chat--interfaz {
-    grid-template-columns: minmax(0, 1fr) minmax(220px, 260px);
+    grid-template-areas: "sesiones principal";
+    grid-template-columns: minmax(220px, 260px) minmax(0, 1fr);
+  }
+
+  .chat.chat--interfaz .chat__sesiones {
+    grid-area: sesiones;
+  }
+
+  .chat.chat--interfaz .chat__principal {
+    grid-area: principal;
   }
 
   .chat__sesiones {
@@ -4505,6 +4604,19 @@ body.cuerpo-buscador main {
       minmax(250px, 292px)
       minmax(0, 1fr)
       minmax(220px, 260px);
+  }
+
+  .chat.chat--interfaz {
+    grid-template-areas: "sesiones principal";
+    grid-template-columns: minmax(250px, 292px) minmax(0, 1fr);
+  }
+
+  .chat.chat--interfaz .chat__sesiones {
+    grid-area: sesiones;
+  }
+
+  .chat.chat--interfaz .chat__principal {
+    grid-area: principal;
   }
 
   .chat__panel-boton--pc {
@@ -4527,8 +4639,20 @@ body.cuerpo-buscador main {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .chat.chat--interfaz {
-    grid-template-columns: minmax(0, 1fr) minmax(220px, 260px);
+}
+
+@media (min-width: 901px) {
+  .chat__sesiones-boton {
+    display: inline-flex;
+  }
+
+  .chat.chat--interfaz.chat--sin-sesiones {
+    grid-template-areas: "principal";
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .chat.chat--interfaz.chat--sin-sesiones .chat__sesiones {
+    display: none;
   }
 }
 

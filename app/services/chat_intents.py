@@ -304,7 +304,11 @@ def _buscar_producto(
 
 def _buscar_marca(pregunta: str, productos: list[dict[str, Any]]) -> str | None:
     consulta = normalizar(pregunta)
-    marcas = {producto["marca"] for producto in productos}
+    marcas = {
+        producto["marca"]
+        for producto in productos
+        if producto.get("marca")
+    }
     for marca in sorted(marcas, key=len, reverse=True):
         if normalizar(marca) in consulta:
             return marca
@@ -316,11 +320,22 @@ def detectar(
 ) -> DeteccionIntent | None:
     """Devuelve el intent y las entidades que coinciden con el catalogo local."""
     consulta, corregidos = _normalizar_con_tolerancia(pregunta)
+    intents_generales = (
+        "stock_agotado",
+        "stock_bajo",
+        "stock_total",
+        "producto_mas_stock",
+        "producto_menos_stock",
+        "listar_productos",
+        "cantidad_productos",
+        "resumen_inventario",
+    )
+    for clave in intents_generales:
+        if _coincide(consulta, *PATRONES_POR_INTENT[clave]):
+            return DeteccionIntent(clave, terminos_corregidos=corregidos)
+
     producto = _buscar_producto(pregunta, productos)
     marca = _buscar_marca(pregunta, productos)
-
-    if _coincide(consulta, *PATRONES_POR_INTENT["resumen_inventario"]):
-        return DeteccionIntent("resumen_inventario", producto, marca, corregidos)
 
     if producto:
         if _coincide(consulta, r"\b(hoy|dia de hoy)\b") and _coincide(

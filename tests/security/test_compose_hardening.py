@@ -9,6 +9,7 @@ from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parents[2]
 COMPOSE_TEXTO = (RAIZ / "docker-compose.yml").read_text(encoding="utf-8")
+COMPOSE_DBISAM_TEXTO = (RAIZ / "docker-compose.dbisam.yml").read_text(encoding="utf-8")
 COMPOSE_PROD_TEXTO = (RAIZ / "docker-compose.prod.yml").read_text(encoding="utf-8")
 DOCKERFILE_TEXTO = (RAIZ / "Dockerfile").read_text(encoding="utf-8")
 
@@ -149,6 +150,13 @@ def test_api_con_sistema_de_archivos_solo_lectura():
     assert "read_only: true" in api
     assert "tmpfs:" in api
     assert "/tmp" in api
+
+
+def test_copia_dbisam_se_monta_solo_lectura_y_sin_crear_ruta():
+    assert "DBISAM_DATA_PATH" in COMPOSE_DBISAM_TEXTO
+    assert "target: /dbisam" in COMPOSE_DBISAM_TEXTO
+    assert "read_only: true" in COMPOSE_DBISAM_TEXTO
+    assert "create_host_path: false" in COMPOSE_DBISAM_TEXTO
 
 
 def test_imagen_api_no_corre_como_root():

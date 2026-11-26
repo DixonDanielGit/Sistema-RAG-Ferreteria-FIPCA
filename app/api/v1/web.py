@@ -23,6 +23,7 @@ from app.api import deps
 from app.config import get_settings
 from app.core import sesion
 from app.core.security import generar_token_csrf
+from app.services import chat_dbisam
 
 RAIZ_PROYECTO = Path(__file__).resolve().parents[3]
 DIRECTORIO_PLANTILLAS = RAIZ_PROYECTO / "templates"
@@ -150,14 +151,31 @@ def dashboard(request: Request) -> HTMLResponse:
 
 @router.get("/chat", response_class=HTMLResponse, summary="Asistente de ventas")
 def chat(request: Request) -> HTMLResponse:
-    """Interfaz inicial del chat de ventas, sin conexión al servidor de datos."""
+    """Interfaz del chat conectado a la copia DBISAM de pruebas."""
     usuario = _sesion(request)
     if usuario is None:
         return _redirigir("/login")
     cambio = _redirigir_por_cambio_obligatorio(usuario)
     if cambio is not None:
         return cambio
-    return _html(request, "chat.html", _contexto(request, usuario))
+    contexto_chat: dict[str, Any] = {
+        "dbisam_disponible": False,
+        "chat_fuente": chat_dbisam.ETIQUETA_FUENTE,
+        "chat_error_fuente": None,
+        "preguntas_sugeridas": [],
+    }
+    try:
+        contexto_chat["preguntas_sugeridas"] = (
+            chat_dbisam.preguntas_sugeridas()
+        )
+        contexto_chat["dbisam_disponible"] = True
+    except chat_dbisam.FuenteDBISAMNoDisponible as exc:
+        contexto_chat["chat_error_fuente"] = str(exc)
+    return _html(
+        request,
+        "chat.html",
+        {**_contexto(request, usuario), **contexto_chat},
+    )
 
 
 

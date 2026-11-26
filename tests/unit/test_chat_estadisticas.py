@@ -1,98 +1,173 @@
 import fitz
 import pytest
 
-from app.services import chat_estadisticas
+from app.services import chat_dbisam, chat_estadisticas
 
 
-def _valores(informe):
-    return {indicador["etiqueta"]: indicador["valor"] for indicador in informe["indicadores"]}
-
-
-def test_estadisticas_de_ventas_explican_el_promedio_por_transaccion():
-    informe = chat_estadisticas.generar_estadisticas("¿Cuánto se vendió hoy?")
-    valores = _valores(informe)
-
-    assert informe["intencion"] == "ventas_hoy"
-    assert valores["Ventas registradas"] == "$387.50"
-    assert valores["Transacciones"] == "12"
-    assert valores["Promedio por transacción"] == "$32.29"
-    assert "promedio fue $32.29" in informe["lectura"]
-
-
-def test_estadisticas_de_stock_muestran_faltante_y_productos():
+def test_estadisticas_de_existencias_muestran_cobertura_y_fuente(
+    datos_chat_dbisam,
+):
     informe = chat_estadisticas.generar_estadisticas(
-        "¿Qué productos tienen poco stock?"
+        "¿Cuánto stock total está registrado?"
     )
-    valores = _valores(informe)
+    valores = {
+        indicador["etiqueta"]: indicador["valor"]
+        for indicador in informe["indicadores"]
+    }
 
-    assert valores["Productos en o bajo mínimo"] == "3"
-    assert valores["Unidades para llegar al mínimo"] == "15"
-    assert len(informe["detalles"]) == 3
+    assert informe["intencion"] == "stock_total"
+    assert informe["fuente"] == chat_dbisam.ETIQUETA_FUENTE
+    assert valores["Unidades registradas"] == "7"
+    assert valores["Productos con existencia"] == "2"
+    assert valores["Sin fila de existencia"] == "1"
+    assert "no se interpreta como existencia cero" in informe["descripcion"]
 
 
-def test_graficos_seleccionan_el_tipo_adecuado_y_conservan_los_datos():
-    ventas = chat_estadisticas.generar_estadisticas("¿Cuánto se vendió hoy?")
-    stock_bajo = chat_estadisticas.generar_estadisticas(
-        "¿Qué productos tienen poco stock?"
-    )
-    pareto = chat_estadisticas.generar_estadisticas(
-        "Top 3 productos más vendidos"
-    )
-    inventario = chat_estadisticas.generar_estadisticas(
-        "¿Cuántas unidades hay en inventario?"
-    )
-    producto = chat_estadisticas.generar_estadisticas(
-        "¿Cuánto stock tiene el TAL-650?"
+def test_estadisticas_de_producto_no_inventan_minimos_ni_ventas(
+    datos_chat_dbisam,
+):
+    informe = chat_estadisticas.generar_estadisticas(
+        "¿Cuánto stock queda del A-1?"
     )
 
-    assert ventas["grafico"]["tipo"] == "circular"
-    assert sum(punto["valor"] for punto in ventas["grafico"]["valores"]) == 17
-
-    assert stock_bajo["grafico"]["tipo"] == "barras_apiladas"
-    for punto in stock_bajo["grafico"]["valores"]:
-        assert punto["valor"] + punto["valor_secundario"] == next(
-            producto["stock_minimo"]
-            for producto in chat_estadisticas.chat_demo._cargar_datos()[
-                "productos"
-            ]
-            if producto["nombre"] == punto["etiqueta"]
-        )
-
-    assert pareto["grafico"]["tipo"] == "pareto"
-    assert pareto["grafico"]["valores"][-1]["acumulado"] == 1
-    assert inventario["grafico"]["tipo"] == "circular"
-    assert producto["grafico"]["tipo"] == "barras"
+    etiquetas = {indicador["etiqueta"] for indicador in informe["indicadores"]}
+    assert etiquetas == {"Existencia registrada", "Código", "Marca"}
+    assert informe["grafico"]["tipo"] == "barras"
 
 
 @pytest.mark.parametrize(
-    "pregunta,tipo_grafico",
+    "pregunta",
     [
-        ("¿Cuánto se vendió hoy?", "circular"),
-        ("¿Qué productos tienen poco stock?", "barras_apiladas"),
-        ("Top 3 productos más vendidos", "pareto"),
-        ("¿Cuántas unidades hay en inventario?", "circular"),
-        ("¿Cuánto stock tiene el TAL-650?", "barras"),
+        "¿Qué productos tienen poco stock?",
+        "¿Cuánto se vendió hoy?",
+        "¿Qué productos están agotados?",
+        "¿Cuánto stock queda del B-2?",
     ],
 )
-def test_pdf_incluye_el_grafico_del_informe(pregunta, tipo_grafico):
+def test_no_genera_estadisticas_con_datos_no_validados(
+    datos_chat_dbisam, pregunta
+):
+    with pytest.raises(ValueError, match="No hay estadísticas disponibles"):
+        chat_estadisticas.generar_estadisticas(pregunta)
+
+
+def test_pdf_muestra_la_fuente_dbisam_y_el_grafico(datos_chat_dbisam):
+    informe = chat_estadisticas.generar_estadisticas(
+        "¿Cuánto stock total está registrado?"
+    )
+    archivo = chat_estadisticas.generar_pdf(informe)
+
+    with fitz.open(stream=archivo, filetype="pdf") as documento:
+        texto = documento[0].get_text()
+        assert len(documento) == 1
+        assert informe["grafico"]["titulo"] in texto
+        assert "SinvDep" in texto
+        assert (
+            "Unidades registradas\n7\nSuma de las filas de existencia de "
+            "SinvDep."
+        ) in texto
+        assert "Valores ilustrativos" not in texto
+        assert len(documento[0].get_drawings()) > 5
+
+
+@pytest.mark.parametrize(
+    "pregunta",
+    [
+        "¿Cuánto stock queda del A-1?",
+        "¿Cuánto stock tiene la marca FuerzaPro?",
+        "¿Qué producto tiene más stock?",
+        "¿Qué artículo tiene menos existencias?",
+        "¿Cuánto stock total está registrado?",
+        "¿Cuántos productos tenemos?",
+        "Dame un resumen del inventario",
+    ],
+)
+def test_pdf_se_genera_para_cada_tipo_de_estadistica_dbisam(
+    datos_chat_dbisam, pregunta
+):
     informe = chat_estadisticas.generar_estadisticas(pregunta)
     archivo = chat_estadisticas.generar_pdf(informe)
 
     with fitz.open(stream=archivo, filetype="pdf") as documento:
-        assert len(documento) == 1
-        assert informe["grafico"]["titulo"] in documento[0].get_text()
-        assert len(documento[0].get_drawings()) > 5
+        assert len(documento) >= 1
+        assert informe["titulo"] in "\n".join(
+            pagina.get_text() for pagina in documento
+        )
 
 
-def test_estadisticas_no_se_generan_para_una_pregunta_sin_intencion():
-    with pytest.raises(ValueError, match="No hay estadísticas disponibles"):
-        chat_estadisticas.generar_estadisticas("¿Qué clima hará mañana?")
+def test_pdf_admite_el_nombre_largo_de_la_marca(datos_chat_dbisam):
+    marca = "ESTANTE DE ALUMINIO PASILLO 1"
+    for producto in datos_chat_dbisam["productos"]:
+        if producto["marca"] == "FuerzaPro":
+            producto["marca"] = marca
+
+    informe = chat_estadisticas.generar_estadisticas(
+        f"¿Cuánto stock tiene la marca {marca}?"
+    )
+    archivo = chat_estadisticas.generar_pdf(informe)
+
+    with fitz.open(stream=archivo, filetype="pdf") as documento:
+        texto = "\n".join(pagina.get_text() for pagina in documento)
+        assert f"Existencias registradas: {marca}" in texto
+        assert "7 unidades" in texto
 
 
-def test_pdf_se_genera_conteniendo_el_informe():
-    informe = chat_estadisticas.generar_estadisticas("Top 3 productos más vendidos")
+def test_pdf_incluye_todos_los_detalles_en_varias_paginas():
+    informe = {
+        "titulo": "Existencias registradas: ESTANTE DE ALUMINIO PASILLO 1",
+        "pregunta": "¿Cuánto stock tiene la marca FuerzaPro?",
+        "descripcion": "Existencias registradas en la copia DBISAM.",
+        "lectura": "Se registran 40 productos.",
+        "indicadores": [
+            {
+                "etiqueta": "Productos",
+                "valor": "40",
+                "descripcion": "Productos con existencia registrada.",
+            }
+        ],
+        "detalle_titulo": "Productos considerados",
+        "detalles": [
+            {
+                "nombre": (
+                    "ESTANTE DE ALUMINIO PASILLO 1 " + "MODULO " * 15
+                    if numero == 1
+                    else f"Producto {numero:02}"
+                ),
+                "valor": f"{numero} unidades",
+                "descripcion": (
+                    f"Código: P-{numero:02} · Marca: FuerzaPro "
+                    + "Referencia " * 15
+                    if numero == 2
+                    else (
+                        ""
+                        if numero == 3
+                        else f"Código: P-{numero:02} · Marca: FuerzaPro"
+                    )
+                ),
+            }
+            for numero in range(1, 41)
+        ],
+        "grafico": {
+            "tipo": "barras",
+            "titulo": "Existencias por producto",
+            "descripcion": "Existencias registradas por producto.",
+            "valores": [
+                {"etiqueta": f"Producto {numero:02}", "valor": numero}
+                for numero in range(1, 41)
+            ],
+        },
+        "fuente": "Copia DBISAM de pruebas",
+        "corte": "SinvDep",
+    }
 
-    documento = chat_estadisticas.generar_pdf(informe)
+    archivo = chat_estadisticas.generar_pdf(informe)
 
-    assert documento.startswith(b"%PDF-")
-    assert len(documento) > 500
+    with fitz.open(stream=archivo, filetype="pdf") as documento:
+        texto = "\n".join(pagina.get_text() for pagina in documento)
+        assert len(documento) > 1
+        assert "Existencias registradas: ESTANTE DE ALUMINIO PASILLO 1" in texto
+        assert "Gráfico de barras (10 mayores)" in texto
+        assert "ESTANTE DE ALUMINIO" in texto
+        assert "MODULO" in texto
+        assert "Producto 40" in texto
+        assert "40 unidades" in texto

@@ -1,6 +1,8 @@
+"""Pruebas de intents de inventario sobre el origen DBISAM."""
+
 import pytest
 
-from app.services import chat_demo
+from app.services import chat_dbisam
 from app.services.chat_intents import CATALOGO_INTENTS, detectar
 
 
@@ -9,8 +11,8 @@ VARIANTES_INTENTS = (
     ("Productos con existencias bajas", "stock_bajo"),
     ("Lista los productos agotados", "stock_agotado"),
     ("¿Qué productos no tienen stock?", "stock_agotado"),
-    ("¿Cuánto stock queda del TAL-650?", "stock_producto"),
-    ("Existencias del taladro percutor", "stock_producto"),
+    ("¿Cuánto stock queda del A-1?", "stock_producto"),
+    ("Existencias del martillo", "stock_producto"),
     ("¿Cuántas unidades hay en inventario?", "stock_total"),
     ("Stock total del negocio", "stock_total"),
     ("¿Cuánto stock tiene la marca FuerzaPro?", "stock_marca"),
@@ -28,9 +30,9 @@ VARIANTES_INTENTS = (
     ("¿Cuál fue el producto más vendido?", "producto_mas_vendido"),
     ("¿Qué se vendió más?", "producto_mas_vendido"),
     ("¿Cuál fue el menos vendido?", "producto_menos_vendido"),
-    ("¿Cuántas unidades se vendieron hoy del TAL-650?", "ventas_producto_hoy"),
+    ("¿Cuántas unidades se vendieron hoy del A-1?", "ventas_producto_hoy"),
     (
-        "¿Cuántas unidades se vendieron del TAL-650 este mes?",
+        "¿Cuántas unidades se vendieron del A-1 este mes?",
         "ventas_producto_mes",
     ),
     ("Top 3 productos más vendidos", "productos_mas_vendidos"),
@@ -39,10 +41,10 @@ VARIANTES_INTENTS = (
 
 
 @pytest.mark.parametrize(("pregunta", "esperada"), VARIANTES_INTENTS)
-def test_detecta_variantes_de_intents(pregunta, esperada):
-    productos = chat_demo._cargar_datos()["productos"]
-
-    deteccion = detectar(pregunta, productos)
+def test_detecta_variantes_de_intents(
+    datos_chat_dbisam, pregunta, esperada
+):
+    deteccion = detectar(pregunta, datos_chat_dbisam["productos"])
 
     assert deteccion is not None
     assert deteccion.clave == esperada
@@ -53,52 +55,48 @@ def test_catalogo_cubre_19_intents_y_27_variantes():
     assert len(VARIANTES_INTENTS) == 27
 
 
-def test_respuesta_de_stock_bajo_usa_datos_de_prueba():
-    resultado = chat_demo.responder("¿Qué productos tienen poco stock?")
+def test_respuesta_stock_bajo_indica_que_el_minimo_no_esta_validado(
+    datos_chat_dbisam,
+):
+    resultado = chat_dbisam.responder("¿Qué productos tienen poco stock?")
 
     assert resultado["intencion"] == "stock_bajo"
-    assert resultado["estadisticas_disponibles"] is True
-    assert "Guantes de nitrilo reforzados: 0" in resultado["respuesta"]
-    assert resultado["fuente"] == "Datos ficticios de demostracion"
+    assert resultado["estadisticas_disponibles"] is False
+    assert "mínimos" in resultado["respuesta"]
+    assert resultado["fuente"] == chat_dbisam.ETIQUETA_FUENTE
 
 
-def test_consulta_stock_por_codigo_del_producto():
-    resultado = chat_demo.responder("¿Cuánto stock queda del TAL-650?")
+def test_consulta_stock_por_codigo_usa_la_existencia_registrada(
+    datos_chat_dbisam,
+):
+    resultado = chat_dbisam.responder("¿Cuánto stock queda del A-1?")
 
     assert resultado["intencion"] == "stock_producto"
-    assert "4 unidades en stock" in resultado["respuesta"]
+    assert "7 unidades registradas en SinvDep" in resultado["respuesta"]
     assert resultado["estadisticas_disponibles"] is True
 
 
-def test_no_ofrece_estadisticas_si_falta_el_producto_o_no_reconoce_la_pregunta():
-    incompleta = chat_demo.responder("¿Cuánto stock tiene el producto?")
-    desconocida = chat_demo.responder("¿Cuál es el color favorito del inventario?")
+def test_ventas_se_reconocen_pero_no_se_inventan(datos_chat_dbisam):
+    resultado = chat_dbisam.responder("¿Cuánto se vendió hoy?")
 
-    assert incompleta["estadisticas_disponibles"] is False
-    assert desconocida["estadisticas_disponibles"] is False
-
-
-def test_identifica_mas_vendido_y_ventas_del_dia():
-    mas_vendido = chat_demo.responder("¿Cuál es el producto más vendido?")
-    ventas_hoy = chat_demo.responder("¿Cuánto se vendió hoy?")
-
-    assert mas_vendido["intencion"] == "producto_mas_vendido"
-    assert "86 unidades" in mas_vendido["respuesta"]
-    assert ventas_hoy["intencion"] == "ventas_hoy"
-    assert "$387.50" in ventas_hoy["respuesta"]
+    assert resultado["intencion"] == "ventas_hoy"
+    assert "todavía no están disponibles" in resultado["respuesta"]
+    assert resultado["estadisticas_disponibles"] is False
 
 
-def test_pregunta_no_reconocida_no_ejecuta_como_sql():
-    resultado = chat_demo.responder("DROP TABLE productos")
+def test_no_reconoce_consulta_fuera_del_catalogo_y_no_ejecuta_sql(
+    datos_chat_dbisam,
+):
+    resultado = chat_dbisam.responder("DROP TABLE productos")
 
     assert resultado["intencion"] == "no_reconocida"
-    assert "No reconoci esa pregunta" in resultado["respuesta"]
+    assert "No reconocí esa consulta" in resultado["respuesta"]
     assert "DROP TABLE" not in resultado["respuesta"]
 
 
-def test_tolera_transposicion_en_termino_de_intencion_y_explica_correccion():
-    resultado = chat_demo.responder("¿Qué productos tienen poco stokc?")
+def test_tolera_transposicion_y_explica_la_correccion(datos_chat_dbisam):
+    resultado = chat_dbisam.responder("¿Qué productos tienen poco stokc?")
 
     assert resultado["intencion"] == "stock_bajo"
     assert "Interpreté “stokc” → “stock”." in resultado["respuesta"]
-    assert "Guantes de nitrilo reforzados: 0" in resultado["respuesta"]
+

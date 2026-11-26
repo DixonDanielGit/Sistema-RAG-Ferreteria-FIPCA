@@ -1,0 +1,47 @@
+import pytest
+
+from app.services import chat_dbisam
+
+
+@pytest.fixture
+def datos_chat_dbisam(monkeypatch, tmp_path):
+    tablas = {
+        "Sinventario.dat": [
+            {
+                "FI_CODIGO": "A-1",
+                "FI_DESCRIPCION": "Martillo",
+                "FI_MARCA": "FuerzaPro",
+            },
+            {
+                "FI_CODIGO": "B-2",
+                "FI_DESCRIPCION": "Taladro",
+                "FI_MARCA": "FuerzaPro",
+            },
+            {
+                "FI_CODIGO": "C-3",
+                "FI_DESCRIPCION": "Cinta",
+                "FI_MARCA": "OtraMarca",
+            },
+        ],
+        "SinvDep.dat": [
+            {
+                "FT_CODIGOPRODUCTO": "A-1",
+                "FT_CODIGODEPOSITO": "01",
+                "FT_EXISTENCIA": 7.0,
+            },
+            {
+                "FT_CODIGOPRODUCTO": "C-3",
+                "FT_CODIGODEPOSITO": "01",
+                "FT_EXISTENCIA": 0.0,
+            },
+        ],
+    }
+
+    def leer_tabla(ruta, _campos):
+        return tablas[ruta.name]
+
+    monkeypatch.setattr(chat_dbisam, "RUTA_DBISAM", tmp_path)
+    monkeypatch.setattr(chat_dbisam, "leer_tabla_dbisam", leer_tabla)
+    chat_dbisam._cargar_datos.cache_clear()
+    yield chat_dbisam._cargar_datos()
+    chat_dbisam._cargar_datos.cache_clear()

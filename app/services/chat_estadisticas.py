@@ -1,4 +1,4 @@
-"""Estadisticas y reportes PDF sobre el conjunto ficticio del chat."""
+"""Estadísticas y reportes PDF sobre existencias verificadas de DBISAM."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from typing import Any
 
 import fitz
 
-from app.services import chat_demo
+from app.services import chat_dbisam
 from app.services.chat_intents import DeteccionIntent, detectar
 
 
@@ -121,7 +121,7 @@ def _reporte(
         "descripcion": descripcion,
         "lectura": lectura,
         "corte": datos["corte"],
-        "fuente": chat_demo.ETIQUETA_FUENTE,
+        "fuente": chat_dbisam.ETIQUETA_FUENTE,
         "indicadores": indicadores,
         "detalle_titulo": detalle_titulo,
         "detalles": detalles,
@@ -189,7 +189,7 @@ def _reporte_inventario(
                 _indicador("Stock actual", f"{producto['stock']} unidades", "Unidades disponibles en el inventario."),
                 _indicador("Stock mínimo", f"{producto['stock_minimo']} unidades", "Nivel mínimo configurado para este producto."),
                 _indicador("Faltan para el mínimo", f"{faltantes} unidades", "Diferencia entre el stock actual y el mínimo."),
-                _indicador("Ventas del mes", f"{producto['unidades_vendidas_mes']} unidades", "Unidades vendidas en el periodo mensual de demostración."),
+                _indicador("Ventas del mes", f"{producto['unidades_vendidas_mes']} unidades", "Unidades vendidas en el periodo mensual."),
             ],
             detalle_titulo="Datos del producto",
             detalles=[
@@ -248,7 +248,7 @@ def _reporte_inventario(
                 _indicador("Productos", str(len(seleccion)), "Artículos de esta marca incluidos en los datos."),
                 _indicador("Unidades en stock", str(unidades), "Suma de existencias actuales de la marca."),
                 _indicador("En o bajo el mínimo", str(len(bajo_marca)), "Productos que requieren revisión de reposición."),
-                _indicador("Ventas del mes", str(vendidos), "Unidades vendidas durante el mes de demostración."),
+                _indicador("Ventas del mes", str(vendidos), "Unidades vendidas durante el mes."),
             ],
             detalle_titulo="Productos de la marca",
             detalles=_detalle_inventario(seleccion),
@@ -288,7 +288,7 @@ def _reporte_inventario(
             indicadores=[
                 _indicador("Producto destacado", destacado["nombre"], "Primer resultado del orden solicitado."),
                 _indicador("Existencias", f"{destacado['stock']} unidades", "Stock registrado para el producto destacado."),
-                _indicador("Productos analizados", str(len(productos)), "Tamaño del catálogo incluido en la demostración."),
+                _indicador("Productos analizados", str(len(productos)), "Tamaño del catálogo consultado."),
             ],
             detalle_titulo="Orden por existencias",
             detalles=_detalle_inventario(ordenados),
@@ -314,7 +314,7 @@ def _reporte_inventario(
         indicadores = [
             _indicador("Productos agotados", str(len(seleccion)), "Productos cuyo stock actual es cero."),
             _indicador("Porcentaje del catálogo", _porcentaje(len(seleccion), len(productos)), "Proporción de productos agotados respecto al catálogo."),
-            _indicador("Productos analizados", str(len(productos)), "Tamaño del catálogo de demostración."),
+            _indicador("Productos analizados", str(len(productos)), "Tamaño del catálogo consultado."),
         ]
         detalle_titulo = "Productos sin existencias"
         detalles = [
@@ -432,7 +432,7 @@ def _reporte_inventario(
         ),
         lectura=lectura,
         indicadores=[
-            _indicador("Productos", str(len(productos)), "Artículos incluidos en el catálogo de demostración."),
+            _indicador("Productos", str(len(productos)), "Artículos incluidos en el catálogo consultado."),
             _indicador("Unidades en stock", str(total_stock), "Suma de existencias actuales."),
             _indicador("En o bajo el mínimo", str(len(bajo_minimo)), "Productos que requieren revisar su nivel de reposición."),
             _indicador("Agotados", str(len(agotados)), "Productos con stock igual a cero."),
@@ -497,7 +497,7 @@ def _reporte_ventas(
                 f"transacciones; el promedio fue {_dinero(promedio)} por transacción."
             ),
             indicadores=[
-                _indicador("Ventas registradas", _dinero(ventas), f"Suma de ventas {periodo} en el conjunto de demostración."),
+                _indicador("Ventas registradas", _dinero(ventas), f"Suma de ventas {periodo} en el conjunto consultado."),
                 _indicador("Transacciones", str(transacciones), f"Operaciones registradas {periodo}."),
                 _indicador("Promedio por transacción", _dinero(promedio), "Ventas totales divididas por transacciones."),
                 _indicador("Unidades vendidas", str(sum(p[campo_unidades] for p in productos)), f"Unidades de productos vendidas {periodo}."),
@@ -573,7 +573,7 @@ def _reporte_ventas(
             titulo=titulo,
             descripcion=(
                 "Ordena los productos por unidades vendidas durante el mes "
-                "de demostración; no representa ingresos por producto."
+                "en el conjunto consultado; no representa ingresos por producto."
             ),
             lectura=lectura,
             indicadores=[
@@ -630,7 +630,7 @@ def _reporte_ventas(
         indicadores = [
             _indicador("Unidades vendidas", str(unidades), f"Unidades de este producto vendidas {periodo}."),
             _indicador("Participación", _porcentaje(unidades, total_unidades), f"Proporción del total de unidades vendidas {periodo}."),
-            _indicador("Stock actual", str(producto["stock"]), "Existencias disponibles al corte del conjunto de demostración."),
+            _indicador("Stock actual", str(producto["stock"]), "Existencias disponibles al corte del conjunto consultado."),
         ]
         detalles = [
             _detalle(
@@ -692,21 +692,399 @@ def _reporte_ventas(
     )
 
 
-def generar_estadisticas(pregunta: str) -> dict[str, Any]:
-    datos = chat_demo._cargar_datos()
-    deteccion = detectar(pregunta, datos["productos"])
-    if not chat_demo.permite_estadisticas(deteccion) or deteccion is None:
-        raise ValueError("No hay estadísticas disponibles para esta pregunta")
+def _reporte_dbisam(
+    pregunta: str,
+    deteccion: DeteccionIntent,
+    datos: dict[str, Any],
+) -> dict[str, Any]:
+    productos = datos["productos"]
+    con_existencia = [
+        producto for producto in productos if producto["stock"] is not None
+    ]
+    resumen = datos["resumen"]
+    clave = deteccion.clave
+    productos_detalle: list[dict[str, Any]] = []
 
-    if deteccion.clave.startswith("stock_") or deteccion.clave in {
-        "producto_mas_stock",
-        "producto_menos_stock",
-        "listar_productos",
-        "cantidad_productos",
-        "resumen_inventario",
-    }:
-        return _reporte_inventario(pregunta, deteccion, datos)
-    return _reporte_ventas(pregunta, deteccion, datos)
+    if clave == "stock_producto":
+        producto = deteccion.producto
+        if producto is None or producto["stock"] is None:
+            raise ValueError(
+                "No hay una fila de existencia para generar estadísticas."
+            )
+        titulo = f"Existencias: {producto['nombre']}"
+        lectura = (
+            f"SinvDep registra {producto['stock']:g} unidades para "
+            f"{producto['nombre']} ({producto['codigo']})."
+        )
+        productos_detalle = [producto]
+        indicadores = [
+            _indicador(
+                "Existencia registrada",
+                f"{producto['stock']:g} unidades",
+                "Cantidad leída de SinvDep en la copia de pruebas.",
+            ),
+            _indicador(
+                "Código",
+                producto["codigo"],
+                "Código de producto en Sinventario.",
+            ),
+            _indicador(
+                "Marca",
+                producto["marca"] or "Sin marca registrada",
+                "Marca indicada en Sinventario.",
+            ),
+        ]
+    elif clave == "stock_marca":
+        if deteccion.marca is None:
+            raise ValueError("Indique una marca para generar sus estadísticas.")
+        productos_detalle = [
+            producto
+            for producto in con_existencia
+            if producto["marca"].casefold() == deteccion.marca.casefold()
+        ]
+        if not productos_detalle:
+            raise ValueError("No hay existencias registradas para esa marca.")
+        unidades = sum(producto["stock"] for producto in productos_detalle)
+        titulo = f"Existencias registradas: {deteccion.marca}"
+        lectura = (
+            f"SinvDep registra {unidades:g} unidades en "
+            f"{len(productos_detalle)} productos de {deteccion.marca}."
+        )
+        indicadores = [
+            _indicador(
+                "Productos con registro",
+                str(len(productos_detalle)),
+                "Productos de esta marca presentes en SinvDep.",
+            ),
+            _indicador(
+                "Unidades registradas",
+                f"{unidades:g}",
+                "Suma de la existencia registrada para la marca.",
+            ),
+        ]
+    elif clave in {"producto_mas_stock", "producto_menos_stock"}:
+        if not con_existencia:
+            raise ValueError("SinvDep no contiene existencias para comparar.")
+        ordenar = max if clave == "producto_mas_stock" else min
+        producto = ordenar(con_existencia, key=lambda item: item["stock"])
+        productos_detalle = [producto]
+        titulo = (
+            "Mayor existencia registrada"
+            if clave == "producto_mas_stock"
+            else "Menor existencia registrada"
+        )
+        lectura = (
+            f"{producto['nombre']} ({producto['codigo']}) tiene "
+            f"{producto['stock']:g} unidades registradas, entre "
+            f"{len(con_existencia)} productos con fila en SinvDep."
+        )
+        indicadores = [
+            _indicador(
+                "Producto",
+                producto["nombre"],
+                f"Código {producto['codigo']}.",
+            ),
+            _indicador(
+                "Existencia registrada",
+                f"{producto['stock']:g} unidades",
+                "Cantidad leída de SinvDep.",
+            ),
+        ]
+    elif clave == "stock_total":
+        total = resumen["unidades_registradas"]
+        productos_detalle = sorted(
+            con_existencia,
+            key=lambda item: item["stock"],
+            reverse=True,
+        )[:10]
+        titulo = "Existencias registradas en SinvDep"
+        lectura = (
+            f"SinvDep registra {total:g} unidades para "
+            f"{resumen['productos_con_existencia']} productos. "
+            f"{resumen['productos_sin_fila_existencia']} productos del catálogo "
+            "no tienen fila de existencia y no se consideran stock cero."
+        )
+        indicadores = [
+            _indicador(
+                "Unidades registradas",
+                f"{total:g}",
+                "Suma de las filas de existencia de SinvDep.",
+            ),
+            _indicador(
+                "Productos con existencia",
+                str(resumen["productos_con_existencia"]),
+                "Productos con una fila de existencia en SinvDep.",
+            ),
+            _indicador(
+                "Sin fila de existencia",
+                str(resumen["productos_sin_fila_existencia"]),
+                "No se interpreta como cero unidades.",
+            ),
+        ]
+    elif clave in {"cantidad_productos", "resumen_inventario"}:
+        titulo = (
+            "Resumen del catálogo"
+            if clave == "resumen_inventario"
+            else "Cantidad de productos"
+        )
+        lectura = (
+            f"Sinventario contiene {resumen['productos_catalogo']} productos; "
+            f"{resumen['productos_con_existencia']} tienen fila en SinvDep y "
+            f"{resumen['productos_sin_fila_existencia']} no."
+        )
+        indicadores = [
+            _indicador(
+                "Productos en catálogo",
+                str(resumen["productos_catalogo"]),
+                "Registros leídos de Sinventario.",
+            ),
+            _indicador(
+                "Con existencia registrada",
+                str(resumen["productos_con_existencia"]),
+                "Productos con fila en SinvDep.",
+            ),
+            _indicador(
+                "Sin fila de existencia",
+                str(resumen["productos_sin_fila_existencia"]),
+                "No se interpreta como cero unidades.",
+            ),
+        ]
+    else:
+        raise ValueError("No hay estadísticas disponibles para esta pregunta.")
+
+    grafico = _grafico(
+        "barras",
+        "Existencias registradas por producto",
+        "Muestra solo productos con fila en SinvDep; para el total se presentan "
+        "los diez mayores registros.",
+        _puntos_grafico(productos_detalle, "stock"),
+    )
+    return _reporte(
+        pregunta,
+        deteccion,
+        datos,
+        titulo=titulo,
+        descripcion=(
+            "Estadísticas calculadas con el catálogo Sinventario y las "
+            "existencias registradas en SinvDep. Una fila faltante no se "
+            "interpreta como existencia cero."
+        ),
+        lectura=lectura,
+        indicadores=indicadores,
+        detalle_titulo="Productos considerados",
+        detalles=[
+            _detalle(
+                producto["nombre"],
+                f"{producto['stock']:g} unidades",
+                f"Código: {producto['codigo']} · "
+                f"Marca: {producto['marca'] or 'Sin marca registrada'}",
+            )
+            for producto in productos_detalle
+        ],
+        grafico=grafico,
+    )
+
+
+def generar_estadisticas(pregunta: str) -> dict[str, Any]:
+    datos = chat_dbisam._cargar_datos()
+    deteccion = detectar(pregunta, datos["productos"])
+    if not chat_dbisam.permite_estadisticas(deteccion) or deteccion is None:
+        raise ValueError("No hay estadísticas disponibles para esta pregunta")
+    return _reporte_dbisam(pregunta, deteccion, datos)
+
+
+def _lineas_texto_pdf(
+    texto: str,
+    ancho: float,
+    fuente: str,
+    tamano: float,
+) -> list[str]:
+    lineas: list[str] = []
+    linea = ""
+    for palabra in str(texto).split():
+        fragmentos: list[str] = []
+        fragmento = ""
+        for caracter in palabra:
+            candidato = fragmento + caracter
+            if fragmento and fitz.get_text_length(
+                candidato, fontname=fuente, fontsize=tamano
+            ) > ancho:
+                fragmentos.append(fragmento)
+                fragmento = caracter
+            else:
+                fragmento = candidato
+        if fragmento:
+            fragmentos.append(fragmento)
+
+        for parte in fragmentos:
+            candidato = f"{linea} {parte}".strip()
+            if linea and fitz.get_text_length(
+                candidato, fontname=fuente, fontsize=tamano
+            ) > ancho:
+                lineas.append(linea)
+                linea = parte
+            else:
+                linea = candidato
+
+    if linea or not lineas:
+        lineas.append(linea)
+    return lineas
+
+
+def _insertar_texto_ajustado_pdf(
+    pagina: fitz.Page,
+    rectangulo: fitz.Rect,
+    texto: str,
+    fuente: str,
+    tamano_maximo: float,
+    color: tuple[float, float, float],
+) -> None:
+    for paso in range(int(tamano_maximo * 2), 11, -1):
+        tamano = paso / 2
+        lineas = _lineas_texto_pdf(
+            texto,
+            rectangulo.width,
+            fuente,
+            tamano,
+        )
+        restante = pagina.insert_textbox(
+            rectangulo,
+            "\n".join(lineas),
+            fontname=fuente,
+            fontsize=tamano,
+            color=color,
+        )
+        if restante >= 0:
+            return
+    raise ValueError("No se pudo ajustar el texto en el informe PDF.")
+
+
+def _preparar_fila_pdf(
+    fila: dict[str, str],
+) -> tuple[list[tuple[float, float, list[str], str, float]], float]:
+    columnas = [
+        (50.0, 303.0, fila["nombre"], "helv", 8.0),
+        (310.0, 405.0, fila["valor"], "hebo", 8.0),
+        (410.0, 545.0, fila["descripcion"], "helv", 7.0),
+    ]
+    celdas = [
+        (
+            x0,
+            x1,
+            _lineas_texto_pdf(texto, x1 - x0, fuente, tamano),
+            fuente,
+            tamano,
+        )
+        for x0, x1, texto, fuente, tamano in columnas
+    ]
+    cantidad_lineas = max(len(lineas) for _, _, lineas, _, _ in celdas)
+    alto = max(30.0, cantidad_lineas * 18 + 6)
+    return celdas, alto
+
+
+def _dibujar_fila_pdf(
+    pagina: fitz.Page,
+    y: float,
+    celdas: list[tuple[float, float, list[str], str, float]],
+    alto: float,
+    tinta: tuple[float, float, float],
+    borde: tuple[float, float, float],
+) -> None:
+    pagina.draw_line(
+        fitz.Point(48, y + alto),
+        fitz.Point(547, y + alto),
+        color=borde,
+        width=0.5,
+    )
+    for x0, x1, lineas, fuente, tamano in celdas:
+        resultado = pagina.insert_textbox(
+            fitz.Rect(x0, y + 3, x1, y + alto - 3),
+            "\n".join(lineas),
+            fontname=fuente,
+            fontsize=tamano,
+            color=tinta,
+        )
+        if resultado < 0:
+            raise ValueError("No se pudo ajustar un detalle en el informe PDF.")
+
+
+def _dibujar_encabezado_detalles(
+    pagina: fitz.Page,
+    titulo: str,
+    y: float,
+    tinta: tuple[float, float, float],
+    borde: tuple[float, float, float],
+) -> float:
+    pagina.insert_text(
+        (48, y),
+        titulo,
+        fontname="hebo",
+        fontsize=10,
+        color=tinta,
+    )
+    y_encabezado = y + 17
+    for x, texto in ((50, "Producto"), (310, "Cantidad"), (410, "Referencia")):
+        pagina.insert_text(
+            (x, y_encabezado),
+            texto,
+            fontname="hebo",
+            fontsize=7.5,
+            color=tinta,
+        )
+    pagina.draw_line(
+        fitz.Point(48, y_encabezado + 4),
+        fitz.Point(547, y_encabezado + 4),
+        color=borde,
+        width=0.7,
+    )
+    return y_encabezado + 8
+
+
+def _nueva_pagina_detalles(
+    documento: fitz.Document,
+    informe: dict[str, Any],
+    azul: tuple[float, float, float],
+    tinta: tuple[float, float, float],
+    borde: tuple[float, float, float],
+) -> tuple[fitz.Page, float]:
+    pagina = documento.new_page(width=595, height=842)
+    pagina.draw_rect(fitz.Rect(0, 0, 595, 9), color=None, fill=azul)
+    pagina.insert_text(
+        (48, 42),
+        "FIPCA FERRETERIA  |  CONTINUACION DEL INFORME",
+        fontname="hebo",
+        fontsize=9,
+        color=azul,
+    )
+    _insertar_texto_ajustado_pdf(
+        pagina,
+        fitz.Rect(48, 52, 547, 73),
+        informe["titulo"],
+        "helv",
+        8.5,
+        tinta,
+    )
+    y = _dibujar_encabezado_detalles(
+        pagina,
+        "Productos considerados (continuación)",
+        88,
+        tinta,
+        borde,
+    )
+    return pagina, y
+
+
+def _dibujar_pie_pdf(
+    pagina: fitz.Page,
+    informe: dict[str, Any],
+) -> None:
+    pagina.insert_textbox(
+        fitz.Rect(48, 795, 547, 823),
+        f"Fuente: {informe['fuente']}  |  Corte: {informe['corte']}",
+        fontname="helv",
+        fontsize=7.5,
+        color=(0.35, 0.38, 0.45),
+    )
 
 
 def generar_pdf(informe: dict[str, Any]) -> bytes:
@@ -732,19 +1110,21 @@ def generar_pdf(informe: dict[str, Any]) -> bytes:
         fontsize=9,
         color=azul,
     )
-    pagina.insert_textbox(
+    _insertar_texto_ajustado_pdf(
+        pagina,
         fitz.Rect(48, 54, 547, 88),
         informe["titulo"],
-        fontname="hebo",
-        fontsize=19,
-        color=tinta,
+        "hebo",
+        19,
+        tinta,
     )
-    pagina.insert_textbox(
+    _insertar_texto_ajustado_pdf(
+        pagina,
         fitz.Rect(48, 92, 547, 127),
         "Consulta: " + informe["pregunta"],
-        fontname="helv",
-        fontsize=8.5,
-        color=(0.31, 0.35, 0.42),
+        "helv",
+        8.5,
+        (0.31, 0.35, 0.42),
     )
     pagina.insert_textbox(
         fitz.Rect(48, 132, 547, 168),
@@ -777,21 +1157,20 @@ def generar_pdf(informe: dict[str, Any]) -> bytes:
             color=(0.31, 0.35, 0.42),
         )
         pagina.insert_textbox(
-            fitz.Rect(x + 11, y + 26, x + tarjeta_ancho - 10, y + 48),
+            fitz.Rect(x + 11, y + 24, x + tarjeta_ancho - 10, y + 50),
             indicador["valor"],
             fontname="hebo",
             fontsize=14,
             color=tinta,
         )
         pagina.insert_textbox(
-            fitz.Rect(x + 11, y + 50, x + tarjeta_ancho - 10, y + 72),
+            fitz.Rect(x + 11, y + 52, x + tarjeta_ancho - 10, y + 74),
             indicador["descripcion"],
             fontname="helv",
             fontsize=7.5,
             color=(0.31, 0.35, 0.42),
         )
 
-    filas = informe["detalles"][:8]
     y_contenido = inicio_y + (
         (len(indicadores) + 1) // 2
     ) * (tarjeta_alto + 9) + 16
@@ -803,9 +1182,22 @@ def generar_pdf(informe: dict[str, Any]) -> bytes:
             "barras_apiladas": "Gráfico de barras apiladas",
             "pareto": "Gráfico de Pareto",
         }.get(grafico["tipo"], "Gráfico")
+        valores_grafico = grafico["valores"]
+        grafico_limitado = len(valores_grafico) > 10
+        if grafico_limitado:
+            grafico = {
+                **grafico,
+                "valores": sorted(
+                    valores_grafico,
+                    key=lambda punto: punto["valor"],
+                    reverse=True,
+                )[:10],
+            }
         pagina.insert_text(
             (48, y_contenido),
-            f"{nombre_tipo}: {grafico['titulo']}",
+            f"{nombre_tipo}"
+            f"{' (10 mayores)' if grafico_limitado else ''}: "
+            f"{grafico['titulo']}",
             fontname="hebo",
             fontsize=10,
             color=tinta,
@@ -827,69 +1219,55 @@ def generar_pdf(informe: dict[str, Any]) -> bytes:
         )
         y_contenido += 158
 
-    inicio_detalle = y_contenido
     pagina.insert_text(
-        (48, inicio_detalle),
-        informe["detalle_titulo"],
-        fontname="hebo",
-        fontsize=10,
-        color=tinta,
-    )
-    y = inicio_detalle + 12
-    alto_fila = 25
-    for fila in filas:
-        pagina.draw_line(
-            fitz.Point(48, y + alto_fila),
-            fitz.Point(547, y + alto_fila),
-            color=borde,
-            width=0.5,
-        )
-        pagina.insert_textbox(
-            fitz.Rect(50, y + 3, 303, y + alto_fila - 2),
-            fila["nombre"],
-            fontname="helv",
-            fontsize=8,
-            color=tinta,
-        )
-        pagina.insert_textbox(
-            fitz.Rect(310, y + 3, 405, y + alto_fila - 2),
-            fila["valor"],
-            fontname="hebo",
-            fontsize=8,
-            color=tinta,
-        )
-        pagina.insert_textbox(
-            fitz.Rect(410, y + 3, 545, y + alto_fila - 2),
-            fila["descripcion"],
-            fontname="helv",
-            fontsize=7,
-            color=(0.31, 0.35, 0.42),
-        )
-        y += alto_fila
-
-    y += 14
-    pagina.insert_text(
-        (48, y),
+        (48, y_contenido),
         "Lectura rápida",
         fontname="hebo",
         fontsize=10,
         color=tinta,
     )
     pagina.insert_textbox(
-        fitz.Rect(48, y + 7, 547, y + 47),
+        fitz.Rect(48, y_contenido + 7, 547, y_contenido + 51),
         informe["lectura"],
         fontname="helv",
         fontsize=9,
         color=tinta,
     )
-    pagina.insert_textbox(
-        fitz.Rect(48, 795, 547, 823),
-        f"Fuente: {informe['fuente']}  |  Corte: {informe['corte']}  |  "
-        "Valores ilustrativos, no son datos reales de la ferretería.",
-        fontname="helv",
-        fontsize=7.5,
-        color=(0.35, 0.38, 0.45),
+    y_contenido += 60
+
+    y = _dibujar_encabezado_detalles(
+        pagina,
+        informe["detalle_titulo"],
+        y_contenido,
+        tinta,
+        borde,
     )
+    detalles = informe["detalles"]
+    if not detalles:
+        pagina.insert_text(
+            (50, y + 12),
+            "No hay registros para mostrar en este corte.",
+            fontname="helv",
+            fontsize=8,
+            color=tinta,
+        )
+    for fila in detalles:
+        celdas, alto = _preparar_fila_pdf(fila)
+        if y + alto > 780:
+            pagina, y = _nueva_pagina_detalles(
+                documento,
+                informe,
+                azul,
+                tinta,
+                borde,
+            )
+        if y + alto > 780:
+            raise ValueError("Un detalle excede el espacio disponible del PDF.")
+        _dibujar_fila_pdf(pagina, y, celdas, alto, tinta, borde)
+        y += alto
+
+    for pagina in documento:
+        _dibujar_pie_pdf(pagina, informe)
 
     salida = BytesIO()
     documento.save(salida, deflate=True)

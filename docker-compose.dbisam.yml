@@ -1,0 +1,9 @@
+services:
+  api:
+    volumes:
+      - type: bind
+        source: ${DBISAM_DATA_PATH:?Define DBISAM_DATA_PATH en .env}
+        target: /dbisam
+        read_only: true
+        bind:
+          create_host_path: false

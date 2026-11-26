@@ -1,15 +1,20 @@
 (function () {
   "use strict";
 
+  var LIMITE_DETALLES_ESTADISTICAS_CHAT = 10;
   var compositor = document.getElementById("compositor-chat");
   var entrada = document.getElementById("entrada-chat");
   var botonEnviar = document.getElementById("boton-enviar-chat");
   var estado = document.getElementById("estado-chat");
   var contador = document.getElementById("contador-chat");
   var panelSesiones = document.getElementById("panel-sesiones");
+  var chatInterfaz = panelSesiones
+    ? panelSesiones.closest(".chat")
+    : null;
   var botonAbrirSesiones = document.getElementById("abrir-sesiones");
   var botonCerrarSesiones = document.getElementById("cerrar-sesiones");
   var veloSesiones = document.querySelector(".chat__sesiones-velo");
+  var escritorio = window.matchMedia("(min-width: 901px)");
   var accionesSesiones = document.getElementById("acciones-sesiones");
   var seleccionarTodasSesiones = document.getElementById(
     "seleccionar-todas-sesiones"
@@ -18,12 +23,17 @@
     "eliminar-seleccionadas"
   );
   var estadoSesiones = document.getElementById("estado-sesiones");
+  var entradaBusquedaSesiones = document.getElementById("buscar-sesiones");
+  var busquedaSesiones = document.getElementById("busqueda-sesiones");
+  var cuentaSesiones = document.getElementById("cuenta-sesiones");
   var botonNuevaConversacion = document.getElementById(
     "boton-nueva-conversacion"
   );
   var hilo = document.querySelector(".chat__hilo");
   var chatVacio = document.getElementById("chat-vacio");
   var chatMensajes = document.getElementById("chat-mensajes");
+  var botonSugerencias = document.getElementById("boton-sugerencias-chat");
+  var panelSugerencias = document.getElementById("panel-sugerencias-chat");
   var chatCargando = document.getElementById("chat-cargando");
   var chatError = document.getElementById("chat-error");
   var conversacionActiva = null;
@@ -31,6 +41,8 @@
   var enviando = false;
   var eliminandoConversaciones = false;
   var siguientePanelEstadisticas = 0;
+  var conversacionesHistorial = [];
+  var seleccionadasSesiones = Object.create(null);
 
   if (
     !compositor ||
@@ -54,19 +66,80 @@
 
   entrada.addEventListener("input", actualizarEntrada);
 
-  function establecerPanelSesiones(abierto) {
-    if (!panelSesiones || !botonAbrirSesiones || !veloSesiones) return;
-
-    panelSesiones.dataset.abierto = abierto ? "true" : "false";
+  function actualizarBotonSesiones(abierto) {
+    if (!botonAbrirSesiones) return;
+    var etiqueta = abierto
+      ? "Ocultar historial de conversaciones"
+      : "Mostrar historial de conversaciones";
     botonAbrirSesiones.setAttribute("aria-expanded", String(abierto));
-    veloSesiones.hidden = !abierto;
-    if (abierto && botonCerrarSesiones) botonCerrarSesiones.focus();
+    botonAbrirSesiones.setAttribute("aria-label", etiqueta);
+    botonAbrirSesiones.title = etiqueta;
+  }
+
+  function sincronizarPanelSesiones() {
+    if (
+      !panelSesiones ||
+      !chatInterfaz ||
+      !botonAbrirSesiones ||
+      !veloSesiones
+    ) {
+      return;
+    }
+    panelSesiones.dataset.abierto = "false";
+    veloSesiones.hidden = true;
+
+    if (escritorio.matches) {
+      actualizarBotonSesiones(
+        !chatInterfaz.classList.contains("chat--sin-sesiones")
+      );
+      return;
+    }
+
+    chatInterfaz.classList.remove("chat--sin-sesiones");
+    actualizarBotonSesiones(false);
+  }
+
+  function establecerPanelSesiones(abierto) {
+    if (
+      !panelSesiones ||
+      !chatInterfaz ||
+      !botonAbrirSesiones ||
+      !veloSesiones
+    ) {
+      return;
+    }
+
+    if (escritorio.matches) {
+      chatInterfaz.classList.toggle("chat--sin-sesiones", !abierto);
+      panelSesiones.dataset.abierto = "false";
+      veloSesiones.hidden = true;
+    } else {
+      chatInterfaz.classList.remove("chat--sin-sesiones");
+      panelSesiones.dataset.abierto = abierto ? "true" : "false";
+      veloSesiones.hidden = !abierto;
+    }
+    actualizarBotonSesiones(abierto);
+    if (abierto && !escritorio.matches && botonCerrarSesiones) {
+      botonCerrarSesiones.focus();
+    }
     if (!abierto) botonAbrirSesiones.focus();
+  }
+
+  sincronizarPanelSesiones();
+  if (escritorio.addEventListener) {
+    escritorio.addEventListener("change", sincronizarPanelSesiones);
+  } else if (escritorio.addListener) {
+    escritorio.addListener(sincronizarPanelSesiones);
   }
 
   if (botonAbrirSesiones) {
     botonAbrirSesiones.addEventListener("click", async function () {
-      establecerPanelSesiones(true);
+      if (!chatInterfaz) return;
+      var abrir =
+        !escritorio.matches ||
+        chatInterfaz.classList.contains("chat--sin-sesiones");
+      establecerPanelSesiones(abrir);
+      if (!abrir) return;
       if (inicializacionChat) await inicializacionChat;
       cargarConversaciones();
     });
@@ -101,27 +174,87 @@
     estadoSesiones.classList.toggle("fipca-campo__error", Boolean(esError));
   }
 
+  function normalizarSesion(texto) {
+    return String(texto || "")
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "");
+  }
+
+  function claveFechaLocal(fecha) {
+    return [
+      fecha.getFullYear(),
+      String(fecha.getMonth() + 1).padStart(2, "0"),
+      String(fecha.getDate()).padStart(2, "0"),
+    ].join("-");
+  }
+
+  function claveFechaSesion(valor) {
+    if (!valor) return "0000-00-00";
+    var fecha = new Date(valor);
+    if (isNaN(fecha.getTime())) return "0000-00-00";
+    return claveFechaLocal(fecha);
+  }
+
+  function etiquetaFechaSesion(clave) {
+    if (clave === "0000-00-00") return "Fecha desconocida";
+
+    var partes = clave.split("-");
+    var fecha = new Date(
+      Number(partes[0]),
+      Number(partes[1]) - 1,
+      Number(partes[2])
+    );
+    var hoy = new Date();
+    hoy.setHours(0, 0, 0, 0);
+    var ayer = new Date(hoy);
+    ayer.setDate(ayer.getDate() - 1);
+    var claveHoy = claveFechaLocal(hoy);
+    var claveAyer = claveFechaLocal(ayer);
+
+    if (clave === claveHoy) return "Hoy";
+    if (clave === claveAyer) return "Ayer";
+    return fecha.toLocaleDateString("es-ES", {
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+    });
+  }
+
+  function agregarMensajeLista(texto) {
+    var lista = listaSesiones();
+    if (!lista) return;
+    var mensaje = document.createElement("li");
+    mensaje.className = "chat__sesiones-nota";
+    mensaje.textContent = texto;
+    lista.appendChild(mensaje);
+  }
+
   function actualizarSeleccionLote() {
     var lista = listaSesiones();
     if (!lista) return;
 
-    var casillas = lista.querySelectorAll("[data-seleccionar-conversacion]");
-    var seleccionadas = 0;
+    var casillas = Array.prototype.slice.call(
+      lista.querySelectorAll("[data-seleccionar-conversacion]")
+    );
+    var seleccionadasVisibles = 0;
     casillas.forEach(function (casilla) {
-      if (casilla.checked) seleccionadas += 1;
+      if (casilla.checked) seleccionadasVisibles += 1;
     });
 
     if (seleccionarTodasSesiones) {
       seleccionarTodasSesiones.checked =
-        casillas.length > 0 && seleccionadas === casillas.length;
+        casillas.length > 0 && seleccionadasVisibles === casillas.length;
       seleccionarTodasSesiones.indeterminate =
-        seleccionadas > 0 && seleccionadas < casillas.length;
+        seleccionadasVisibles > 0 &&
+        seleccionadasVisibles < casillas.length;
     }
     if (botonEliminarSeleccionadas) {
+      var cantidadSeleccionadas = Object.keys(seleccionadasSesiones).length;
       botonEliminarSeleccionadas.disabled =
-        seleccionadas === 0 || eliminandoConversaciones;
-      botonEliminarSeleccionadas.textContent = seleccionadas
-        ? "Eliminar seleccionadas (" + seleccionadas + ")"
+        cantidadSeleccionadas === 0 || eliminandoConversaciones;
+      botonEliminarSeleccionadas.textContent = cantidadSeleccionadas
+        ? "Eliminar seleccionadas (" + cantidadSeleccionadas + ")"
         : "Eliminar seleccionadas";
     }
   }
@@ -140,37 +273,83 @@
     });
   }
 
-  async function cargarConversaciones() {
+  function pintarConversaciones() {
     var lista = listaSesiones();
-    if (!lista) return null;
+    if (!lista) return;
     lista.replaceChildren();
-    var indicadorCarga = document.createElement("li");
-    indicadorCarga.className = "chat__sesiones-nota";
-    indicadorCarga.textContent = "Cargando conversaciones…";
-    lista.appendChild(indicadorCarga);
-    mostrarEstadoSesiones("", false);
-    if (accionesSesiones) accionesSesiones.hidden = true;
 
-    try {
-      var datos = await Fipca.pedir("/api/v1/chat/conversaciones");
-      if (!Array.isArray(datos.conversaciones)) {
-        throw new Error("La respuesta del historial no es valida");
-      }
-      var conversaciones = datos.conversaciones;
-      lista.replaceChildren();
-      if (accionesSesiones) accionesSesiones.hidden = !conversaciones.length;
-      if (seleccionarTodasSesiones) {
-        seleccionarTodasSesiones.checked = false;
-        seleccionarTodasSesiones.indeterminate = false;
-      }
-      if (!conversaciones.length) {
-        var vacia = document.createElement("li");
-        vacia.className = "chat__sesiones-nota";
-        vacia.textContent = "Aún no hay conversaciones guardadas.";
-        lista.appendChild(vacia);
-        return conversaciones;
-      }
+    var total = conversacionesHistorial.length;
+    if (cuentaSesiones) {
+      cuentaSesiones.textContent =
+        total + (total === 1 ? " conversación" : " conversaciones");
+    }
+    if (busquedaSesiones) busquedaSesiones.hidden = total === 0;
+    if (accionesSesiones) accionesSesiones.hidden = total === 0;
 
+    if (!total) {
+      if (entradaBusquedaSesiones) entradaBusquedaSesiones.value = "";
+      agregarMensajeLista("Aún no hay conversaciones guardadas.");
+      actualizarSeleccionLote();
+      return;
+    }
+
+    var consulta = normalizarSesion(
+      entradaBusquedaSesiones ? entradaBusquedaSesiones.value.trim() : ""
+    );
+    var filtradas = conversacionesHistorial.filter(function (conversacion) {
+      return normalizarSesion(conversacion.titulo).indexOf(consulta) !== -1;
+    });
+    if (!filtradas.length) {
+      agregarMensajeLista("No hay conversaciones que coincidan con la búsqueda.");
+      actualizarSeleccionLote();
+      return;
+    }
+
+    var grupos = Object.create(null);
+    filtradas.forEach(function (conversacion) {
+      var fecha = conversacion.actualizada_en || conversacion.creada_en;
+      var clave = claveFechaSesion(fecha);
+      if (!grupos[clave]) grupos[clave] = [];
+      grupos[clave].push(conversacion);
+    });
+
+    var claves = Object.keys(grupos).sort(function (a, b) {
+      if (a === "0000-00-00") return 1;
+      if (b === "0000-00-00") return -1;
+      return b.localeCompare(a);
+    });
+    var hoy = claveFechaSesion(new Date());
+    var ayer = new Date();
+    ayer.setDate(ayer.getDate() - 1);
+    var claveAyer = claveFechaSesion(ayer);
+
+    claves.forEach(function (clave) {
+      var conversaciones = grupos[clave];
+      var grupo = document.createElement("li");
+      grupo.className = "chat__sesiones-grupo";
+
+      var acordeon = document.createElement("details");
+      acordeon.className = "fuentes__grupo";
+      acordeon.open = Boolean(
+        consulta ||
+          clave === hoy ||
+          clave === claveAyer ||
+          conversaciones.some(function (conversacion) {
+            return (
+              Number(conversacion.id_conversacion) ===
+              Number(conversacionActiva)
+            );
+          })
+      );
+
+      var resumen = document.createElement("summary");
+      resumen.className = "fuentes__grupo-titulo";
+      resumen.textContent =
+        etiquetaFechaSesion(clave) + " (" + conversaciones.length + ")";
+      acordeon.appendChild(resumen);
+
+      var listaGrupo = document.createElement("ul");
+      listaGrupo.className = "fuentes__lista-grupo";
       conversaciones.forEach(function (conversacion) {
         var item = document.createElement("li");
         item.className = "chat__sesiones-item";
@@ -180,18 +359,36 @@
         etiquetaSeleccion.className = "chat__sesion-seleccion";
         var casilla = document.createElement("input");
         casilla.type = "checkbox";
+        casilla.checked = Boolean(
+          seleccionadasSesiones[String(conversacion.id_conversacion)]
+        );
         casilla.setAttribute(
           "aria-label",
           "Seleccionar conversación: " + conversacion.titulo
         );
         casilla.setAttribute("data-seleccionar-conversacion", "");
-        casilla.addEventListener("change", actualizarSeleccionLote);
+        casilla.addEventListener("change", function () {
+          var id = String(conversacion.id_conversacion);
+          if (casilla.checked) seleccionadasSesiones[id] = true;
+          else delete seleccionadasSesiones[id];
+          actualizarSeleccionLote();
+        });
         etiquetaSeleccion.appendChild(casilla);
 
         var boton = document.createElement("button");
         boton.type = "button";
         boton.className = "chat__sesion";
-        boton.textContent = conversacion.titulo;
+        var tituloCompleto = String(conversacion.titulo || "");
+        var caracteresTitulo = Array.from(tituloCompleto);
+        boton.textContent =
+          caracteresTitulo.length > 20
+            ? caracteresTitulo.slice(0, 20).join("") + "..."
+            : tituloCompleto;
+        boton.title = tituloCompleto;
+        boton.setAttribute(
+          "aria-label",
+          "Abrir conversación: " + tituloCompleto
+        );
         boton.addEventListener("click", async function () {
           if (inicializacionChat) await inicializacionChat;
           cargarConversacion(conversacion.id_conversacion);
@@ -236,13 +433,52 @@
         item.appendChild(etiquetaSeleccion);
         item.appendChild(boton);
         item.appendChild(botonEliminar);
-        lista.appendChild(item);
+        listaGrupo.appendChild(item);
       });
-      actualizarSeleccionLote();
-      actualizarSesionActiva();
-      return conversaciones;
+
+      acordeon.appendChild(listaGrupo);
+      grupo.appendChild(acordeon);
+      lista.appendChild(grupo);
+    });
+
+    actualizarSeleccionLote();
+    actualizarSesionActiva();
+  }
+
+  async function cargarConversaciones() {
+    var lista = listaSesiones();
+    if (!lista) return null;
+    lista.replaceChildren();
+    if (cuentaSesiones) cuentaSesiones.textContent = "Cargando…";
+    if (busquedaSesiones) busquedaSesiones.hidden = true;
+    var indicadorCarga = document.createElement("li");
+    indicadorCarga.className = "chat__sesiones-nota";
+    indicadorCarga.textContent = "Cargando conversaciones…";
+    lista.appendChild(indicadorCarga);
+    mostrarEstadoSesiones("", false);
+    if (accionesSesiones) accionesSesiones.hidden = true;
+
+    try {
+      var datos = await Fipca.pedir("/api/v1/chat/conversaciones");
+      if (!Array.isArray(datos.conversaciones)) {
+        throw new Error("La respuesta del historial no es valida");
+      }
+      conversacionesHistorial = datos.conversaciones;
+      var idsDisponibles = Object.create(null);
+      conversacionesHistorial.forEach(function (conversacion) {
+        idsDisponibles[String(conversacion.id_conversacion)] = true;
+      });
+      Object.keys(seleccionadasSesiones).forEach(function (id) {
+        if (!idsDisponibles[id]) delete seleccionadasSesiones[id];
+      });
+      pintarConversaciones();
+      return conversacionesHistorial;
     } catch (error) {
+      conversacionesHistorial = [];
       lista.replaceChildren();
+      if (cuentaSesiones) cuentaSesiones.textContent = "No disponible";
+      if (busquedaSesiones) busquedaSesiones.hidden = true;
+      if (accionesSesiones) accionesSesiones.hidden = true;
       var fallo = document.createElement("li");
       fallo.className = "chat__sesiones-nota";
       fallo.textContent = "No se pudo cargar el historial.";
@@ -255,10 +491,20 @@
     }
   }
 
+  if (entradaBusquedaSesiones) {
+    entradaBusquedaSesiones.addEventListener("input", pintarConversaciones);
+  }
+
   function mostrarConversacion() {
     if (chatVacio) chatVacio.hidden = true;
     chatMensajes.hidden = false;
     if (hilo) hilo.scrollTop = hilo.scrollHeight;
+  }
+
+  function establecerSugerenciasAbiertas(abiertas) {
+    if (!botonSugerencias || !panelSugerencias) return;
+    panelSugerencias.hidden = !abiertas;
+    botonSugerencias.setAttribute("aria-expanded", abiertas ? "true" : "false");
   }
 
   function establecerEstadoEstadisticas(elemento, texto, esError) {
@@ -772,11 +1018,53 @@
     }
   }
 
+  function agregarControlDescargaEstadisticas(panel, pregunta) {
+    var estadoDescarga = document.createElement("p");
+    estadoDescarga.className = "chat__estadisticas-estado";
+    estadoDescarga.hidden = true;
+    panel.appendChild(estadoDescarga);
+
+    var botonPdf = document.createElement("button");
+    botonPdf.type = "button";
+    botonPdf.className =
+      "btn-fipca btn-fipca--fantasma chat__estadisticas-descarga";
+    botonPdf.textContent = "Descargar PDF";
+    botonPdf.addEventListener("click", function () {
+      descargarEstadisticas(pregunta, botonPdf, estadoDescarga);
+    });
+    panel.appendChild(botonPdf);
+  }
+
+  function crearAvisoEstadisticasExtensas(informe, pregunta) {
+    var panel = document.createElement("section");
+    siguientePanelEstadisticas += 1;
+    panel.id = "chat-estadisticas-" + siguientePanelEstadisticas;
+    panel.className = "chat__estadisticas-panel mb-3";
+    panel.setAttribute("aria-label", "Estadísticas: " + informe.titulo);
+
+    var titulo = document.createElement("h3");
+    titulo.className = "chat__estadisticas-titulo";
+    titulo.textContent = informe.titulo;
+    panel.appendChild(titulo);
+
+    var aviso = document.createElement("p");
+    aviso.className = "chat__estadisticas-descripcion";
+    aviso.textContent =
+      "El resultado incluye " +
+      informe.detalles.length +
+      " productos y es demasiado extenso para mostrarlo en el chat. " +
+      "Descargue el informe PDF para consultar las cantidades y el detalle completo.";
+    panel.appendChild(aviso);
+
+    agregarControlDescargaEstadisticas(panel, pregunta);
+    return panel;
+  }
+
   function crearPanelEstadisticas(informe, pregunta) {
     var panel = document.createElement("section");
     siguientePanelEstadisticas += 1;
     panel.id = "chat-estadisticas-" + siguientePanelEstadisticas;
-    panel.className = "chat__estadisticas-panel";
+    panel.className = "chat__estadisticas-panel mb-3";
     panel.setAttribute("aria-label", "Estadísticas: " + informe.titulo);
 
     var titulo = document.createElement("h3");
@@ -878,23 +1166,10 @@
       informe.fuente +
       " · Corte: " +
       informe.corte +
-      ". Datos ficticios de demostración.";
+      ".";
     panel.appendChild(fuente);
 
-    var estadoDescarga = document.createElement("p");
-    estadoDescarga.className = "chat__estadisticas-estado";
-    estadoDescarga.hidden = true;
-    panel.appendChild(estadoDescarga);
-
-    var botonPdf = document.createElement("button");
-    botonPdf.type = "button";
-    botonPdf.className =
-      "btn-fipca btn-fipca--fantasma chat__estadisticas-descarga";
-    botonPdf.textContent = "Descargar PDF";
-    botonPdf.addEventListener("click", function () {
-      descargarEstadisticas(pregunta, botonPdf, estadoDescarga);
-    });
-    panel.appendChild(botonPdf);
+    agregarControlDescargaEstadisticas(panel, pregunta);
 
     return panel;
   }
@@ -934,7 +1209,10 @@
           metodo: "POST",
           cuerpo: { pregunta: pregunta },
         });
-        panel = crearPanelEstadisticas(informe, pregunta);
+        panel =
+          informe.detalles.length > LIMITE_DETALLES_ESTADISTICAS_CHAT
+            ? crearAvisoEstadisticasExtensas(informe, pregunta)
+            : crearPanelEstadisticas(informe, pregunta);
         boton.setAttribute("aria-controls", panel.id);
         contenido.appendChild(panel);
         establecerEstadoEstadisticas(estadoOperacion, "", false);
@@ -957,7 +1235,7 @@
     contenido.appendChild(estadoOperacion);
   }
 
-  function renderizarMensaje(mensaje, preguntaAsociada) {
+  function renderizarMensaje(mensaje, preguntaAsociada, fuenteRespuesta) {
     var esUsuario = mensaje.rol === "usuario";
     var articulo = document.createElement("article");
     articulo.className =
@@ -975,7 +1253,8 @@
     if (!esUsuario) {
       var fuente = document.createElement("div");
       fuente.className = "chat__nota";
-      fuente.textContent = "Datos ficticios de demostración";
+      fuente.textContent =
+        fuenteRespuesta || "Fuente no registrada en el historial";
       burbuja.appendChild(fuente);
     }
 
@@ -1014,7 +1293,9 @@
         chatMensajes.hidden = true;
         if (chatVacio) chatVacio.hidden = false;
       }
-      if (opciones.cerrarPanel !== false) establecerPanelSesiones(false);
+      if (opciones.cerrarPanel !== false && !escritorio.matches) {
+        establecerPanelSesiones(false);
+      }
       if (opciones.enfocarEntrada !== false) entrada.focus();
       return true;
     } catch (error) {
@@ -1031,16 +1312,11 @@
   }
 
   function idsSeleccionadas() {
-    var lista = listaSesiones();
-    if (!lista) return [];
-    var ids = [];
-    lista
-      .querySelectorAll("[data-seleccionar-conversacion]:checked")
-      .forEach(function (casilla) {
-        var item = casilla.closest(".chat__sesiones-item");
-        if (item) ids.push(Number(item.dataset.idConversacion));
+    return Object.keys(seleccionadasSesiones)
+      .map(Number)
+      .filter(function (id) {
+        return Number.isInteger(id) && id > 0;
       });
-    return ids;
   }
 
   async function eliminarConversaciones(ids, titulo) {
@@ -1124,6 +1400,11 @@
         .querySelectorAll("[data-seleccionar-conversacion]")
         .forEach(function (casilla) {
           casilla.checked = seleccionarTodasSesiones.checked;
+          var item = casilla.closest(".chat__sesiones-item");
+          if (!item) return;
+          var id = item.dataset.idConversacion;
+          if (casilla.checked) seleccionadasSesiones[id] = true;
+          else delete seleccionadasSesiones[id];
         });
       actualizarSeleccionLote();
     });
@@ -1144,6 +1425,7 @@
     chatMensajes.replaceChildren();
     chatMensajes.hidden = true;
     if (chatVacio) chatVacio.hidden = false;
+    if (entradaBusquedaSesiones) entradaBusquedaSesiones.value = "";
     await cargarConversaciones();
     return creada;
   }
@@ -1153,7 +1435,7 @@
       try {
         if (inicializacionChat) await inicializacionChat;
         await crearConversacion("Nueva conversacion");
-        establecerPanelSesiones(false);
+        if (!escritorio.matches) establecerPanelSesiones(false);
         entrada.value = "";
         actualizarEntrada();
         entrada.focus();
@@ -1163,9 +1445,15 @@
     });
   }
 
-  function mostrarError() {
+  function mostrarError(error) {
     if (chatCargando) chatCargando.hidden = true;
-    if (chatError) chatError.hidden = false;
+    if (chatError) {
+      chatError.textContent =
+        "No se pudo completar la consulta. " +
+        ((error && error.message) ||
+          "Verifique que la copia DBISAM esté disponible e intente de nuevo.");
+      chatError.hidden = false;
+    }
   }
 
   async function enviarPregunta() {
@@ -1173,6 +1461,7 @@
     if (!pregunta || enviando) return;
 
     enviando = true;
+    establecerSugerenciasAbiertas(false);
     actualizarEntrada();
     if (chatError) chatError.hidden = true;
 
@@ -1193,14 +1482,14 @@
       );
       if (chatCargando) chatCargando.hidden = true;
       (resultado.mensajes || []).forEach(function (mensaje) {
-        renderizarMensaje(mensaje, pregunta);
+        renderizarMensaje(mensaje, pregunta, resultado.fuente);
       });
       entrada.value = "";
       actualizarEntrada();
       entrada.focus();
       cargarConversaciones();
     } catch (error) {
-      mostrarError();
+      mostrarError(error);
     } finally {
       enviando = false;
       actualizarEntrada();
@@ -1214,6 +1503,14 @@
   });
 
   botonEnviar.addEventListener("click", enviarPregunta);
+
+  if (botonSugerencias) {
+    botonSugerencias.addEventListener("click", function () {
+      var abrir = botonSugerencias.getAttribute("aria-expanded") !== "true";
+      establecerSugerenciasAbiertas(abrir);
+      if (abrir && hilo) hilo.scrollTop = hilo.scrollHeight;
+    });
+  }
 
   document.querySelectorAll("[data-chat-sugerencia]").forEach(function (boton) {
     boton.addEventListener("click", function () {

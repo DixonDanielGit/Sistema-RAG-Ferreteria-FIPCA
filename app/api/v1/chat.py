@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from app.api.deps import usuario_actual
 from app.core.logging import registrar_evento
 from app.models import chat as chat_model
-from app.services import chat_demo, chat_estadisticas
+from app.services import chat_dbisam, chat_estadisticas
 from app.schemas.chat_schema import (
     ConsultaChat,
     Conversacion,
@@ -35,6 +35,8 @@ def generar_estadisticas(
 ) -> RespuestaEstadisticas:
     try:
         informe = chat_estadisticas.generar_estadisticas(datos.pregunta)
+    except chat_dbisam.FuenteDBISAMNoDisponible as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     registrar_evento(
@@ -55,6 +57,8 @@ def descargar_estadisticas_pdf(
     try:
         informe = chat_estadisticas.generar_estadisticas(datos.pregunta)
         contenido = chat_estadisticas.generar_pdf(informe)
+    except chat_dbisam.FuenteDBISAMNoDisponible as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     registrar_evento(
@@ -149,9 +153,14 @@ def obtener_conversacion(
         if mensaje["rol"] == "usuario":
             pregunta_pendiente = mensaje["contenido"]
         elif mensaje["rol"] == "asistente":
-            mensaje["estadisticas_disponibles"] = (
-                chat_demo.estadisticas_disponibles(pregunta_pendiente or "")
-            )
+            try:
+                mensaje["estadisticas_disponibles"] = (
+                    chat_dbisam.estadisticas_disponibles(
+                        pregunta_pendiente or ""
+                    )
+                )
+            except chat_dbisam.FuenteDBISAMNoDisponible:
+                mensaje["estadisticas_disponibles"] = False
             pregunta_pendiente = None
     registrar_evento(
         request,
@@ -204,7 +213,12 @@ def consultar_chat(
     if id_conversacion < 1:
         raise HTTPException(status_code=400, detail="La conversacion no es valida")
 
-    resultado = chat_demo.responder(datos.pregunta)
+    if chat_model.obtener(usuario["id"], id_conversacion) is None:
+        raise HTTPException(status_code=404, detail="Conversacion no encontrada")
+    try:
+        resultado = chat_dbisam.responder(datos.pregunta)
+    except chat_dbisam.FuenteDBISAMNoDisponible as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
     try:
         mensajes = chat_model.guardar_interaccion(
             usuario["id"],
@@ -225,7 +239,7 @@ def consultar_chat(
 
     registrar_evento(
         request,
-        "consulto el chat con datos de demostracion",
+        "consulto el chat con la copia DBISAM",
         id_usuario=usuario["id"],
         detalle={
             "id_conversacion": id_conversacion,

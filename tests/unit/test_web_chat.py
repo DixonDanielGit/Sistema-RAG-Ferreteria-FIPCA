@@ -1,11 +1,9 @@
-"""Pruebas de acceso y vista inicial del chat de ventas."""
-
 import re
 
 from starlette.requests import Request
 
 from app.api.v1 import web
-from app.services import chat_demo
+from app.services import chat_dbisam
 from app.services.chat_intents import detectar
 
 
@@ -27,6 +25,17 @@ def _peticion(ruta: str = "/chat") -> Request:
     )
 
 
+def _usuario():
+    return {
+        "id": 1,
+        "rol": "admin",
+        "nombre": "Ada",
+        "apellido": "Lovelace",
+        "permisos": [],
+        "debe_cambiar_clave": False,
+    }
+
+
 def test_chat_sin_sesion_redirige_al_login(monkeypatch):
     monkeypatch.setattr(web, "_sesion", lambda _request: None)
 
@@ -36,16 +45,10 @@ def test_chat_sin_sesion_redirige_al_login(monkeypatch):
     assert respuesta.headers["location"] == "/login"
 
 
-def test_chat_con_sesion_muestra_modo_demostracion(monkeypatch):
-    usuario = {
-        "id": 1,
-        "rol": "admin",
-        "nombre": "Ada",
-        "apellido": "Lovelace",
-        "permisos": [],
-        "debe_cambiar_clave": False,
-    }
-    monkeypatch.setattr(web, "_sesion", lambda _request: usuario)
+def test_chat_muestra_origen_dbisam_y_sugerencias_de_la_copia(
+    monkeypatch, datos_chat_dbisam
+):
+    monkeypatch.setattr(web, "_sesion", lambda _request: _usuario())
 
     respuesta = web.chat(_peticion())
     html = respuesta.body.decode("utf-8")
@@ -57,26 +60,79 @@ def test_chat_con_sesion_muestra_modo_demostracion(monkeypatch):
     assert 'id="chat-sin-resultados"' in html
     assert 'id="chat-error"' in html
     assert 'id="panel-sesiones"' in html
+    assert html.index('id="panel-sesiones"') < html.index(
+        'class="chat__principal"'
+    )
+    assert 'id="abrir-sesiones"' in html
+    assert 'aria-expanded="true"' in html
+    assert 'aria-label="Ocultar historial de conversaciones"' in html
     assert 'id="boton-nueva-conversacion"' in html
+    assert 'id="cuenta-sesiones"' in html
+    assert 'id="busqueda-sesiones"' in html
+    assert 'id="buscar-sesiones"' in html
+    assert 'placeholder="Buscar conversación…"' in html
+    assert "Seleccionar visibles" in html
+    assert "Seleccionar todas las conversaciones visibles" in html
+    assert 'class="chat__sesiones-nueva"' in html
+    assert '<path d="M12 5v14M5 12h14" />' in html
     assert 'data-tour-start="chat"' in html
-    assert "Demostración · datos ficticios" in html
-    assert "Modo demostración: no son datos reales de la ferretería." in html
+    assert "Copia DBISAM · solo lectura" in html
+    assert "SinvDep" in html
+    assert "no como cero" in html
+    assert "Preguntas sugeridas" in html
+    assert 'id="boton-sugerencias-chat"' in html
+    assert 'aria-expanded="false"' in html
+    assert 'aria-controls="panel-sugerencias-chat"' in html
+    assert re.search(
+        r'<div\b[^>]*id="panel-sugerencias-chat"[^>]*\shidden(?:\s|>)',
+        html,
+        re.DOTALL,
+    )
+    assert html.index('id="chat-mensajes"') < html.index(
+        'class="chat__sugerencias-pie"'
+    )
     assert "Las conversaciones y mensajes se conservan en esta cuenta." in html
     assert "/static/js/chat.js" in html
     assert "No se envió la consulta" not in html
 
     sugerencias = re.findall(r'data-chat-sugerencia="([^"]+)"', html)
-    productos = chat_demo._cargar_datos()["productos"]
-    assert len(sugerencias) == 15
-    assert len(set(sugerencias)) == 15
-    assert all(detectar(pregunta, productos) for pregunta in sugerencias)
-    assert "Explorar 12 preguntas más por tema" in html
-    assert "Stock <span>4 preguntas</span>" in html
-    assert "Ventas <span>3 preguntas</span>" in html
-    assert "Productos y resumen <span>5 preguntas</span>" in html
+    esperadas = chat_dbisam.preguntas_sugeridas()
+    assert sugerencias == esperadas
+    assert len(set(sugerencias)) == len(sugerencias)
+    assert all(
+        detectar(pregunta, datos_chat_dbisam["productos"])
+        for pregunta in sugerencias
+    )
+    assert any("A-1" in pregunta for pregunta in sugerencias)
+    assert any("FuerzaPro" in pregunta for pregunta in sugerencias)
+    assert "ventas" not in " ".join(sugerencias).casefold()
+    assert "agotados" not in " ".join(sugerencias).casefold()
 
 
-def test_chat_redirige_al_perfil_si_el_cambio_de_clave_es_obligatorio(monkeypatch):
+def test_chat_muestra_error_claro_si_falta_la_copia(monkeypatch):
+    monkeypatch.setattr(web, "_sesion", lambda _request: _usuario())
+
+    def sin_copia():
+        raise chat_dbisam.FuenteDBISAMNoDisponible(
+            "Configure DBISAM_DATA_PATH y monte la copia."
+        )
+
+    monkeypatch.setattr(chat_dbisam, "preguntas_sugeridas", sin_copia)
+
+    respuesta = web.chat(_peticion())
+    html = respuesta.body.decode("utf-8")
+
+    assert respuesta.status_code == 200
+    assert "DBISAM no disponible" in html
+    assert "No se pudo cargar la copia DBISAM" in html
+    assert "Configure DBISAM_DATA_PATH" in html
+    assert 'id="boton-sugerencias-chat"' not in html
+    assert 'data-chat-sugerencia="' not in html
+
+
+def test_chat_redirige_al_perfil_si_el_cambio_de_clave_es_obligatorio(
+    monkeypatch,
+):
     monkeypatch.setattr(
         web,
         "_sesion",

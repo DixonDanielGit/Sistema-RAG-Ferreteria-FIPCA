@@ -113,35 +113,35 @@
         element: '[data-tour="chat-sesiones"]',
         popover: {
           title: "Conversaciones",
-          description: "Aquí aparecerá su historial cuando se habilite el guardado por usuario.",
+          description: "Aquí puede volver a sus conversaciones guardadas en esta cuenta.",
         },
       },
       {
         element: '[data-tour="chat-conversacion"]',
         popover: {
-          title: "Conversación de ventas",
-          description: "Aquí aparecerán las respuestas cuando se conecte el sistema de ventas.",
+          title: "Respuestas del inventario",
+          description: "Las respuestas usan el catálogo y las existencias registradas en la copia DBISAM.",
         },
       },
       {
         element: '[data-tour="chat-sugerencias"]',
         popover: {
-          title: "Preguntas de ejemplo",
-          description: "Seleccione una pregunta para colocarla en el campo y revísela antes de enviarla.",
+          title: "Preguntas sugeridas",
+          description: "Estas preguntas se generan con productos y marcas presentes en la copia DBISAM.",
         },
       },
       {
         element: '[data-tour="chat-redactor"]',
         popover: {
           title: "Escriba una consulta",
-          description: "La interfaz todavía no está conectada y no transmitirá ni guardará su texto.",
+          description: "Puede preguntar por el catálogo y las existencias registradas. Las consultas de ventas y stock mínimo aún no están disponibles.",
         },
       },
       {
         element: '[data-tour="chat-estado"]',
         popover: {
-          title: "Integración pendiente",
-          description: "El estado cambiará cuando el chat esté conectado a la base de datos de ventas.",
+          title: "Fuente de datos",
+          description: "El chat lee una copia DBISAM montada en solo lectura; si falta, aquí se mostrará el aviso de configuración.",
         },
       },
     ],

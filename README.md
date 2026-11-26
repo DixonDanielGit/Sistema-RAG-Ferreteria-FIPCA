@@ -103,6 +103,35 @@ docker compose stop api
 docker compose rm -f api
 ```
 
+### Conectar el chat a una copia DBISAM (experimental, solo lectura)
+
+El chat puede consultar el catálogo y las existencias registradas leyendo
+campos escalares de los archivos `.dat`; no necesita ODBC y no modifica la
+copia. El formato DBISAM es propietario: utiliza solo una copia separada y
+contrasta los resultados con DBSYS antes de confiar en ellos.
+
+En `.env`, configura `DBISAM_DATA_PATH` con la ruta de la copia en Windows,
+por ejemplo `C:/ruta/a/la/copia/Empre001/Data`. El montaje se mantiene en un
+override opcional para no exigir DBISAM en instalaciones que no lo usan.
+Construye y arranca la API con:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.dbisam.yml up -d --build api
+```
+
+La copia se monta en `/dbisam` como solo lectura. El chat usa `Sinventario` para
+el catálogo y `SinvDep` para las existencias; los productos sin fila en
+`SinvDep` se informan como “sin registro”, nunca como stock cero. Las preguntas
+sugeridas salen de productos y marcas presentes en la copia. Ventas, mínimos y
+productos agotados no se ofrecen hasta verificar la semántica de estados,
+anulaciones y mínimos de A2. Si se reemplaza la copia, recrea la API para que
+cargue los archivos actualizados. La validación estructural sin mostrar datos
+de negocio puede repetirse con:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.dbisam.yml run --rm --no-deps api python -m scripts.validar_dbisam_copia /dbisam
+```
+
 ### Acceso desde la red local (LAN)
 
 Para que otras computadoras y teléfonos de la oficina accedan por la IP fija

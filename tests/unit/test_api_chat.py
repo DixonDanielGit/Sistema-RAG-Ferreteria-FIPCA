@@ -1,3 +1,5 @@
+"""Pruebas de la API de conversaciones conectada a DBISAM."""
+
 from datetime import datetime, timezone
 
 from fastapi import FastAPI
@@ -14,16 +16,18 @@ def _cliente():
     return TestClient(aplicacion)
 
 
-def test_consulta_demo_responde_y_persiste_los_dos_mensajes(monkeypatch):
+def test_consulta_dbisam_responde_y_persiste_los_dos_mensajes(monkeypatch):
     momento = datetime(2026, 11, 25, tzinfo=timezone.utc)
     persistidos = []
+    monkeypatch.setattr(chat_api.chat_model, "obtener", lambda *_args: {})
     monkeypatch.setattr(
-        chat_api.chat_demo,
+        chat_api.chat_dbisam,
         "responder",
         lambda _pregunta: {
-            "intencion": "stock_bajo",
-            "respuesta": "Hay productos que requieren reposicion.",
-            "fuente": "Datos ficticios de demostracion",
+            "intencion": "stock_total",
+            "respuesta": "SinvDep registra 7 unidades.",
+            "fuente": chat_api.chat_dbisam.ETIQUETA_FUENTE,
+            "estadisticas_disponibles": True,
         },
     )
 
@@ -48,13 +52,13 @@ def test_consulta_demo_responde_y_persiste_los_dos_mensajes(monkeypatch):
 
     respuesta = _cliente().post(
         "/api/v1/chat/conversaciones/8/consultar",
-        json={"pregunta": "¿Qué productos tienen poco stock?"},
+        json={"pregunta": "¿Cuánto stock total está registrado?"},
     )
 
     assert respuesta.status_code == 200
-    assert respuesta.json()["intencion"] == "stock_bajo"
-    assert respuesta.json()["estadisticas_disponibles"] is False
-    assert respuesta.json()["fuente"] == "Datos ficticios de demostracion"
+    assert respuesta.json()["intencion"] == "stock_total"
+    assert respuesta.json()["estadisticas_disponibles"] is True
+    assert respuesta.json()["fuente"] == chat_api.chat_dbisam.ETIQUETA_FUENTE
     assert [mensaje["rol"] for mensaje in respuesta.json()["mensajes"]] == [
         "usuario",
         "asistente",
@@ -62,12 +66,17 @@ def test_consulta_demo_responde_y_persiste_los_dos_mensajes(monkeypatch):
     assert persistidos == [
         17,
         8,
-        "¿Qué productos tienen poco stock?",
-        "Hay productos que requieren reposicion.",
+        "¿Cuánto stock total está registrado?",
+        "SinvDep registra 7 unidades.",
     ]
 
 
 def test_no_consulta_una_conversacion_de_otro_usuario(monkeypatch):
+    monkeypatch.setattr(
+        chat_api.chat_model,
+        "obtener",
+        lambda *_args: None,
+    )
     monkeypatch.setattr(
         chat_api.chat_model,
         "guardar_interaccion",
@@ -132,20 +141,58 @@ def test_eliminar_lote_rechaza_ids_repetidos():
     assert respuesta.status_code == 422
 
 
-def test_estadisticas_usa_el_catalogo_ficticio():
+def test_estadisticas_usa_existencias_dbisam(datos_chat_dbisam):
     respuesta = _cliente().post(
         "/api/v1/chat/estadisticas",
-        json={"pregunta": "¿Cuánto se vendió hoy?"},
+        json={"pregunta": "¿Cuánto stock total está registrado?"},
     )
 
     assert respuesta.status_code == 200
-    assert respuesta.json()["intencion"] == "ventas_hoy"
-    assert respuesta.json()["fuente"] == "Datos ficticios de demostracion"
-    assert respuesta.json()["grafico"]["tipo"] == "circular"
+    assert respuesta.json()["intencion"] == "stock_total"
+    assert respuesta.json()["fuente"] == chat_api.chat_dbisam.ETIQUETA_FUENTE
+    assert respuesta.json()["grafico"]["tipo"] == "barras"
     assert any(
-        indicador["etiqueta"] == "Promedio por transacción"
+        indicador["etiqueta"] == "Unidades registradas"
         for indicador in respuesta.json()["indicadores"]
     )
+
+
+def test_chat_sin_copia_dbisam_responde_503(monkeypatch):
+    monkeypatch.setattr(chat_api.chat_model, "obtener", lambda *_args: {})
+
+    def fuente_ausente(_pregunta):
+        raise chat_api.chat_dbisam.FuenteDBISAMNoDisponible(
+            "No está montada la copia DBISAM."
+        )
+
+    monkeypatch.setattr(chat_api.chat_dbisam, "responder", fuente_ausente)
+    respuesta = _cliente().post(
+        "/api/v1/chat/conversaciones/8/consultar",
+        json={"pregunta": "¿Cuánto stock total está registrado?"},
+    )
+
+    assert respuesta.status_code == 503
+    assert "No está montada la copia DBISAM" in respuesta.json()["detail"]
+
+
+def test_estadisticas_sin_copia_dbisam_responde_503(monkeypatch):
+    def fuente_ausente(_pregunta):
+        raise chat_api.chat_dbisam.FuenteDBISAMNoDisponible(
+            "No está montada la copia DBISAM."
+        )
+
+    monkeypatch.setattr(
+        chat_api.chat_estadisticas,
+        "generar_estadisticas",
+        fuente_ausente,
+    )
+    respuesta = _cliente().post(
+        "/api/v1/chat/estadisticas",
+        json={"pregunta": "¿Cuánto stock total está registrado?"},
+    )
+
+    assert respuesta.status_code == 503
+    assert "No está montada la copia DBISAM" in respuesta.json()["detail"]
 
 
 def test_estadisticas_pdf_descarga_un_archivo_pdf(monkeypatch):
