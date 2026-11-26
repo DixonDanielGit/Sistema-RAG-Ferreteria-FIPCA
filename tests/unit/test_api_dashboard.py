@@ -75,3 +75,56 @@ def test_resumen_dashboard_requiere_sesion():
     )
 
     assert respuesta.status_code == 401
+
+
+def test_dashboard_devuelve_resumen_de_la_copia_dbisam(monkeypatch):
+    resumen = {
+        "productos_catalogo": 3,
+        "productos_con_existencia": 2,
+        "productos_sin_fila_existencia": 1,
+        "unidades_registradas": 7.0,
+        "unidades_positivas_registradas": 7.0,
+        "productos_mayor_existencia": [
+            {"nombre": "Martillo", "codigo": "A-1", "unidades": 7.0}
+        ],
+        "deposito": "01",
+        "fuente": "Copia DBISAM de pruebas · existencias SinvDep",
+        "corte": "Copia DBISAM de pruebas · tabla SinvDep",
+        "fecha_actualizacion": None,
+    }
+    monkeypatch.setattr(
+        inventario.chat_dbisam,
+        "obtener_resumen_dashboard",
+        lambda: resumen,
+    )
+
+    respuesta = _cliente().get("/api/v1/inventario/dashboard/dbisam")
+
+    assert respuesta.status_code == 200
+    assert respuesta.json() == resumen
+
+
+def test_dashboard_informa_si_la_copia_dbisam_no_esta_disponible(monkeypatch):
+    def sin_copia():
+        raise inventario.chat_dbisam.FuenteDBISAMNoDisponible(
+            "La copia DBISAM no está montada."
+        )
+
+    monkeypatch.setattr(
+        inventario.chat_dbisam,
+        "obtener_resumen_dashboard",
+        sin_copia,
+    )
+
+    respuesta = _cliente().get("/api/v1/inventario/dashboard/dbisam")
+
+    assert respuesta.status_code == 503
+    assert respuesta.json()["detail"] == "La copia DBISAM no está montada."
+
+
+def test_dashboard_dbisam_requiere_sesion():
+    respuesta = _cliente(autenticado=False).get(
+        "/api/v1/inventario/dashboard/dbisam"
+    )
+
+    assert respuesta.status_code == 401

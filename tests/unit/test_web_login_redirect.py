@@ -101,7 +101,11 @@ def test_dashboard_con_sesion_renderiza_la_vista(monkeypatch):
     respuesta = web.dashboard(_peticion("/dashboard"))
 
     assert respuesta.status_code == 200
-    assert "Cargas recientes" in respuesta.body.decode("utf-8")
+    html = respuesta.body.decode("utf-8")
+    assert "Cargas recientes" not in html
+    assert "Productos con mayor existencia" in html
+    assert "Inventario del sistema externo" in html
+    assert 'data-tour-start="dashboard"' in html
 
 
 def test_perfil_sigue_disponible_con_cambio_pendiente(monkeypatch):

@@ -140,7 +140,56 @@ def _cargar_datos() -> dict[str, Any]:
                 producto["stock"] for producto in productos_con_existencia
             ),
         },
+        "deposito": next(iter(depositos), None) or None,
         "corte": "Copia DBISAM de pruebas · tabla SinvDep",
+    }
+
+
+def obtener_resumen_dashboard() -> dict[str, Any]:
+    datos = _cargar_datos()
+    productos_positivos = sorted(
+        (
+            producto
+            for producto in datos["productos"]
+            if producto["stock"] is not None and producto["stock"] > 0
+        ),
+        key=lambda producto: (
+            -producto["stock"],
+            producto["nombre"].casefold(),
+            producto["codigo"],
+        ),
+    )
+    unidades_positivas = sum(
+        producto["stock"] for producto in productos_positivos
+    )
+    productos_grafico = [
+        {
+            "nombre": producto["nombre"],
+            "codigo": producto["codigo"],
+            "unidades": producto["stock"],
+        }
+        for producto in productos_positivos[:5]
+    ]
+    unidades_otros = sum(
+        producto["stock"] for producto in productos_positivos[5:]
+    )
+    if unidades_otros > 0:
+        productos_grafico.append(
+            {
+                "nombre": "Otros productos",
+                "codigo": None,
+                "unidades": unidades_otros,
+            }
+        )
+
+    return {
+        **datos["resumen"],
+        "unidades_positivas_registradas": unidades_positivas,
+        "productos_mayor_existencia": productos_grafico,
+        "deposito": datos["deposito"],
+        "fuente": ETIQUETA_FUENTE,
+        "corte": datos["corte"],
+        "fecha_actualizacion": None,
     }
 
 

@@ -1,10 +1,11 @@
-<header class="fipca-nav">
+<header class="fipca-nav" data-tour="nav-header">
   {% set url_marca = '/dashboard' %}
   {% include "_marca.html" %}
 
   <button class="fipca-nav__menu" id="fipca-menu-toggle" type="button"
           aria-expanded="false" aria-controls="fipca-menu-enlaces"
-          aria-label="Abrir navegación" title="Abrir navegación">
+          aria-label="Abrir navegación" title="Abrir navegación"
+          data-tour="nav-menu-toggle">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
          stroke-linecap="round" aria-hidden="true">
     <path class="fipca-nav__linea-menu fipca-nav__linea-menu--arriba" d="M4 7h16" />
@@ -14,19 +15,23 @@
   </button>
 
   <nav class="fipca-nav__enlaces" id="fipca-menu-enlaces"
-       aria-label="Navegación principal">
+       aria-label="Navegación principal" data-tour="nav-enlaces">
     <a class="fipca-nav__enlace" href="/dashboard"
+       data-tour="nav-dashboard"
        {% if activo == 'dashboard' %}aria-current="page"{% endif %}>Dashboard</a>
     <a class="fipca-nav__enlace" href="/search"
+       data-tour="nav-buscador"
        {% if activo == 'search' %}aria-current="page"{% endif %}>Buscador</a>
     <a class="fipca-nav__enlace" href="/chat"
+       data-tour="nav-chat"
        {% if activo == 'chat' %}aria-current="page"{% endif %}>Chatbot</a>
     <details
       id="submenu-cuenta"
       class="fipca-nav__grupo{% if activo in ['perfil', 'configuracion'] %} fipca-nav__grupo--activo{% endif %}"
       {% if activo in ['perfil', 'configuracion'] %}open{% endif %}
     >
-      <summary class="fipca-nav__enlace fipca-nav__grupo-resumen">
+      <summary class="fipca-nav__enlace fipca-nav__grupo-resumen"
+               data-tour="nav-perfil">
         Perfil y ajustes
         <svg
           class="fipca-nav__grupo-icono"
@@ -56,7 +61,8 @@
       class="fipca-nav__grupo{% if activo in ['usuarios', 'roles'] %} fipca-nav__grupo--activo{% endif %}"
       {% if activo in ['usuarios', 'roles'] %}open{% endif %}
     >
-      <summary class="fipca-nav__enlace fipca-nav__grupo-resumen">
+      <summary class="fipca-nav__enlace fipca-nav__grupo-resumen"
+               data-tour="nav-accesos">
         Accesos
         <svg
           class="fipca-nav__grupo-icono"
@@ -91,7 +97,8 @@
       class="fipca-nav__grupo{% if activo in ['bitacora', 'historial-busquedas'] %} fipca-nav__grupo--activo{% endif %}"
       {% if activo in ['bitacora', 'historial-busquedas'] %}open{% endif %}
     >
-      <summary class="fipca-nav__enlace fipca-nav__grupo-resumen">
+      <summary class="fipca-nav__enlace fipca-nav__grupo-resumen"
+               data-tour="nav-actividad">
         Actividad
         <svg
           class="fipca-nav__grupo-icono"
@@ -130,7 +137,7 @@
     <button class="fipca-nav__notificaciones-boton" type="button"
             data-notificaciones-toggle aria-expanded="false"
             aria-controls="panel-notificaciones" aria-label="Notificaciones"
-            title="Notificaciones">
+            title="Notificaciones" data-tour="nav-notificaciones">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
            stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"
            aria-hidden="true">
@@ -159,7 +166,8 @@
   {% endif %}
 
   <button class="fipca-tema" type="button" data-tema-toggle
-          aria-label="Cambiar entre modo claro y oscuro" title="Cambiar tema">
+          aria-label="Cambiar entre modo claro y oscuro" title="Cambiar tema"
+          data-tour="nav-tema">
     <svg class="fipca-tema__sol" viewBox="0 0 24 24" fill="none" stroke="currentColor"
          stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
       <circle cx="12" cy="12" r="4" />
@@ -172,7 +180,8 @@
   </button>
 
   <button class="fipca-nav__salir" type="button" data-cerrar-sesion
-          aria-label="Cerrar sesión" title="Cerrar sesión">
+          aria-label="Cerrar sesión" title="Cerrar sesión"
+          data-tour="nav-salir">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
          stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
       <path d="M10 17l5-5-5-5M15 12H3" />

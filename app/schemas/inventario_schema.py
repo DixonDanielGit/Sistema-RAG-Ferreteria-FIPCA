@@ -147,6 +147,29 @@ class ResumenDashboard(BaseModel):
     cargas_recientes: list[ArchivoIngesta]
 
 
+class SegmentoExistenciasDashboard(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    nombre: str
+    codigo: str | None = None
+    unidades: float = Field(ge=0)
+
+
+class ResumenDashboardDBISAM(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    productos_catalogo: int = Field(ge=0)
+    productos_con_existencia: int = Field(ge=0)
+    productos_sin_fila_existencia: int = Field(ge=0)
+    unidades_registradas: float
+    unidades_positivas_registradas: float = Field(ge=0)
+    productos_mayor_existencia: list[SegmentoExistenciasDashboard]
+    deposito: str | None
+    fuente: str
+    corte: str
+    fecha_actualizacion: datetime | None
+
+
 class ProductoBusqueda(BaseModel):
     """Coincidencia del catalogo devuelta por el Buscador Comercial (RF-03)."""
 

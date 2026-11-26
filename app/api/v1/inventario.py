@@ -54,12 +54,13 @@ from app.schemas.inventario_schema import (
     ResultadoCatalogo,
     ResultadoBusqueda,
     ResumenDashboard,
+    ResumenDashboardDBISAM,
     SolicitudEliminacionCatalogos,
     SolicitudObservacionCatalogo,
     SolicitudObservacionProducto,
 )
+from app.services import chat_dbisam, visor_service
 from app.services.etl import service as etl_service
-from app.services import visor_service
 
 router = APIRouter(prefix="/inventario", tags=["Inventario"])
 
@@ -143,6 +144,20 @@ def resumen_dashboard(
     resumen = inventario_model.obtener_resumen_dashboard(dias=30)
     resumen["cargas_recientes"] = inventario_model.listar_archivos(limite=5)
     return resumen
+
+
+@router.get(
+    "/dashboard/dbisam",
+    response_model=ResumenDashboardDBISAM,
+    summary="Resumen de existencias de la copia DBISAM",
+)
+def resumen_dashboard_dbisam(
+    _: dict[str, Any] = Depends(usuario_actual),
+) -> dict[str, Any]:
+    try:
+        return chat_dbisam.obtener_resumen_dashboard()
+    except chat_dbisam.FuenteDBISAMNoDisponible as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
 @router.get(

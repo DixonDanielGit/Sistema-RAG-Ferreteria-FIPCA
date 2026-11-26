@@ -2,6 +2,141 @@
   "use strict";
 
   window.FIPCA_TOUR_STEPS = {
+    dashboard: [
+      {
+        element: '[data-tour="nav-header"]',
+        popover: {
+          title: "Navegación principal",
+          description: "Desde aquí llega al Dashboard, Buscador y Chatbot. Perfil y ajustes despliega Perfil y Configuración; Accesos y Actividad aparecen según sus permisos. La campana muestra notificaciones, el control de tema cambia entre claro y oscuro y el botón de salida cierra la sesión. En pantallas pequeñas, el botón de menú muestra u oculta los enlaces.",
+        },
+      },
+      {
+        element: '[data-tour="nav-marca"]',
+        popover: {
+          title: "Inicio",
+          description: "El logotipo FIPCA también permite volver al Dashboard desde cualquier módulo.",
+        },
+      },
+      {
+        element: '[data-tour="nav-dashboard"]',
+        popover: {
+          title: "Dashboard",
+          description: "Vuelve a este panel con los indicadores y la actividad reciente.",
+        },
+      },
+      {
+        element: '[data-tour="nav-buscador"]',
+        popover: {
+          title: "Buscador",
+          description: "Busca productos en los catálogos comerciales cargados en la aplicación.",
+        },
+      },
+      {
+        element: '[data-tour="nav-chat"]',
+        popover: {
+          title: "Chatbot",
+          description: "Consulta el catálogo y las existencias registradas en la copia DBISAM de solo lectura.",
+        },
+      },
+      {
+        element: '[data-tour="nav-perfil"]',
+        popover: {
+          title: "Perfil y ajustes",
+          description: "Despliega los accesos a su perfil y a la configuración del sistema.",
+        },
+      },
+      {
+        element: '[data-tour="nav-accesos"]',
+        popover: {
+          title: "Accesos",
+          description: "Según sus permisos, permite administrar usuarios y roles.",
+        },
+      },
+      {
+        element: '[data-tour="nav-actividad"]',
+        popover: {
+          title: "Actividad",
+          description: "Según sus permisos, despliega la bitácora y el historial de búsquedas.",
+        },
+      },
+      {
+        element: '[data-tour="nav-notificaciones"]',
+        popover: {
+          title: "Notificaciones",
+          description: "La campana abre las notificaciones de seguridad; esta opción está disponible para administración.",
+        },
+      },
+      {
+        element: '[data-tour="nav-tema"]',
+        popover: {
+          title: "Cambiar tema",
+          description: "Alterna entre la apariencia clara y la oscura.",
+        },
+      },
+      {
+        element: '[data-tour="nav-salir"]',
+        popover: {
+          title: "Cerrar sesión",
+          description: "Termina su sesión de forma segura.",
+        },
+      },
+      {
+        element: '[data-tour="nav-menu-toggle"]',
+        popover: {
+          title: "Menú adaptable",
+          description: "En pantallas pequeñas, abre o cierra los enlaces de navegación.",
+        },
+      },
+      {
+        element: '[data-tour="dashboard-intro"]',
+        popover: {
+          title: "Resumen de la operación",
+          description: "Este panel reúne los datos del catálogo de la aplicación y las existencias de la copia DBISAM, en secciones separadas.",
+        },
+      },
+      {
+        element: '[data-tour="dashboard-acciones"]',
+        popover: {
+          title: "Acciones y ayuda",
+          description: "Busque o cargue catálogos según sus permisos. Este botón vuelve a iniciar esta guía.",
+        },
+      },
+      {
+        element: '[data-tour="dashboard-catalogo"]',
+        popover: {
+          title: "Catálogo comercial",
+          description: "Estos indicadores resumen los productos, proveedores y catálogos procesados por la aplicación.",
+        },
+      },
+      {
+        element: '[data-tour="dashboard-inventario"]',
+        popover: {
+          title: "Inventario externo",
+          description: "Muestra referencias, unidades registradas y cobertura de existencias de la copia DBISAM. Una fila faltante no equivale a stock cero; la copia no informa una fecha de sincronización verificable.",
+        },
+      },
+      {
+        element: '[data-tour="dashboard-db-pastel-stock"]',
+        popover: {
+          title: "Productos con mayor existencia",
+          description: "El pastel compara hasta cinco productos y agrega el resto como “Otros productos”. La leyenda muestra código, unidades y porcentaje sobre las existencias positivas.",
+        },
+      },
+      {
+        element: '[data-tour="dashboard-db-cobertura"]',
+        popover: {
+          title: "Cobertura del registro",
+          description: "La dona compara referencias con una fila de existencia contra las que no la tienen. La ausencia de fila no significa stock cero.",
+        },
+      },
+      {
+        element: '[data-tour="dashboard-grafica"]',
+        popover: {
+          title: "Actividad de cargas",
+          description: "Consulte cuántos catálogos se procesaron por día durante los últimos 30 días.",
+        },
+      },
+    ],
     login: [
       {
         element: '[data-tour="login-usuario"]',

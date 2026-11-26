@@ -18,6 +18,67 @@ def test_carga_catalogo_y_distingue_existencia_faltante(datos_chat_dbisam):
     assert por_codigo["C-3"]["stock"] == 0.0
 
 
+def test_resumen_dashboard_incluye_cobertura_y_limites_de_la_copia(
+    datos_chat_dbisam,
+):
+    resumen = chat_dbisam.obtener_resumen_dashboard()
+
+    assert resumen["productos_catalogo"] == 3
+    assert resumen["productos_con_existencia"] == 2
+    assert resumen["productos_sin_fila_existencia"] == 1
+    assert resumen["unidades_registradas"] == 7.0
+    assert resumen["unidades_positivas_registradas"] == 7.0
+    assert resumen["productos_mayor_existencia"] == [
+        {"nombre": "Martillo", "codigo": "A-1", "unidades": 7.0}
+    ]
+    assert resumen["deposito"] == "01"
+    assert resumen["fuente"] == chat_dbisam.ETIQUETA_FUENTE
+    assert resumen["fecha_actualizacion"] is None
+
+
+def test_resumen_dashboard_grafica_cinco_mayores_y_agrega_otros(monkeypatch):
+    productos = [
+        {
+            "codigo": f"P-{indice}",
+            "nombre": f"Producto {indice}",
+            "marca": "",
+            "stock": existencia,
+        }
+        for indice, existencia in enumerate(
+            [70.0, 60.0, 50.0, 40.0, 30.0, 20.0, 10.0, 0.0, -2.0],
+            start=1,
+        )
+    ]
+    monkeypatch.setattr(
+        chat_dbisam,
+        "_cargar_datos",
+        lambda: {
+            "productos": productos,
+            "resumen": {
+                "productos_catalogo": len(productos),
+                "productos_con_existencia": len(productos) - 1,
+                "productos_sin_fila_existencia": 1,
+                "unidades_registradas": 278.0,
+            },
+            "deposito": "01",
+            "corte": "Copia DBISAM de pruebas · tabla SinvDep",
+        },
+    )
+
+    resumen = chat_dbisam.obtener_resumen_dashboard()
+
+    assert resumen["unidades_positivas_registradas"] == 280.0
+    assert [
+        producto["codigo"]
+        for producto in resumen["productos_mayor_existencia"][:5]
+    ] == ["P-1", "P-2", "P-3", "P-4", "P-5"]
+    assert resumen["productos_mayor_existencia"][-1] == {
+        "nombre": "Otros productos",
+        "codigo": None,
+        "unidades": 30.0,
+    }
+
+
 def test_consulta_producto_sin_fila_no_infiere_stock_cero(datos_chat_dbisam):
     resultado = chat_dbisam.responder("¿Cuánto stock queda del B-2?")
 

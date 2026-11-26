@@ -11,21 +11,24 @@
 <div class="cuenta-pagina dashboard-pagina" id="dashboard">
   <header class="cuenta-cabecera dashboard__cabecera">
     <div>
-      <h1>Dashboard</h1>
-      <p>Resumen del catálogo comercial y de las cargas recientes.</p>
+      <h1 data-tour="dashboard-intro">Dashboard</h1>
+      <p>Resumen del catálogo comercial y las existencias del sistema externo.</p>
     </div>
-    <div class="dashboard__acciones">
+    <div class="dashboard__acciones" data-tour="dashboard-acciones">
       <a class="btn-fipca" href="/search">Buscar en el catálogo</a>
       {% if 'catalogos:ingestar' in usuario.permisos %}
       <a class="btn-fipca btn-fipca--fantasma" href="/search">Cargar catálogos</a>
       {% endif %}
+      {% set tour_name = 'dashboard' %}
+      {% include "_tour_button.html" %}
     </div>
   </header>
 
   <div class="cuenta-aviso dashboard__aviso" id="dashboard-aviso"
        role="alert" aria-live="assertive" hidden></div>
 
-  <section class="dashboard__metricas" aria-label="Indicadores del catálogo">
+  <section class="dashboard__metricas" aria-label="Indicadores del catálogo"
+           data-tour="dashboard-catalogo">
     <article class="dashboard__tarjeta">
       <span class="dashboard__tarjeta-etiqueta">Productos activos</span>
       <strong class="dashboard__tarjeta-valor" id="dashboard-productos">—</strong>
@@ -44,7 +47,108 @@
   </section>
 
   <section class="cuenta-seccion dashboard__seccion"
-           aria-labelledby="dashboard-grafica-titulo">
+           aria-labelledby="dashboard-db-title"
+           data-tour="dashboard-inventario">
+    <div class="cuenta-seccion__cabecera">
+      <h2 id="dashboard-db-title">Inventario del sistema externo</h2>
+      <p>Existencias registradas en la copia DBISAM de solo lectura.</p>
+    </div>
+    <p class="dashboard__estado" id="dashboard-db-estado"
+       role="status" aria-live="polite">Cargando resumen del inventario externo…</p>
+    <div class="cuenta-aviso dashboard__aviso" id="dashboard-db-aviso"
+         role="alert" aria-live="assertive" hidden></div>
+    <section class="dashboard__metricas" id="dashboard-db-metricas"
+             aria-label="Indicadores de la copia DBISAM" hidden>
+      <article class="dashboard__tarjeta">
+        <span class="dashboard__tarjeta-etiqueta">Productos en catálogo</span>
+        <strong class="dashboard__tarjeta-valor" id="dashboard-db-productos">—</strong>
+        <span class="dashboard__tarjeta-nota">Referencias de Sinventario</span>
+      </article>
+      <article class="dashboard__tarjeta">
+        <span class="dashboard__tarjeta-etiqueta">Unidades registradas</span>
+        <strong class="dashboard__tarjeta-valor" id="dashboard-db-unidades">—</strong>
+        <span class="dashboard__tarjeta-nota">Suma de existencias en SinvDep</span>
+      </article>
+      <article class="dashboard__tarjeta">
+        <span class="dashboard__tarjeta-etiqueta">Con existencia registrada</span>
+        <strong class="dashboard__tarjeta-valor" id="dashboard-db-con-existencia">—</strong>
+        <span class="dashboard__tarjeta-nota">Productos con fila en SinvDep</span>
+      </article>
+      <article class="dashboard__tarjeta">
+        <span class="dashboard__tarjeta-etiqueta">Sin fila de existencia</span>
+        <strong class="dashboard__tarjeta-valor" id="dashboard-db-sin-fila">—</strong>
+        <span class="dashboard__tarjeta-nota">No significa stock cero</span>
+      </article>
+    </section>
+    <div class="dashboard__dbisam-metadatos" id="dashboard-db-metadatos" hidden>
+      <p><strong>Fuente:</strong> <span id="dashboard-db-fuente"></span></p>
+      <p><strong>Alcance:</strong> <span id="dashboard-db-corte"></span></p>
+      <p><strong>Depósito:</strong> <span id="dashboard-db-deposito"></span></p>
+      <p><strong>Sincronización:</strong> <span id="dashboard-db-actualizacion"></span></p>
+      <p class="dashboard__dbisam-nota">
+        La copia no se consulta en tiempo real. Una fila faltante no se interpreta
+        como cero unidades.
+      </p>
+    </div>
+    <div class="dashboard__graficas-inventario" id="dashboard-db-graficas" hidden>
+      <figure class="dashboard__grafica-inventario"
+              aria-labelledby="dashboard-db-stock-titulo"
+              aria-describedby="dashboard-db-stock-descripcion"
+              data-tour="dashboard-db-pastel-stock">
+        <figcaption class="dashboard__grafica-cabecera">
+          <h3 id="dashboard-db-stock-titulo">Productos con mayor existencia</h3>
+          <p id="dashboard-db-stock-descripcion">
+            Participación sobre las unidades positivas registradas. El gráfico
+            incluye “Otros productos” cuando hay más de cinco referencias.
+            Se excluyen cantidades cero o negativas y productos sin fila.
+          </p>
+        </figcaption>
+        <div class="dashboard__grafica-contenido"
+             id="dashboard-db-stock-contenido">
+          <div class="dashboard__pastel" id="dashboard-db-stock-pastel"></div>
+          <ul class="dashboard__leyenda" id="dashboard-db-stock-leyenda"
+              aria-label="Leyenda de existencias por producto"></ul>
+        </div>
+        <p class="dashboard__detalle-grafica" id="dashboard-db-stock-detalle"
+           role="status" aria-live="polite" hidden></p>
+        <p class="dashboard__vacio" id="dashboard-db-stock-vacio" hidden>
+          No hay existencias positivas para graficar.
+        </p>
+      </figure>
+
+      <figure class="dashboard__grafica-inventario"
+              aria-labelledby="dashboard-db-cobertura-titulo"
+              aria-describedby="dashboard-db-cobertura-descripcion"
+              data-tour="dashboard-db-cobertura">
+        <figcaption class="dashboard__grafica-cabecera">
+          <h3 id="dashboard-db-cobertura-titulo">Cobertura del registro</h3>
+          <p id="dashboard-db-cobertura-descripcion">
+            Productos con fila de existencia frente a productos sin fila.
+            La ausencia de una fila no significa cero unidades.
+          </p>
+        </figcaption>
+        <div class="dashboard__grafica-contenido"
+             id="dashboard-db-cobertura-contenido">
+          <div class="dashboard__pastel dashboard__pastel--dona"
+               id="dashboard-db-cobertura-pastel">
+            <span class="dashboard__pastel-centro"
+                  id="dashboard-db-cobertura-centro"></span>
+          </div>
+          <ul class="dashboard__leyenda" id="dashboard-db-cobertura-leyenda"
+              aria-label="Leyenda de cobertura del registro"></ul>
+        </div>
+        <p class="dashboard__detalle-grafica" id="dashboard-db-cobertura-detalle"
+           role="status" aria-live="polite" hidden></p>
+        <p class="dashboard__vacio" id="dashboard-db-cobertura-vacio" hidden>
+          No hay productos para mostrar la cobertura.
+        </p>
+      </figure>
+    </div>
+  </section>
+
+  <section class="cuenta-seccion dashboard__seccion"
+           aria-labelledby="dashboard-grafica-titulo"
+           data-tour="dashboard-grafica">
     <div class="cuenta-seccion__cabecera">
       <h2 id="dashboard-grafica-titulo">Actividad de cargas</h2>
       <p>Cantidad de catálogos procesados por día durante los últimos 30 días.</p>
@@ -60,36 +164,6 @@
     </p>
   </section>
 
-  <section class="cuenta-seccion dashboard__seccion"
-           aria-labelledby="dashboard-recientes-titulo">
-    <div class="cuenta-seccion__cabecera dashboard__recientes-cabecera">
-      <div>
-        <h2 id="dashboard-recientes-titulo">Cargas recientes</h2>
-        <p>Los cinco catálogos procesados más recientemente.</p>
-      </div>
-      <a class="btn-fipca btn-fipca--fantasma" href="/search">Ver catálogo</a>
-    </div>
-    <p class="dashboard__estado" id="dashboard-recientes-estado"
-       role="status" aria-live="polite">Cargando cargas recientes…</p>
-    <div class="dashboard__tabla-contenedor" id="dashboard-recientes-contenedor" hidden>
-      <table class="dashboard__tabla">
-        <thead>
-          <tr>
-            <th scope="col">Archivo</th>
-            <th scope="col">Proveedor</th>
-            <th scope="col">Fecha</th>
-            <th scope="col">Estado</th>
-            <th scope="col">Filas OK</th>
-            <th scope="col">Filas con error</th>
-          </tr>
-        </thead>
-        <tbody id="dashboard-recientes"></tbody>
-      </table>
-    </div>
-    <p class="dashboard__vacio" id="dashboard-recientes-vacio" hidden>
-      Todavía no hay catálogos procesados.
-    </p>
-  </section>
 </div>
 {% endblock %}
 
