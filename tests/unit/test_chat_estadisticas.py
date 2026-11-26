@@ -23,6 +23,32 @@ def test_estadisticas_de_existencias_muestran_cobertura_y_fuente(
     assert "no se interpreta como existencia cero" in informe["descripcion"]
 
 
+@pytest.mark.parametrize(
+    "pregunta",
+    ["¿Cuántos productos tenemos?", "Dame un resumen del inventario"],
+)
+def test_resumen_de_catalogo_muestra_detalles_en_chat_y_pdf(
+    datos_chat_dbisam, pregunta
+):
+    informe = chat_estadisticas.generar_estadisticas(pregunta)
+    detalles = {fila["nombre"]: fila["valor"] for fila in informe["detalles"]}
+
+    assert informe["detalle_titulo"] == "Cobertura del catálogo"
+    assert detalles == {
+        "Productos en catálogo": "3",
+        "Con existencia registrada": "2",
+        "Sin fila de existencia": "1",
+    }
+
+    archivo = chat_estadisticas.generar_pdf(informe)
+    with fitz.open(stream=archivo, filetype="pdf") as documento:
+        texto = "\n".join(pagina.get_text() for pagina in documento)
+        assert "Productos en catálogo" in texto
+        assert "Con existencia registrada" in texto
+        assert "Cobertura del catálogo" not in texto
+        assert "No hay registros para mostrar en este corte." not in texto
+
+
 def test_estadisticas_de_producto_no_inventan_minimos_ni_ventas(
     datos_chat_dbisam,
 ):
@@ -112,7 +138,7 @@ def test_pdf_admite_el_nombre_largo_de_la_marca(datos_chat_dbisam):
         assert "7 unidades" in texto
 
 
-def test_pdf_incluye_todos_los_detalles_en_varias_paginas():
+def test_pdf_muestra_leyenda_sin_tabla_de_detalles():
     informe = {
         "titulo": "Existencias registradas: ESTANTE DE ALUMINIO PASILLO 1",
         "pregunta": "¿Cuánto stock tiene la marca FuerzaPro?",
@@ -164,10 +190,20 @@ def test_pdf_incluye_todos_los_detalles_en_varias_paginas():
 
     with fitz.open(stream=archivo, filetype="pdf") as documento:
         texto = "\n".join(pagina.get_text() for pagina in documento)
-        assert len(documento) > 1
+        texto_primera_pagina = documento[0].get_text()
+        assert len(documento) == 1
         assert "Existencias registradas: ESTANTE DE ALUMINIO PASILLO 1" in texto
         assert "Gráfico de barras (10 mayores)" in texto
+        assert "Leyenda del gráfico" in texto_primera_pagina
+        assert "Producto 40: 40 unidades" in texto_primera_pagina
+        assert "Producto 31: 31 unidades" in texto_primera_pagina
         assert "ESTANTE DE ALUMINIO" in texto
-        assert "MODULO" in texto
-        assert "Producto 40" in texto
-        assert "40 unidades" in texto
+        assert "Producto 01" not in texto
+        assert "MODULO" not in texto
+        assert "Cada color representa el producto identificado en la leyenda." in texto
+        colores_relleno = {
+            tuple(dibujo["fill"])
+            for dibujo in documento[0].get_drawings()
+            if dibujo["fill"] is not None
+        }
+        assert len(colores_relleno) >= 10

@@ -521,6 +521,11 @@
     "#6b46c1",
     "#b45309",
     "#2f6b4f",
+    "#d946ef",
+    "#e11d48",
+    "#0891b2",
+    "#65a30d",
+    "#ea580c",
   ];
 
   function crearElementoSvg(nombre, atributos, texto) {
@@ -601,6 +606,9 @@
       var anchoPrimario = (punto.valor / maximo) * anchoPlot;
       var anchoSecundario =
         ((punto.valor_secundario || 0) / maximo) * anchoPlot;
+      var colorBarra = apilado
+        ? coloresGraficos[0]
+        : coloresGraficos[indice % coloresGraficos.length];
       svg.appendChild(
         crearElementoSvg(
           "text",
@@ -622,7 +630,7 @@
           width: anchoPrimario,
           height: 22,
           rx: 3,
-          fill: coloresGraficos[0],
+          fill: colorBarra,
         })
       );
       if (apilado && anchoSecundario > 0) {
@@ -662,6 +670,20 @@
         { color: coloresGraficos[0], texto: "Stock actual" },
         { color: coloresGraficos[2], texto: "Faltante para el mínimo" },
       ]);
+    } else {
+      agregarLeyendaGrafico(
+        figura,
+        valores.map(function (punto, indice) {
+          return {
+            color: coloresGraficos[indice % coloresGraficos.length],
+            texto:
+              punto.etiqueta +
+              ": " +
+              punto.valor.toLocaleString("es-VE") +
+              " unidades",
+          };
+        })
+      );
     }
   }
 
@@ -765,6 +787,7 @@
 
   function dibujarGraficoPareto(svg, grafico, figura) {
     var valores = grafico.valores || [];
+    var colorLinea = "var(--texto)";
     var ancho = 680;
     var alto = 320;
     var izquierda = 54;
@@ -835,7 +858,7 @@
           width: anchoBarra,
           height: alturaBarra,
           rx: 3,
-          fill: coloresGraficos[0],
+          fill: coloresGraficos[indice % coloresGraficos.length],
         })
       );
       svg.appendChild(
@@ -882,7 +905,7 @@
         crearElementoSvg("polyline", {
           points: puntosLinea.join(" "),
           fill: "none",
-          stroke: coloresGraficos[2],
+          stroke: colorLinea,
           "stroke-width": 3,
           "stroke-linecap": "round",
           "stroke-linejoin": "round",
@@ -895,32 +918,28 @@
             cx: coordenadas[0],
             cy: coordenadas[1],
             r: 4,
-            fill: coloresGraficos[2],
+            fill: colorLinea,
           })
         );
       });
     }
     svg.setAttribute("viewBox", "0 0 " + ancho + " " + alto);
     svg.setAttribute("height", String(alto));
-    agregarLeyendaGrafico(figura, [
-      { color: coloresGraficos[0], texto: "Unidades vendidas" },
-      { color: coloresGraficos[2], texto: "Porcentaje acumulado" },
-    ]);
-    agregarLeyendaGrafico(
-      figura,
-      valores.map(function (punto, indice) {
-        return {
-          color: coloresGraficos[indice % coloresGraficos.length],
-          texto:
-            punto.etiqueta +
-            ": " +
-            punto.valor.toLocaleString("es-VE") +
-            " unidades, " +
-            ((punto.acumulado || 0) * 100).toFixed(1) +
-            "% acumulado",
-        };
-      })
-    );
+    var elementosLeyenda = valores.map(function (punto, indice) {
+      return {
+        color: coloresGraficos[indice % coloresGraficos.length],
+        texto:
+          punto.etiqueta +
+          ": " +
+          punto.valor.toLocaleString("es-VE") +
+          " unidades",
+      };
+    });
+    elementosLeyenda.push({
+      color: colorLinea,
+      texto: "Línea: porcentaje acumulado",
+    });
+    agregarLeyendaGrafico(figura, elementosLeyenda);
   }
 
   function crearGrafico(informe) {
@@ -1053,7 +1072,8 @@
       "El resultado incluye " +
       informe.detalles.length +
       " productos y es demasiado extenso para mostrarlo en el chat. " +
-      "Descargue el informe PDF para consultar las cantidades y el detalle completo.";
+      "Descargue el informe PDF para consultar el gráfico y la leyenda " +
+      "de productos destacados.";
     panel.appendChild(aviso);
 
     agregarControlDescargaEstadisticas(panel, pregunta);
@@ -1109,55 +1129,6 @@
 
     var grafico = crearGrafico(informe);
     if (grafico) panel.appendChild(grafico);
-
-    var tituloDetalles = document.createElement("h4");
-    tituloDetalles.className = "chat__estadisticas-subtitulo";
-    tituloDetalles.textContent = informe.detalle_titulo;
-    panel.appendChild(tituloDetalles);
-
-    var detalles = informe.detalles || [];
-    if (detalles.length) {
-      var tablaContenedor = document.createElement("div");
-      tablaContenedor.className = "chat__estadisticas-tabla-contenedor";
-      var tabla = document.createElement("table");
-      tabla.className = "chat__estadisticas-tabla";
-      var caption = document.createElement("caption");
-      caption.className = "visually-hidden";
-      caption.textContent = informe.detalle_titulo;
-      tabla.appendChild(caption);
-
-      var encabezado = document.createElement("thead");
-      var filaEncabezado = document.createElement("tr");
-      ["Producto", "Valor", "Detalle"].forEach(function (texto) {
-        var celda = document.createElement("th");
-        celda.scope = "col";
-        celda.textContent = texto;
-        filaEncabezado.appendChild(celda);
-      });
-      encabezado.appendChild(filaEncabezado);
-      tabla.appendChild(encabezado);
-
-      var cuerpo = document.createElement("tbody");
-      detalles.forEach(function (detalle) {
-        var fila = document.createElement("tr");
-        [detalle.nombre, detalle.valor, detalle.descripcion || "—"].forEach(
-          function (texto) {
-            var celda = document.createElement("td");
-            celda.textContent = texto;
-            fila.appendChild(celda);
-          }
-        );
-        cuerpo.appendChild(fila);
-      });
-      tabla.appendChild(cuerpo);
-      tablaContenedor.appendChild(tabla);
-      panel.appendChild(tablaContenedor);
-    } else {
-      var sinDetalles = document.createElement("p");
-      sinDetalles.className = "chat__estadisticas-sin-detalles";
-      sinDetalles.textContent = "No hay registros para mostrar en este corte.";
-      panel.appendChild(sinDetalles);
-    }
 
     var fuente = document.createElement("p");
     fuente.className = "chat__estadisticas-fuente";

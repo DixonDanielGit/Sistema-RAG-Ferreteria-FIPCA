@@ -704,6 +704,8 @@ def _reporte_dbisam(
     resumen = datos["resumen"]
     clave = deteccion.clave
     productos_detalle: list[dict[str, Any]] = []
+    detalle_titulo = "Productos considerados"
+    detalles_resumen: list[dict[str, str]] | None = None
 
     if clave == "stock_producto":
         producto = deteccion.producto
@@ -822,6 +824,7 @@ def _reporte_dbisam(
             ),
         ]
     elif clave in {"cantidad_productos", "resumen_inventario"}:
+        detalle_titulo = "Cobertura del catálogo"
         titulo = (
             "Resumen del catálogo"
             if clave == "resumen_inventario"
@@ -849,6 +852,23 @@ def _reporte_dbisam(
                 "No se interpreta como cero unidades.",
             ),
         ]
+        detalles_resumen = [
+            _detalle(
+                "Productos en catálogo",
+                str(resumen["productos_catalogo"]),
+                "Registros leídos de Sinventario.",
+            ),
+            _detalle(
+                "Con existencia registrada",
+                str(resumen["productos_con_existencia"]),
+                "Productos con fila en SinvDep.",
+            ),
+            _detalle(
+                "Sin fila de existencia",
+                str(resumen["productos_sin_fila_existencia"]),
+                "No se interpreta como cero unidades.",
+            ),
+        ]
     else:
         raise ValueError("No hay estadísticas disponibles para esta pregunta.")
 
@@ -871,16 +891,20 @@ def _reporte_dbisam(
         ),
         lectura=lectura,
         indicadores=indicadores,
-        detalle_titulo="Productos considerados",
-        detalles=[
-            _detalle(
-                producto["nombre"],
-                f"{producto['stock']:g} unidades",
-                f"Código: {producto['codigo']} · "
-                f"Marca: {producto['marca'] or 'Sin marca registrada'}",
-            )
-            for producto in productos_detalle
-        ],
+        detalle_titulo=detalle_titulo,
+        detalles=(
+            detalles_resumen
+            if detalles_resumen is not None
+            else [
+                _detalle(
+                    producto["nombre"],
+                    f"{producto['stock']:g} unidades",
+                    f"Código: {producto['codigo']} · "
+                    f"Marca: {producto['marca'] or 'Sin marca registrada'}",
+                )
+                for producto in productos_detalle
+            ]
+        ),
         grafico=grafico,
     )
 
@@ -959,121 +983,6 @@ def _insertar_texto_ajustado_pdf(
     raise ValueError("No se pudo ajustar el texto en el informe PDF.")
 
 
-def _preparar_fila_pdf(
-    fila: dict[str, str],
-) -> tuple[list[tuple[float, float, list[str], str, float]], float]:
-    columnas = [
-        (50.0, 303.0, fila["nombre"], "helv", 8.0),
-        (310.0, 405.0, fila["valor"], "hebo", 8.0),
-        (410.0, 545.0, fila["descripcion"], "helv", 7.0),
-    ]
-    celdas = [
-        (
-            x0,
-            x1,
-            _lineas_texto_pdf(texto, x1 - x0, fuente, tamano),
-            fuente,
-            tamano,
-        )
-        for x0, x1, texto, fuente, tamano in columnas
-    ]
-    cantidad_lineas = max(len(lineas) for _, _, lineas, _, _ in celdas)
-    alto = max(30.0, cantidad_lineas * 18 + 6)
-    return celdas, alto
-
-
-def _dibujar_fila_pdf(
-    pagina: fitz.Page,
-    y: float,
-    celdas: list[tuple[float, float, list[str], str, float]],
-    alto: float,
-    tinta: tuple[float, float, float],
-    borde: tuple[float, float, float],
-) -> None:
-    pagina.draw_line(
-        fitz.Point(48, y + alto),
-        fitz.Point(547, y + alto),
-        color=borde,
-        width=0.5,
-    )
-    for x0, x1, lineas, fuente, tamano in celdas:
-        resultado = pagina.insert_textbox(
-            fitz.Rect(x0, y + 3, x1, y + alto - 3),
-            "\n".join(lineas),
-            fontname=fuente,
-            fontsize=tamano,
-            color=tinta,
-        )
-        if resultado < 0:
-            raise ValueError("No se pudo ajustar un detalle en el informe PDF.")
-
-
-def _dibujar_encabezado_detalles(
-    pagina: fitz.Page,
-    titulo: str,
-    y: float,
-    tinta: tuple[float, float, float],
-    borde: tuple[float, float, float],
-) -> float:
-    pagina.insert_text(
-        (48, y),
-        titulo,
-        fontname="hebo",
-        fontsize=10,
-        color=tinta,
-    )
-    y_encabezado = y + 17
-    for x, texto in ((50, "Producto"), (310, "Cantidad"), (410, "Referencia")):
-        pagina.insert_text(
-            (x, y_encabezado),
-            texto,
-            fontname="hebo",
-            fontsize=7.5,
-            color=tinta,
-        )
-    pagina.draw_line(
-        fitz.Point(48, y_encabezado + 4),
-        fitz.Point(547, y_encabezado + 4),
-        color=borde,
-        width=0.7,
-    )
-    return y_encabezado + 8
-
-
-def _nueva_pagina_detalles(
-    documento: fitz.Document,
-    informe: dict[str, Any],
-    azul: tuple[float, float, float],
-    tinta: tuple[float, float, float],
-    borde: tuple[float, float, float],
-) -> tuple[fitz.Page, float]:
-    pagina = documento.new_page(width=595, height=842)
-    pagina.draw_rect(fitz.Rect(0, 0, 595, 9), color=None, fill=azul)
-    pagina.insert_text(
-        (48, 42),
-        "FIPCA FERRETERIA  |  CONTINUACION DEL INFORME",
-        fontname="hebo",
-        fontsize=9,
-        color=azul,
-    )
-    _insertar_texto_ajustado_pdf(
-        pagina,
-        fitz.Rect(48, 52, 547, 73),
-        informe["titulo"],
-        "helv",
-        8.5,
-        tinta,
-    )
-    y = _dibujar_encabezado_detalles(
-        pagina,
-        "Productos considerados (continuación)",
-        88,
-        tinta,
-        borde,
-    )
-    return pagina, y
-
-
 def _dibujar_pie_pdf(
     pagina: fitz.Page,
     informe: dict[str, Any],
@@ -1095,11 +1004,16 @@ def generar_pdf(informe: dict[str, Any]) -> bytes:
     suave = (0.95, 0.96, 0.98)
     borde = (0.83, 0.86, 0.91)
     colores = [
-        (0.15, 0.39, 0.92),
-        (0.17, 0.62, 0.68),
-        (0.42, 0.27, 0.76),
-        (0.84, 0.47, 0.16),
-        (0.18, 0.48, 0.34),
+        (0.145, 0.388, 0.922),
+        (0.173, 0.714, 0.784),
+        (0.420, 0.275, 0.757),
+        (0.706, 0.325, 0.035),
+        (0.184, 0.420, 0.310),
+        (0.851, 0.275, 0.937),
+        (0.882, 0.114, 0.282),
+        (0.031, 0.569, 0.698),
+        (0.396, 0.639, 0.051),
+        (0.918, 0.345, 0.047),
     ]
 
     pagina.draw_rect(fitz.Rect(0, 0, 595, 9), color=None, fill=azul)
@@ -1202,9 +1116,14 @@ def generar_pdf(informe: dict[str, Any]) -> bytes:
             fontsize=10,
             color=tinta,
         )
+        descripcion_grafico = grafico["descripcion"]
+        if grafico["tipo"] == "barras":
+            descripcion_grafico += (
+                " Cada color tiene su nombre en la leyenda inferior."
+            )
         pagina.insert_textbox(
-            fitz.Rect(48, y_contenido + 4, 547, y_contenido + 20),
-            grafico["descripcion"],
+            fitz.Rect(48, y_contenido + 4, 547, y_contenido + 25),
+            descripcion_grafico,
             fontname="helv",
             fontsize=7.5,
             color=(0.31, 0.35, 0.42),
@@ -1212,12 +1131,19 @@ def generar_pdf(informe: dict[str, Any]) -> bytes:
         _dibujar_grafico_pdf(
             pagina,
             grafico,
-            fitz.Rect(48, y_contenido + 22, 547, y_contenido + 145),
+            fitz.Rect(48, y_contenido + 27, 547, y_contenido + 150),
             colores,
             tinta,
             borde,
         )
-        y_contenido += 158
+        y_contenido += 163
+        y_contenido = _dibujar_leyenda_grafico_pdf(
+            pagina,
+            grafico,
+            y_contenido,
+            colores,
+            tinta,
+        )
 
     pagina.insert_text(
         (48, y_contenido),
@@ -1235,37 +1161,6 @@ def generar_pdf(informe: dict[str, Any]) -> bytes:
     )
     y_contenido += 60
 
-    y = _dibujar_encabezado_detalles(
-        pagina,
-        informe["detalle_titulo"],
-        y_contenido,
-        tinta,
-        borde,
-    )
-    detalles = informe["detalles"]
-    if not detalles:
-        pagina.insert_text(
-            (50, y + 12),
-            "No hay registros para mostrar en este corte.",
-            fontname="helv",
-            fontsize=8,
-            color=tinta,
-        )
-    for fila in detalles:
-        celdas, alto = _preparar_fila_pdf(fila)
-        if y + alto > 780:
-            pagina, y = _nueva_pagina_detalles(
-                documento,
-                informe,
-                azul,
-                tinta,
-                borde,
-            )
-        if y + alto > 780:
-            raise ValueError("Un detalle excede el espacio disponible del PDF.")
-        _dibujar_fila_pdf(pagina, y, celdas, alto, tinta, borde)
-        y += alto
-
     for pagina in documento:
         _dibujar_pie_pdf(pagina, informe)
 
@@ -1275,7 +1170,315 @@ def generar_pdf(informe: dict[str, Any]) -> bytes:
     return salida.getvalue()
 
 
+def _dibujar_leyenda_grafico_pdf(
+    pagina: fitz.Page,
+    grafico: dict[str, Any],
+    y: int,
+    colores: list[tuple[float, float, float]],
+    tinta: tuple[float, float, float],
+) -> int:
+    tipo = grafico["tipo"]
+    valores = grafico["valores"]
+    elementos: list[tuple[tuple[float, float, float], str]] = []
+    if tipo == "barras":
+        elementos = [
+            (
+                colores[indice % len(colores)],
+                f"{punto['etiqueta']}: {punto['valor']:g} unidades",
+            )
+            for indice, punto in enumerate(valores)
+        ]
+    elif tipo == "circular":
+        total = sum(punto["valor"] for punto in valores)
+        elementos = [
+            (
+                colores[indice % len(colores)],
+                f"{punto['etiqueta']}: {punto['valor']:g} "
+                f"({_porcentaje(punto['valor'], total)})",
+            )
+            for indice, punto in enumerate(valores)
+        ]
+    elif tipo == "barras_apiladas":
+        elementos = [
+            (colores[0], "Stock actual"),
+            (colores[3], "Faltante para el mínimo"),
+        ]
+    elif tipo == "pareto":
+        elementos = [
+            (
+                colores[indice % len(colores)],
+                f"{punto['etiqueta']}: {punto['valor']:g} unidades, "
+                f"{punto['acumulado'] * 100:.1f}% acumulado",
+            )
+            for indice, punto in enumerate(valores)
+        ]
+        elementos.append((tinta, "Línea: porcentaje acumulado"))
+    if not elementos:
+        return y
+
+    lineas_elementos = [
+        _lineas_texto_pdf(texto, 234, "helv", 6.5)
+        for _, texto in elementos
+    ]
+    pagina.insert_text(
+        (48, y + 8),
+        "Leyenda del gráfico",
+        fontname="hebo",
+        fontsize=7.5,
+        color=tinta,
+    )
+    filas = (len(elementos) + 1) // 2
+    alturas_filas = []
+    for fila in range(filas):
+        indices = [fila, fila + filas]
+        cantidad_lineas = max(
+            (
+                len(lineas_elementos[indice])
+                for indice in indices
+                if indice < len(elementos)
+            ),
+            default=1,
+        )
+        alturas_filas.append(max(18, cantidad_lineas * 8 + 2))
+    desplazamientos = [sum(alturas_filas[:fila]) for fila in range(filas)]
+    for indice, (color, texto) in enumerate(elementos):
+        columna = indice // filas
+        fila = indice % filas
+        x = 48 + columna * 250
+        y_fila = y + 13 + desplazamientos[fila]
+        pagina.draw_rect(
+            fitz.Rect(x, y_fila + 2, x + 8, y_fila + 10),
+            color=None,
+            fill=color,
+        )
+        pagina.insert_textbox(
+            fitz.Rect(
+                x + 12,
+                y_fila,
+                x + 246,
+                y_fila + alturas_filas[fila] - 1,
+            ),
+            "\n".join(lineas_elementos[indice]),
+            fontname="helv",
+            fontsize=6.5,
+            color=tinta,
+        )
+    return y + 14 + sum(alturas_filas)
+
+
 def _dibujar_grafico_pdf(
+    pagina: fitz.Page,
+    grafico: dict[str, Any],
+    area: fitz.Rect,
+    colores: list[tuple[float, float, float]],
+    tinta: tuple[float, float, float],
+    borde: tuple[float, float, float],
+) -> None:
+    valores = grafico["valores"]
+    if not valores:
+        return
+
+    tipo = grafico["tipo"]
+    if tipo == "circular":
+        centro = fitz.Point(area.x0 + 85, area.y0 + area.height / 2)
+        radio = min(53, area.height / 2 - 4)
+        total = sum(punto["valor"] for punto in valores)
+        angulo = -90.0
+        for indice, punto in enumerate(valores):
+            proporcion = punto["valor"] / total if total else 0
+            siguiente = angulo + proporcion * 360
+            pasos = max(3, int(proporcion * 48))
+            puntos = [centro]
+            for paso in range(pasos + 1):
+                theta = math.radians(
+                    angulo + (siguiente - angulo) * paso / pasos
+                )
+                puntos.append(
+                    fitz.Point(
+                        centro.x + radio * math.cos(theta),
+                        centro.y + radio * math.sin(theta),
+                    )
+                )
+            pagina.draw_polyline(
+                puntos,
+                color=(1, 1, 1),
+                fill=colores[indice % len(colores)],
+                width=0.6,
+                closePath=True,
+            )
+            angulo = siguiente
+        return
+
+    if tipo == "pareto":
+        izquierda = area.x0 + 22
+        derecha = area.x1 - 20
+        arriba = area.y0 + 8
+        abajo = area.y1 - 24
+        ancho = derecha - izquierda
+        alto = abajo - arriba
+        maximo = max(punto["valor"] for punto in valores) or 1
+        paso = ancho / len(valores)
+        puntos_linea = []
+        for marca in range(5):
+            fraccion = marca / 4
+            y = abajo - fraccion * alto
+            pagina.draw_line(
+                fitz.Point(izquierda, y),
+                fitz.Point(derecha, y),
+                color=borde,
+                width=0.4,
+            )
+            pagina.insert_text(
+                (area.x0, y + 2),
+                str(round(fraccion * maximo)),
+                fontname="helv",
+                fontsize=6,
+                color=tinta,
+            )
+            pagina.insert_text(
+                (derecha + 4, y + 2),
+                f"{int(fraccion * 100)}%",
+                fontname="helv",
+                fontsize=6,
+                color=tinta,
+            )
+        for indice, punto in enumerate(valores):
+            centro_x = izquierda + paso * (indice + 0.5)
+            alto_barra = (punto["valor"] / maximo) * alto
+            pagina.draw_rect(
+                fitz.Rect(
+                    centro_x - paso * 0.24,
+                    abajo - alto_barra,
+                    centro_x + paso * 0.24,
+                    abajo,
+                ),
+                color=None,
+                fill=colores[indice % len(colores)],
+            )
+            puntos_linea.append(
+                fitz.Point(
+                    centro_x,
+                    abajo - punto["acumulado"] * alto,
+                )
+            )
+            pagina.insert_textbox(
+                fitz.Rect(
+                    centro_x - paso / 2 + 1,
+                    abajo + 3,
+                    centro_x + paso / 2 - 1,
+                    area.y1,
+                ),
+                punto["etiqueta"][:15],
+                fontname="helv",
+                fontsize=5.5,
+                color=tinta,
+                align=1,
+            )
+        if len(puntos_linea) > 1:
+            pagina.draw_polyline(
+                puntos_linea,
+                color=tinta,
+                width=1.5,
+            )
+        for punto in puntos_linea:
+            pagina.draw_circle(
+                punto,
+                2.2,
+                color=tinta,
+                fill=tinta,
+            )
+        return
+
+    izquierda = area.x0 + 155
+    derecha = area.x1 - 30
+    arriba = area.y0 + 4
+    alto_fila = min(21, (area.height - 8) / len(valores))
+    maximo = max(
+        punto["valor"] + punto.get("valor_secundario", 0)
+        for punto in valores
+    ) or 1
+    ancho = derecha - izquierda
+    for indice, punto in enumerate(valores):
+        y = arriba + indice * alto_fila
+        color_barra = (
+            colores[indice % len(colores)]
+            if tipo == "barras"
+            else colores[0]
+        )
+        if tipo == "barras":
+            etiqueta = punto["etiqueta"]
+            if len(etiqueta) > 36:
+                etiqueta = etiqueta[:35] + "…"
+            pagina.draw_rect(
+                fitz.Rect(area.x0 + 1, y + 2, area.x0 + 9, y + 10),
+                color=None,
+                fill=color_barra,
+            )
+            pagina.insert_textbox(
+                fitz.Rect(area.x0 + 13, y, izquierda - 8, y + alto_fila - 1),
+                etiqueta,
+                fontname="helv",
+                fontsize=6.5,
+                color=tinta,
+                align=2,
+            )
+        else:
+            pagina.insert_textbox(
+                fitz.Rect(area.x0, y, izquierda - 8, y + alto_fila - 1),
+                punto["etiqueta"],
+                fontname="helv",
+                fontsize=6.5,
+                color=tinta,
+                align=2,
+            )
+        ancho_primario = punto["valor"] / maximo * ancho
+        pagina.draw_rect(
+            fitz.Rect(
+                izquierda,
+                y + 3,
+                izquierda + ancho_primario,
+                y + alto_fila - 3,
+            ),
+            color=None,
+            fill=color_barra,
+        )
+        if tipo == "barras_apiladas":
+            ancho_secundario = (
+                punto.get("valor_secundario", 0) / maximo * ancho
+            )
+            pagina.draw_rect(
+                fitz.Rect(
+                    izquierda + ancho_primario,
+                    y + 3,
+                    izquierda + ancho_primario + ancho_secundario,
+                    y + alto_fila - 3,
+                ),
+                color=None,
+                fill=colores[3],
+            )
+            etiqueta_valor = (
+                f"{punto['valor']} actual + "
+                f"{punto.get('valor_secundario', 0)} faltantes"
+            )
+        else:
+            etiqueta_valor = str(punto["valor"])
+        pagina.insert_text(
+            (
+                min(
+                    izquierda
+                    + ancho_primario
+                    + (ancho_secundario if tipo == "barras_apiladas" else 0)
+                    + 4,
+                    derecha - 24,
+                ),
+                y + alto_fila - 5,
+            ),
+            etiqueta_valor,
+            fontname="helv",
+            fontsize=6,
+            color=tinta,
+        )
+def _dibujar_grafico_pdf_legado(
     pagina: fitz.Page,
     grafico: dict[str, Any],
     area: fitz.Rect,
@@ -1436,14 +1639,37 @@ def _dibujar_grafico_pdf(
     ancho = derecha - izquierda
     for indice, punto in enumerate(valores):
         y = arriba + indice * alto_fila
-        pagina.insert_textbox(
-            fitz.Rect(area.x0, y, izquierda - 8, y + alto_fila - 1),
-            punto["etiqueta"],
-            fontname="helv",
-            fontsize=6.5,
-            color=tinta,
-            align=2,
+        color_barra = (
+            colores[indice % len(colores)]
+            if tipo == "barras"
+            else colores[0]
         )
+        if tipo == "barras":
+            etiqueta = punto["etiqueta"]
+            if len(etiqueta) > 36:
+                etiqueta = etiqueta[:35] + "…"
+            pagina.draw_rect(
+                fitz.Rect(area.x0 + 1, y + 2, area.x0 + 9, y + 10),
+                color=None,
+                fill=color_barra,
+            )
+            pagina.insert_textbox(
+                fitz.Rect(area.x0 + 13, y, izquierda - 8, y + alto_fila - 1),
+                etiqueta,
+                fontname="helv",
+                fontsize=6.5,
+                color=tinta,
+                align=2,
+            )
+        else:
+            pagina.insert_textbox(
+                fitz.Rect(area.x0, y, izquierda - 8, y + alto_fila - 1),
+                punto["etiqueta"],
+                fontname="helv",
+                fontsize=6.5,
+                color=tinta,
+                align=2,
+            )
         ancho_primario = punto["valor"] / maximo * ancho
         pagina.draw_rect(
             fitz.Rect(
@@ -1453,7 +1679,7 @@ def _dibujar_grafico_pdf(
                 y + alto_fila - 3,
             ),
             color=None,
-            fill=colores[0],
+            fill=color_barra,
         )
         if tipo == "barras_apiladas":
             ancho_secundario = (
@@ -1491,3 +1717,41 @@ def _dibujar_grafico_pdf(
             fontsize=6,
             color=tinta,
         )
+
+
+def _dibujar_leyenda_barras_pdf(
+    pagina: fitz.Page,
+    valores: list[dict[str, Any]],
+    y: int,
+    colores: list[tuple[float, float, float]],
+    tinta: tuple[float, float, float],
+) -> int:
+    if not valores:
+        return y
+
+    pagina.insert_text(
+        (48, y + 8),
+        "Leyenda por producto",
+        fontname="hebo",
+        fontsize=7.5,
+        color=tinta,
+    )
+    filas = (len(valores) + 1) // 2
+    for indice, punto in enumerate(valores):
+        columna = indice // filas
+        fila = indice % filas
+        x = 48 + columna * 250
+        y_fila = y + 13 + fila * 18
+        pagina.draw_rect(
+            fitz.Rect(x, y_fila + 2, x + 8, y_fila + 10),
+            color=None,
+            fill=colores[indice % len(colores)],
+        )
+        pagina.insert_textbox(
+            fitz.Rect(x + 12, y_fila, x + 246, y_fila + 17),
+            f"{punto['etiqueta']}: {punto['valor']} unidades",
+            fontname="helv",
+            fontsize=6.5,
+            color=tinta,
+        )
+    return y + 14 + filas * 18
