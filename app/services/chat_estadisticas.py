@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from io import BytesIO
 from typing import Any
 
@@ -37,6 +38,69 @@ def _detalle(
     }
 
 
+def _grafico(
+    tipo: str,
+    titulo: str,
+    descripcion: str,
+    valores: list[dict[str, Any]],
+) -> dict[str, Any] | None:
+    if not valores:
+        return None
+    return {
+        "tipo": tipo,
+        "titulo": titulo,
+        "descripcion": descripcion,
+        "valores": valores,
+    }
+
+
+def _puntos_grafico(
+    productos: list[dict[str, Any]],
+    campo: str,
+    *,
+    campo_secundario: str | None = None,
+) -> list[dict[str, Any]]:
+    puntos = []
+    for producto in productos:
+        valor = producto[campo]
+        secundario = (
+            producto[campo_secundario] if campo_secundario else None
+        )
+        if valor <= 0 and (secundario is None or secundario <= 0):
+            continue
+        punto = {
+            "etiqueta": producto["nombre"],
+            "valor": valor,
+        }
+        if secundario is not None:
+            punto["valor_secundario"] = secundario
+        puntos.append(punto)
+    return puntos
+
+
+def _grafico_pareto(
+    productos: list[dict[str, Any]], campo: str
+) -> list[dict[str, Any]]:
+    ordenados = sorted(
+        (producto for producto in productos if producto[campo] > 0),
+        key=lambda producto: producto[campo],
+        reverse=True,
+    )
+    total = sum(producto[campo] for producto in ordenados)
+    acumulado = 0
+    puntos = []
+    for producto in ordenados:
+        acumulado += producto[campo]
+        puntos.append(
+            {
+                "etiqueta": producto["nombre"],
+                "valor": producto[campo],
+                "acumulado": acumulado / total if total else 0,
+            }
+        )
+    return puntos
+
+
 def _reporte(
     pregunta: str,
     deteccion: DeteccionIntent,
@@ -48,6 +112,7 @@ def _reporte(
     indicadores: list[dict[str, str]],
     detalle_titulo: str,
     detalles: list[dict[str, str]],
+    grafico: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     return {
         "pregunta": pregunta,
@@ -60,6 +125,7 @@ def _reporte(
         "indicadores": indicadores,
         "detalle_titulo": detalle_titulo,
         "detalles": detalles,
+        "grafico": grafico,
     }
 
 
@@ -133,6 +199,18 @@ def _reporte_inventario(
                     f"Código: {producto['codigo']} · Marca: {producto['marca']}",
                 )
             ],
+            grafico=_grafico(
+                "barras",
+                "Existencias frente al mínimo",
+                "Compara las unidades disponibles con el nivel mínimo configurado.",
+                [
+                    {"etiqueta": "Stock actual", "valor": producto["stock"]},
+                    {
+                        "etiqueta": "Stock mínimo",
+                        "valor": producto["stock_minimo"],
+                    },
+                ],
+            ),
         )
 
     if clave == "stock_marca":
@@ -174,6 +252,12 @@ def _reporte_inventario(
             ],
             detalle_titulo="Productos de la marca",
             detalles=_detalle_inventario(seleccion),
+            grafico=_grafico(
+                "barras",
+                "Existencias por producto",
+                "Unidades disponibles para cada producto de la marca.",
+                _puntos_grafico(seleccion, "stock"),
+            ),
         )
 
     if clave in {"producto_mas_stock", "producto_menos_stock"}:
@@ -208,6 +292,12 @@ def _reporte_inventario(
             ],
             detalle_titulo="Orden por existencias",
             detalles=_detalle_inventario(ordenados),
+            grafico=_grafico(
+                "barras",
+                "Existencias por producto",
+                "Compara las unidades disponibles en el catálogo.",
+                _puntos_grafico(ordenados, "stock"),
+            ),
         )
 
     if clave == "stock_agotado":
@@ -245,6 +335,7 @@ def _reporte_inventario(
             indicadores=indicadores,
             detalle_titulo=detalle_titulo,
             detalles=detalles,
+            grafico=None,
         )
 
     if clave == "stock_bajo":
@@ -283,6 +374,25 @@ def _reporte_inventario(
                 )
                 for producto in ordenados
             ],
+            grafico=_grafico(
+                "barras_apiladas",
+                "Stock actual y faltante para el mínimo",
+                "Cada barra suma las existencias actuales y las unidades que faltan para alcanzar el mínimo configurado.",
+                _puntos_grafico(
+                    [
+                        {
+                            **producto,
+                            "faltante": max(
+                                producto["stock_minimo"] - producto["stock"],
+                                0,
+                            ),
+                        }
+                        for producto in ordenados
+                    ],
+                    "stock",
+                    campo_secundario="faltante",
+                ),
+            ),
         )
 
     if clave == "stock_total":
@@ -329,6 +439,12 @@ def _reporte_inventario(
         ],
         detalle_titulo="Existencias por producto",
         detalles=_detalle_inventario(productos),
+        grafico=_grafico(
+            "circular",
+            "Distribución de existencias",
+            "Participación de cada producto en las unidades totales disponibles.",
+            _puntos_grafico(productos, "stock"),
+        ),
     )
 
 
@@ -395,6 +511,17 @@ def _reporte_ventas(
                 )
                 for producto in ordenados
             ],
+            grafico=(
+                _grafico(
+                    "circular",
+                    f"Unidades vendidas por producto {periodo}",
+                    "Porcentaje de unidades vendidas que aporta cada producto; no representa ingresos.",
+                    _puntos_grafico(productos, campo_unidades),
+                )
+                if clave in {"ventas_hoy", "ventas_mes"}
+                and len(_puntos_grafico(productos, campo_unidades)) > 1
+                else None
+            ),
         )
 
     if clave in {
@@ -464,6 +591,26 @@ def _reporte_ventas(
                 )
                 for producto in seleccion
             ],
+            grafico=_grafico(
+                "pareto" if clave == "productos_mas_vendidos" else "barras",
+                (
+                    "Contribución acumulada a las ventas del mes"
+                    if clave == "productos_mas_vendidos"
+                    else titulo
+                ),
+                (
+                    "Barras: unidades vendidas. Línea: porcentaje acumulado del total mensual."
+                    if clave == "productos_mas_vendidos"
+                    else "Compara las unidades vendidas este mes por producto."
+                ),
+                (
+                    _grafico_pareto(productos, "unidades_vendidas_mes")
+                    if clave == "productos_mas_vendidos"
+                    else _puntos_grafico(
+                        ordenados, "unidades_vendidas_mes"
+                    )
+                ),
+            ),
         )
 
     campo = (
@@ -532,6 +679,16 @@ def _reporte_ventas(
         indicadores=indicadores,
         detalle_titulo=f"Detalle de ventas {periodo}",
         detalles=detalles,
+        grafico=(
+            None
+            if producto is not None
+            else _grafico(
+                "barras",
+                f"Unidades vendidas {periodo} por producto",
+                "Compara unidades por producto; no representa ingresos.",
+                _puntos_grafico(productos, campo),
+            )
+        ),
     )
 
 
@@ -559,6 +716,13 @@ def generar_pdf(informe: dict[str, Any]) -> bytes:
     azul = (0.17, 0.24, 0.46)
     suave = (0.95, 0.96, 0.98)
     borde = (0.83, 0.86, 0.91)
+    colores = [
+        (0.15, 0.39, 0.92),
+        (0.17, 0.62, 0.68),
+        (0.42, 0.27, 0.76),
+        (0.84, 0.47, 0.16),
+        (0.18, 0.48, 0.34),
+    ]
 
     pagina.draw_rect(fitz.Rect(0, 0, 595, 9), color=None, fill=azul)
     pagina.insert_text(
@@ -628,9 +792,42 @@ def generar_pdf(informe: dict[str, Any]) -> bytes:
         )
 
     filas = informe["detalles"][:8]
-    inicio_detalle = inicio_y + (
+    y_contenido = inicio_y + (
         (len(indicadores) + 1) // 2
     ) * (tarjeta_alto + 9) + 16
+    grafico = informe.get("grafico")
+    if grafico:
+        nombre_tipo = {
+            "barras": "Gráfico de barras",
+            "circular": "Gráfico circular",
+            "barras_apiladas": "Gráfico de barras apiladas",
+            "pareto": "Gráfico de Pareto",
+        }.get(grafico["tipo"], "Gráfico")
+        pagina.insert_text(
+            (48, y_contenido),
+            f"{nombre_tipo}: {grafico['titulo']}",
+            fontname="hebo",
+            fontsize=10,
+            color=tinta,
+        )
+        pagina.insert_textbox(
+            fitz.Rect(48, y_contenido + 4, 547, y_contenido + 20),
+            grafico["descripcion"],
+            fontname="helv",
+            fontsize=7.5,
+            color=(0.31, 0.35, 0.42),
+        )
+        _dibujar_grafico_pdf(
+            pagina,
+            grafico,
+            fitz.Rect(48, y_contenido + 22, 547, y_contenido + 145),
+            colores,
+            tinta,
+            borde,
+        )
+        y_contenido += 158
+
+    inicio_detalle = y_contenido
     pagina.insert_text(
         (48, inicio_detalle),
         informe["detalle_titulo"],
@@ -698,3 +895,221 @@ def generar_pdf(informe: dict[str, Any]) -> bytes:
     documento.save(salida, deflate=True)
     documento.close()
     return salida.getvalue()
+
+
+def _dibujar_grafico_pdf(
+    pagina: fitz.Page,
+    grafico: dict[str, Any],
+    area: fitz.Rect,
+    colores: list[tuple[float, float, float]],
+    tinta: tuple[float, float, float],
+    borde: tuple[float, float, float],
+) -> None:
+    valores = grafico["valores"]
+    if not valores:
+        return
+
+    tipo = grafico["tipo"]
+    if tipo == "circular":
+        centro = fitz.Point(area.x0 + 85, area.y0 + area.height / 2)
+        radio = min(53, area.height / 2 - 4)
+        total = sum(punto["valor"] for punto in valores)
+        angulo = -90.0
+        for indice, punto in enumerate(valores):
+            proporcion = punto["valor"] / total if total else 0
+            siguiente = angulo + proporcion * 360
+            pasos = max(3, int(proporcion * 48))
+            puntos = [centro]
+            for paso in range(pasos + 1):
+                theta = math.radians(
+                    angulo + (siguiente - angulo) * paso / pasos
+                )
+                puntos.append(
+                    fitz.Point(
+                        centro.x + radio * math.cos(theta),
+                        centro.y + radio * math.sin(theta),
+                    )
+                )
+            pagina.draw_polyline(
+                puntos,
+                color=(1, 1, 1),
+                fill=colores[indice % len(colores)],
+                width=0.6,
+                closePath=True,
+            )
+            angulo = siguiente
+
+        x_leyenda = area.x0 + 165
+        y_leyenda = area.y0 + 11
+        for indice, punto in enumerate(valores):
+            color = colores[indice % len(colores)]
+            pagina.draw_rect(
+                fitz.Rect(x_leyenda, y_leyenda, x_leyenda + 8, y_leyenda + 8),
+                color=None,
+                fill=color,
+            )
+            total = sum(item["valor"] for item in valores)
+            pagina.insert_textbox(
+                fitz.Rect(
+                    x_leyenda + 14,
+                    y_leyenda - 2,
+                    area.x1 - 4,
+                    y_leyenda + 14,
+                ),
+                f"{punto['etiqueta']}: {punto['valor']} "
+                f"({_porcentaje(punto['valor'], total)})",
+                fontname="helv",
+                fontsize=7,
+                color=tinta,
+            )
+            y_leyenda += 20
+        return
+
+    if tipo == "pareto":
+        izquierda = area.x0 + 22
+        derecha = area.x1 - 20
+        arriba = area.y0 + 8
+        abajo = area.y1 - 24
+        ancho = derecha - izquierda
+        alto = abajo - arriba
+        maximo = max(punto["valor"] for punto in valores) or 1
+        paso = ancho / len(valores)
+        centros = []
+        for marca in range(5):
+            fraccion = marca / 4
+            y = abajo - fraccion * alto
+            pagina.draw_line(
+                fitz.Point(izquierda, y),
+                fitz.Point(derecha, y),
+                color=borde,
+                width=0.4,
+            )
+            pagina.insert_text(
+                (area.x0, y + 2),
+                str(round(fraccion * maximo)),
+                fontname="helv",
+                fontsize=6,
+                color=tinta,
+            )
+            pagina.insert_text(
+                (derecha + 4, y + 2),
+                f"{int(fraccion * 100)}%",
+                fontname="helv",
+                fontsize=6,
+                color=tinta,
+            )
+        puntos_linea = []
+        for indice, punto in enumerate(valores):
+            centro_x = izquierda + paso * (indice + 0.5)
+            centros.append(centro_x)
+            alto_barra = (punto["valor"] / maximo) * alto
+            pagina.draw_rect(
+                fitz.Rect(
+                    centro_x - paso * 0.24,
+                    abajo - alto_barra,
+                    centro_x + paso * 0.24,
+                    abajo,
+                ),
+                color=None,
+                fill=colores[0],
+            )
+            puntos_linea.append(
+                fitz.Point(
+                    centro_x,
+                    abajo - punto["acumulado"] * alto,
+                )
+            )
+            pagina.insert_textbox(
+                fitz.Rect(
+                    centro_x - paso / 2 + 1,
+                    abajo + 3,
+                    centro_x + paso / 2 - 1,
+                    area.y1,
+                ),
+                punto["etiqueta"][:15],
+                fontname="helv",
+                fontsize=5.5,
+                color=tinta,
+                align=1,
+            )
+        if len(puntos_linea) > 1:
+            pagina.draw_polyline(
+                puntos_linea,
+                color=colores[2],
+                width=1.5,
+            )
+        for punto in puntos_linea:
+            pagina.draw_circle(
+                punto,
+                2.2,
+                color=colores[2],
+                fill=colores[2],
+            )
+        return
+
+    izquierda = area.x0 + 155
+    derecha = area.x1 - 30
+    arriba = area.y0 + 4
+    alto_fila = min(21, (area.height - 8) / len(valores))
+    maximo = max(
+        punto["valor"] + punto.get("valor_secundario", 0)
+        for punto in valores
+    ) or 1
+    ancho = derecha - izquierda
+    for indice, punto in enumerate(valores):
+        y = arriba + indice * alto_fila
+        pagina.insert_textbox(
+            fitz.Rect(area.x0, y, izquierda - 8, y + alto_fila - 1),
+            punto["etiqueta"],
+            fontname="helv",
+            fontsize=6.5,
+            color=tinta,
+            align=2,
+        )
+        ancho_primario = punto["valor"] / maximo * ancho
+        pagina.draw_rect(
+            fitz.Rect(
+                izquierda,
+                y + 3,
+                izquierda + ancho_primario,
+                y + alto_fila - 3,
+            ),
+            color=None,
+            fill=colores[0],
+        )
+        if tipo == "barras_apiladas":
+            ancho_secundario = (
+                punto.get("valor_secundario", 0) / maximo * ancho
+            )
+            pagina.draw_rect(
+                fitz.Rect(
+                    izquierda + ancho_primario,
+                    y + 3,
+                    izquierda + ancho_primario + ancho_secundario,
+                    y + alto_fila - 3,
+                ),
+                color=None,
+                fill=colores[3],
+            )
+            etiqueta_valor = (
+                f"{punto['valor']} actual + "
+                f"{punto.get('valor_secundario', 0)} faltantes"
+            )
+        else:
+            etiqueta_valor = str(punto["valor"])
+        pagina.insert_text(
+            (
+                min(
+                    izquierda
+                    + ancho_primario
+                    + (ancho_secundario if tipo == "barras_apiladas" else 0)
+                    + 4,
+                    derecha - 24,
+                ),
+                y + alto_fila - 5,
+            ),
+            etiqueta_valor,
+            fontname="helv",
+            fontsize=6,
+            color=tinta,
+        )

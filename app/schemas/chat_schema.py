@@ -103,6 +103,24 @@ class DetalleEstadistico(BaseModel):
     descripcion: str = ""
 
 
+class PuntoGrafico(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    etiqueta: str
+    valor: float
+    valor_secundario: float | None = None
+    acumulado: float | None = None
+
+
+class GraficoEstadistico(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    tipo: Literal["barras", "circular", "barras_apiladas", "pareto"]
+    titulo: str
+    descripcion: str
+    valores: list[PuntoGrafico]
+
+
 class RespuestaEstadisticas(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -116,3 +134,4 @@ class RespuestaEstadisticas(BaseModel):
     indicadores: list[IndicadorEstadistico]
     detalle_titulo: str
     detalles: list[DetalleEstadistico]
+    grafico: GraficoEstadistico | None = None

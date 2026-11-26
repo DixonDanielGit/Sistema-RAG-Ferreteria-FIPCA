@@ -1829,6 +1829,107 @@ body.cuerpo-buscador main {
   color: var(--texto);
 }
 
+.chat__grafico {
+  margin: var(--esp-4) 0;
+  min-width: 0;
+}
+
+.chat__grafico-titulo {
+  margin-bottom: var(--esp-1);
+  color: var(--texto);
+  font-size: 0.88rem;
+  font-weight: 700;
+}
+
+.chat__grafico-descripcion {
+  margin: 0 0 var(--esp-2);
+  color: var(--texto-suave);
+  font-size: 0.74rem;
+  line-height: 1.45;
+}
+
+.chat__grafico-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.chat__grafico-visualizacion {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.chat__grafico-svg--barras,
+.chat__grafico-svg--barras_apiladas,
+.chat__grafico-svg--pareto {
+  min-width: 560px;
+}
+
+.chat__grafico-svg--circular {
+  width: min(100%, 300px);
+  margin: 0 auto;
+}
+
+.chat__grafico-svg text {
+  font-family: var(--fuente);
+}
+
+.chat__grafico-cuadricula {
+  stroke: var(--borde);
+  stroke-width: 1;
+}
+
+.chat__grafico-eje,
+.chat__grafico-etiqueta,
+.chat__grafico-valor,
+.chat__grafico-porcentaje {
+  fill: var(--texto-suave);
+  font-size: 11px;
+}
+
+.chat__grafico-etiqueta {
+  fill: var(--texto);
+}
+
+.chat__grafico-valor,
+.chat__grafico-porcentaje {
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.chat__grafico-porcentaje {
+  fill: var(--violeta-texto);
+}
+
+.chat__grafico-leyenda {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: var(--esp-1) var(--esp-3);
+  margin: var(--esp-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chat__grafico-leyenda li {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--esp-2);
+  min-width: 0;
+  color: var(--texto-suave);
+  font-size: 0.72rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.chat__grafico-muestra {
+  flex: 0 0 12px;
+  width: 12px;
+  height: 12px;
+  margin-top: 2px;
+  border-radius: 2px;
+}
+
 .chat__estadisticas-subtitulo {
   margin: var(--esp-4) 0 var(--esp-2);
   color: var(--texto);

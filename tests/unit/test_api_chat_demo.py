@@ -141,6 +141,7 @@ def test_estadisticas_usa_el_catalogo_ficticio():
     assert respuesta.status_code == 200
     assert respuesta.json()["intencion"] == "ventas_hoy"
     assert respuesta.json()["fuente"] == "Datos ficticios de demostracion"
+    assert respuesta.json()["grafico"]["tipo"] == "circular"
     assert any(
         indicador["etiqueta"] == "Promedio por transacción"
         for indicador in respuesta.json()["indicadores"]
