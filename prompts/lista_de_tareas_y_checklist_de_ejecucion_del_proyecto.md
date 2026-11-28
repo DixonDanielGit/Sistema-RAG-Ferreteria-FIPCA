@@ -450,7 +450,7 @@ pendientes.
   `app/data/chat_inventario_demo.json`; guarda ambos mensajes y etiqueta las
   respuestas como datos ficticios. Este prototipo no representa el inventario
   real y no sustituye la conexión de solo lectura pendiente.
-- [ ] Levantar y aprobar los requisitos de conexión: servidor y dirección en
+- [x] Levantar y aprobar los requisitos de conexión: servidor y dirección en
   la red Wi-Fi, motor y versión de base de datos, esquema, usuario de solo
   lectura, 15-20 preguntas/intents prioritarios, alrededor de 25 variantes de
   redacción y criterios de aceptación. Confirmar con el cliente si las 25
@@ -458,11 +458,11 @@ pendientes.
   antes de consultar la base.)
 - [ ] Documentar el esquema de la base de datos del sistema de ventas.
   (Registrar las tablas, columnas y relaciones disponibles.)
-- [ ] Verificar la conectividad por la Wi-Fi de la empresa y configurar el
+- [x] Verificar la conectividad por la Wi-Fi de la empresa y configurar el
   acceso de solo lectura desde la PC anfitriona; coordinar con el responsable
   de red si existen reglas de firewall o segmentación. (Conectar por la red
   existente sin habilitar accesos innecesarios.)
-- [ ] Implementar un endpoint de consulta dentro de la API actual y un servicio
+- [x] Implementar un endpoint de consulta dentro de la API actual y un servicio
   interno de lectura con pool/conexión independiente y credenciales de solo
   lectura. (Consultar el sistema de ventas sin desplegar otro servicio ni
   modificar la base original.)
@@ -477,7 +477,7 @@ pendientes.
   resumen del inventario con frases frecuentes.)
   **Evidencia:** 19 intents definidos y 27 frases de prueba en
   `tests/unit/test_chat_demo.py`.
-- [ ] Asociar cada intent con consultas SQL parametrizadas, solo después de
+- [x] Asociar cada intent con consultas SQL parametrizadas, solo después de
   aprobar el esquema real del sistema de ventas. (No generar ni aceptar SQL a
   partir del texto libre del usuario.)
 - [ ] Implementar extractor de entidades para fechas, productos y montos.
@@ -485,7 +485,7 @@ pendientes.
   parámetros tipados; implementar solo las entidades necesarias por intent.)
 - [ ] Generar respuestas con plantillas de texto y estadísticas.
   (Describir los resultados SQL de forma legible para el usuario.)
-- [ ] Implementar reportes de ventas a partir de la conexión.
+- [x] Implementar reportes de ventas a partir de la conexión.
   (Mostrar cómo se han vendido los productos en períodos específicos.)
 - [ ] Mostrar stock real contrastado con el inventario del sistema.
   (Comparar las existencias registradas con las del punto de venta.)
