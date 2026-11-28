@@ -99,15 +99,13 @@ eliminó la duplicación. No se reproduce el valor en este documento.
 ### 4.3 `repr` de la configuración
 
 `Settings` es un `dataclass`; por defecto su `repr` incluía las cadenas de
-conexión, la clave JWT y la contraseña SMTP. Se marcaron esos campos con
+conexión y la clave JWT. Se marcaron esos campos con
 `repr=False`:
 
 - `database_url_rag`
 - `database_url_usuarios`
 - `admin_database_url`
 - `jwt_secret`
-- `smtp_usuario`
-- `smtp_password`
 
 La prueba crea una configuración con valores centinela y confirma que ninguno
 aparece en `repr(config)`.

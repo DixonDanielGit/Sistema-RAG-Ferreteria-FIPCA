@@ -117,7 +117,7 @@ Copy-Item .env.example .env
 |---|---|---|
 | `BIND_ADDRESS` | `0.0.0.0` | Publica la API en la red local. `127.0.0.1` = solo la propia PC |
 | `API_HOST_PORT` | `8000` | Puerto que usarán los navegadores (`http://192.168.0.111:8000`) |
-| `URL_BASE` | `http://192.168.0.111:8000` | Origen real del navegador: de aquí sale el enlace de recuperación y se valida el origen de los formularios |
+| `URL_BASE` | `http://192.168.0.111:8000` | Origen del navegador para validar el origen de los formularios |
 | `CORS_ORIGENES` | `http://192.168.0.111:8000,http://localhost:8000,http://127.0.0.1:8000` | Orígenes permitidos (formularios/CSRF, AJAX y WebSocket). La IP es la de la LAN; `localhost` sirve para trabajar desde el servidor |
 | `COOKIE_SEGURA` | `false` | **Imprescindible sin HTTPS:** con la cookie `Secure` el navegador la descarta y la sesión nunca persiste |
 | `CONFIAR_EN_PROXY` | `false` | No hay proxy TLS/Traefik en la LAN; `true` permitiría falsificar la IP del cliente |
@@ -215,7 +215,6 @@ Invoke-WebRequest http://localhost:8000/salud   # debe responder {"estado":"ok",
 | Puerto 8000 ocupado | Otro servicio lo usa | Cambie `API_HOST_PORT` **y** `URL_BASE` **y** `CORS_ORIGENES` |
 | pgAdmin no abre desde otra PC | Es intencional (queda en `127.0.0.1`) | Use `http://localhost:8080` **desde el servidor** |
 | `password authentication failed` | Contraseñas cambiadas con volumen existente | No cambie las contraseñas después del primer arranque |
-| Enlace de recuperación no llega por correo | Sin `SMTP_HOST` configurado | El enlace se escribe en `docker compose logs api` (modo consola) |
 
 ---
 

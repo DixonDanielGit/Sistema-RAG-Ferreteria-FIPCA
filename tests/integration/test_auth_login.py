@@ -23,7 +23,6 @@ def datos_registro(**cambios) -> dict:
         "nombre": "Ana",
         "apellido": "Perez",
         "usuario": "supervisor",
-        "correo": "supervisor@ferreteria.test",
         "password": "ClaveSegura123",
         "rol": "admin",
     }
@@ -78,15 +77,6 @@ class TestLogin:
         texto = respuesta.text.lower()
         assert "password" not in texto
         assert "scrypt" not in texto
-
-    def test_login_con_correo(self, cliente, crear_cuenta):
-        cuenta = crear_cuenta()
-
-        respuesta = cliente.post(
-            LOGIN, json={"identificador": cuenta["correo"], "password": cuenta["password"]}
-        )
-
-        assert respuesta.status_code == 200
 
     def test_login_ignora_mayusculas_en_el_identificador(self, cliente, crear_cuenta):
         cuenta = crear_cuenta()
@@ -148,10 +138,10 @@ class TestLogin:
         assert respuesta.status_code == 422
         datos = respuesta.json()
         assert datos["ok"] is False
-        assert "Usuario o correo" in datos["detail"]
+        assert "Usuario" in datos["detail"]
         assert "entre 4 y 50 caracteres" in datos["detail"]
         assert datos["errores"][0]["campo"] == "identificador"
-        assert datos["errores"][0]["etiqueta"] == "Usuario o correo"
+        assert datos["errores"][0]["etiqueta"] == "Usuario"
 
     @pytest.mark.parametrize(
         "cuerpo",
@@ -192,7 +182,7 @@ class TestCuentaActual:
         assert respuesta.status_code == 200
         cuerpo = respuesta.json()
         assert cuerpo["usuario"] == cuenta["usuario"]
-        assert cuerpo["correo"] == cuenta["correo"]
+        assert "correo" not in cuerpo
         assert "password" not in cuerpo
 
     def test_me_sin_token_devuelve_401(self, cliente):
@@ -274,7 +264,7 @@ class TestRegistro:
         crear_cuenta()
 
         respuesta = cliente.post(
-            REGISTRO, json=datos_registro(usuario="otro", correo="otro@ferreteria.test")
+            REGISTRO, json=datos_registro(usuario="otro")
         )
 
         assert respuesta.status_code == 401
@@ -284,9 +274,7 @@ class TestRegistro:
 
         respuesta = cliente.post(
             REGISTRO,
-            json=datos_registro(
-                usuario="vendedor", correo="vendedor@ferreteria.test", rol="ventas"
-            ),
+            json=datos_registro(usuario="vendedor", rol="ventas"),
             headers={"Authorization": f"Bearer {token_de(admin)}"},
         )
 
@@ -298,7 +286,7 @@ class TestRegistro:
 
         respuesta = cliente.post(
             REGISTRO,
-            json=datos_registro(usuario="intruso", correo="intruso@ferreteria.test"),
+            json=datos_registro(usuario="intruso"),
             headers={"Authorization": f"Bearer {token_de(vendedor)}"},
         )
 
@@ -308,7 +296,6 @@ class TestRegistro:
         "cambio, campo",
         [
             ({"usuario": "supervisor"}, "usuario"),
-            ({"correo": "supervisor@ferreteria.test"}, "correo"),
             ({"cedula": "V-12345678"}, "cedula"),
         ],
     )
@@ -326,7 +313,6 @@ class TestRegistro:
 
         payload = datos_registro(
             usuario="otro",
-            correo="otro@ferreteria.test",
             cedula="V-87654321",
             password_confirmacion=admin["password"],
         )
@@ -346,10 +332,6 @@ class TestRegistro:
             {"usuario": "ab"},
             {"usuario": "con espacio"},
             {"usuario": "admin'; DROP TABLE usuarios; --"},
-            {"correo": "sin-arroba"},
-            {"correo": "dos@@arrobas.com"},
-            {"correo": "ana@-ferreteria.test"},
-            {"correo": "ana..perez@ferreteria.test"},
             {"cedula": "123"},
             {"nombre": "A1"},
             {"rol": "superusuario"},
@@ -359,7 +341,6 @@ class TestRegistro:
         admin = crear_cuenta(rol="admin")
         datos = datos_registro(
             usuario="registro.nuevo",
-            correo="registro.nuevo@ferreteria.test",
             cedula="V-22334455",
         )
         datos.update(cambio)

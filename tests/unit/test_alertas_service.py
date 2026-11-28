@@ -6,7 +6,7 @@ from app.db.session import BaseDeDatosNoDisponible
 from app.services import alertas_service, notificaciones_service
 
 
-def test_notificar_persiste_alerta_sin_correo(monkeypatch):
+def test_notificar_persiste_alerta_localmente(monkeypatch):
     capturado: list[tuple[str, dict]] = []
 
     def falso(accion, **datos):
@@ -65,7 +65,7 @@ def test_notificacion_solo_guarda_detalles_permitidos_y_publica_ids(monkeypatch)
 
     cantidad = notificaciones_service.crear_para_admins(
         "cambio de rol de una cuenta",
-        actor={"usuario": "admin", "rol": "admin", "correo": "privado@example.test"},
+        actor={"usuario": "admin", "rol": "admin"},
         objetivo={"usuario": "ventas", "password": "no almacenar"},
         ip="10.0.0.5",
     )

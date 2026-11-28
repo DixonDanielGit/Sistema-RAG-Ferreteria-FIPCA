@@ -22,19 +22,15 @@ from app.core.permisos import validar_capacidades
 
 PATRON_USUARIO = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{2,48}[A-Za-z0-9]")
 PATRON_ROL = re.compile(r"[a-z][a-z0-9_-]{1,49}")
-PATRON_CORREO = re.compile(
-    r"[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*"
-    r"@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}"
-)
 PATRON_CEDULA = re.compile(r"[VEJPG]?-?[0-9]{5,9}", re.IGNORECASE)
 PATRON_NOMBRE = re.compile(r"[^\W\d_](?:[^\W\d_]|[ .'-])*", re.UNICODE)
 
 class LoginRequest(BaseModel):
-    """Credenciales de entrada. El identificador acepta usuario o correo."""
+    """Credenciales de entrada mediante nombre de usuario."""
 
     model_config = ConfigDict(extra="forbid")
 
-    identificador: str = Field(min_length=1, max_length=255)
+    identificador: str = Field(min_length=4, max_length=50)
     password: str = Field(min_length=1, max_length=LONGITUD_MAXIMA)
 
     @field_validator("identificador")
@@ -42,11 +38,9 @@ class LoginRequest(BaseModel):
     def _limpiar_identificador(cls, valor: str) -> str:
         limpio = valor.strip()
         if not limpio:
-            raise ValueError("El usuario o correo es obligatorio")
+            raise ValueError("El usuario es obligatorio")
         if any(c in limpio for c in "\r\n\t\0"):
             raise ValueError("El identificador contiene caracteres no permitidos")
-        if "@" in limpio:
-            return validar_correo(limpio)
         return validar_usuario(limpio)
 
     @field_validator("password")
@@ -66,7 +60,6 @@ class UsuarioRegistro(BaseModel):
     nombre: str = Field(min_length=2, max_length=100)
     apellido: str = Field(min_length=2, max_length=100)
     usuario: str = Field(min_length=4, max_length=50)
-    correo: str = Field(min_length=5, max_length=255)
     password: str = Field(min_length=8, max_length=LONGITUD_MAXIMA)
     rol: str = Field(default="ventas", max_length=50)
     # Clave actual de quien autoriza. Solo se exige al crear otra cuenta admin.
@@ -88,11 +81,6 @@ class UsuarioRegistro(BaseModel):
     @classmethod
     def _validar_usuario(cls, valor: str) -> str:
         return validar_usuario(valor)
-
-    @field_validator("correo")
-    @classmethod
-    def _validar_correo(cls, valor: str) -> str:
-        return validar_correo(valor)
 
     @field_validator("password")
     @classmethod
@@ -119,7 +107,6 @@ class UsuarioSalida(BaseModel):
     nombre: str
     apellido: str
     usuario: str
-    correo: str
     rol: str
     rol_descripcion: str | None = None
     permisos: list[str] = Field(default_factory=list)
@@ -153,13 +140,6 @@ def validar_usuario(valor: str) -> str:
     return limpio
 
 
-def validar_correo(valor: str) -> str:
-    limpio = valor.strip().lower()
-    if not PATRON_CORREO.fullmatch(limpio):
-        raise ValueError("Use el formato nombre@dominio.com con un dominio valido")
-    return limpio
-
-
 def validar_rol(valor: str) -> str:
     limpio = valor.strip().lower()
     if not PATRON_ROL.fullmatch(limpio):
@@ -176,12 +156,6 @@ class PerfilActualizar(BaseModel):
     nombre: str = Field(min_length=2, max_length=100)
     apellido: str = Field(min_length=2, max_length=100)
     usuario: str = Field(min_length=4, max_length=50)
-    correo: str = Field(min_length=5, max_length=255)
-    # Obligatoria cuando se cambia el correo: evita que una sesion robada
-    # redirija la recuperacion de la cuenta a un buzon del atacante.
-    password_confirmacion: str | None = Field(
-        default=None, max_length=LONGITUD_MAXIMA
-    )
 
     @field_validator("cedula")
     @classmethod
@@ -197,11 +171,6 @@ class PerfilActualizar(BaseModel):
     @classmethod
     def _validar_usuario(cls, valor: str) -> str:
         return validar_usuario(valor)
-
-    @field_validator("correo")
-    @classmethod
-    def _validar_correo(cls, valor: str) -> str:
-        return validar_correo(valor)
 
 
 class RolActualizar(BaseModel):
@@ -274,45 +243,6 @@ class MensajeRespuesta(BaseModel):
     expira_en: int | None = None
     expira_en_utc: datetime | None = None
     usuario: UsuarioSalida | None = None
-
-
-class RecuperarPasswordRequest(BaseModel):
-    """Solicitud de enlace de recuperacion (Adenda 1)."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    correo: str = Field(min_length=5, max_length=255)
-
-    @field_validator("correo")
-    @classmethod
-    def _validar_correo(cls, valor: str) -> str:
-        return validar_correo(valor)
-
-
-class RestablecerPasswordRequest(BaseModel):
-    """Consumo del enlace: token del correo y contrasena nueva."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    token: str = Field(min_length=16, max_length=200)
-    password: str = Field(min_length=8, max_length=LONGITUD_MAXIMA)
-
-    @field_validator("token")
-    @classmethod
-    def _validar_token(cls, valor: str) -> str:
-        limpio = valor.strip()
-        if not re.fullmatch(r"[A-Za-z0-9_-]{16,200}", limpio):
-            raise ValueError("El enlace de recuperacion no es valido")
-        return limpio
-
-    @field_validator("password")
-    @classmethod
-    def _validar_password(cls, valor: str) -> str:
-        try:
-            validar_fortaleza(valor)
-        except PasswordInvalida as exc:
-            raise ValueError(str(exc)) from exc
-        return valor
 
 
 class CambioPasswordRequest(BaseModel):

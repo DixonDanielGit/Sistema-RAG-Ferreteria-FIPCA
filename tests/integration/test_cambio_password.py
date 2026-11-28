@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import pytest
 
-from app.models import recuperacion as recuperacion_modelo
-
 
 def _cabecera(cuenta, token_de):
     return {"Authorization": f"Bearer {token_de(cuenta)}"}
@@ -246,32 +244,6 @@ class TestRestablecimientoAdmin:
 
         assert respuesta.status_code == 403
         assert _login(cliente, admin).status_code == 200
-
-    def test_invalida_los_enlaces_de_recuperacion_pendientes(
-        self, cliente, crear_cuenta, token_de
-    ):
-        admin = crear_cuenta(usuario="admin.clave")
-        objetivo = crear_cuenta(usuario="vendedor.clave", rol="ventas")
-        recuperacion_modelo.crear(objetivo["id"], "a" * 64, 30)
-
-        respuesta = cliente.post(
-            f"/api/v1/auth/usuarios/{objetivo['id']}/restablecer-password",
-            json={},
-            headers=_cabecera(admin, token_de),
-        )
-        assert respuesta.status_code == 200
-
-        pendientes = recuperacion_modelo.consultar_uno(
-            """
-            SELECT COUNT(*) AS total
-              FROM tokens_recuperacion
-             WHERE id_usuario = %s
-               AND usado_en IS NULL
-            """,
-            (objetivo["id"],),
-        )
-        assert pendientes["total"] == 0
-
 
 class TestNavegacionYCsrf:
     def test_login_expone_la_bandera_y_bloquea_pantallas_operativas(

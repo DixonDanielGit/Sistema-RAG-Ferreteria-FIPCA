@@ -50,13 +50,11 @@ def _datos_rol(nombre, permisos=(), password=None):
 
 
 def _datos_cuenta(usuario, rol, *, password="ClaveSegura123", confirmacion=None):
-    sufijo = uuid4().hex[:10]
     datos = {
         "cedula": f"V-{10000000 + uuid4().int % 89999999}",
         "nombre": "Nuevo",
         "apellido": "Admin",
         "usuario": usuario,
-        "correo": f"{usuario}.{sufijo}@ferreteria.test",
         "password": password,
         "rol": rol,
     }
@@ -241,7 +239,6 @@ class TestGestorSinRolAdmin:
                 "nombre": "Ana",
                 "apellido": "Perez",
                 "usuario": "admin.editado",
-                "correo": "admin.editado@ferreteria.test",
                 "rol": "ventas",
             },
             headers=headers,

@@ -261,7 +261,7 @@ sobre `nombre`, `marca` y `descripcion`.
 | Tabla | Claves y restricciones |
 |---|---|
 | `rol` | PK `id_rol`, `nombre` único; semilla `admin`, `ventas` |
-| `usuarios` | PK `id`, cédula/usuario/correo únicos, FK a `rol` (`RESTRICT`), `activo` |
+| `usuarios` | PK `id`, cédula/usuario únicos, FK a `rol` (`RESTRICT`), `activo` |
 | `bitacora` | PK `id_bitacora`, FK a `usuarios` (`RESTRICT`), `ip`, `modulo`; `id_usuario` nullable para logins fallidos |
 
 Inmutabilidad: `trg_bitacora_inmutable` bloquea `UPDATE` y `DELETE`;

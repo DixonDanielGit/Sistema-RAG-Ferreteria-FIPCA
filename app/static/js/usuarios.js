@@ -185,7 +185,6 @@ import { inicializarValidacionFormulario } from "/static/js/expresionesRegulares
           );
         },
       },
-      { data: "correo", render: texto },
       {
         data: "rol",
         render: function (valor, tipo) {
@@ -334,7 +333,7 @@ import { inicializarValidacionFormulario } from "/static/js/expresionesRegulares
 
     if (edicion && usuario) {
       formulario.dataset.id = String(usuario.id);
-      ["nombre", "apellido", "cedula", "usuario", "correo", "rol"].forEach(
+      ["nombre", "apellido", "cedula", "usuario", "rol"].forEach(
         function (campo) {
           if (formulario.elements[campo]) {
             formulario.elements[campo].value = usuario[campo];
@@ -533,7 +532,6 @@ import { inicializarValidacionFormulario } from "/static/js/expresionesRegulares
         nombre: formulario.elements.nombre.value.trim(),
         apellido: formulario.elements.apellido.value.trim(),
         usuario: formulario.elements.usuario.value.trim(),
-        correo: formulario.elements.correo.value.trim(),
         rol: rolSeleccionado,
       };
       if (!id) datos.password = password;

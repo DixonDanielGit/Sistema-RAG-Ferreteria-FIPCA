@@ -15,11 +15,6 @@ export const expresiones = {
         mensajeError:
             "El usuario debe tener entre 4 y 50 caracteres (letras, números, puntos o guiones).",
     },
-    correo: {
-        expresion: /^[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+$/,
-        mensajeError:
-            "El correo debe tener un formato válido (ej: usuario@dominio.com).",
-    },
     password: {
         expresion: /^(?=.*[A-Za-z])(?=.*\d).{8,64}$/,
         mensajeError:
@@ -196,7 +191,7 @@ export function validarSelect(select, elementos, campos, formulario, attExpresio
 }
 
 /**
- * Valida un campo individual (input text, password, email, etc.).
+ * Valida un campo individual (texto, contraseña, etc.).
  */
 export function validarCampo(
     expresion,

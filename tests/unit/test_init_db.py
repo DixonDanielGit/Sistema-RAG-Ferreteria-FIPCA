@@ -99,12 +99,12 @@ def _crear_usuario(conn):
         cur.execute(
             """
             INSERT INTO usuarios
-                (id_rol, cedula, nombre, apellido, usuario, password, correo)
-            SELECT id_rol, %s, 'Ana', 'Perez', %s, 'hash_de_prueba', %s
+                (id_rol, cedula, nombre, apellido, usuario, password)
+            SELECT id_rol, %s, 'Ana', 'Perez', %s, 'hash_de_prueba'
             FROM rol WHERE nombre = 'admin'
             RETURNING id
             """,
-            (f"V-{sufijo}", f"usuario_{sufijo}", f"{sufijo}@ferreteria.com"),
+            (f"V-{sufijo}", f"usuario_{sufijo}"),
         )
         return cur.fetchone()[0]
 
@@ -171,6 +171,29 @@ def test_usuarios_tiene_columna_activo(usuarios):
 
 def test_usuarios_tiene_columna_de_cambio_obligatorio(usuarios):
     assert "debe_cambiar_clave" in _columnas(usuarios, "usuarios")
+
+
+def test_usuarios_no_guarda_correo(usuarios):
+    assert "correo" not in _columnas(usuarios, "usuarios")
+
+
+def test_migracion_23_0_elimina_correo_y_tokens_de_recuperacion():
+    raiz = Path(__file__).resolve().parents[2]
+    esquema = (raiz / "init.sql").read_text(encoding="utf-8").lower()
+    migracion = (raiz / "scripts" / "migracion_23_0.sql").read_text(
+        encoding="utf-8"
+    ).lower()
+    aplicador = (raiz / "scripts" / "aplicar_migracion.py").read_text(
+        encoding="utf-8"
+    )
+
+    tabla_usuarios = esquema.split("create table usuarios", 1)[1].split(
+        "\n);", 1
+    )[0]
+    assert "correo" not in tabla_usuarios
+    assert "drop column if exists correo" in migracion
+    assert "drop table if exists tokens_recuperacion" in migracion
+    assert '"23_0": ("database_url_usuarios", "ferreteria_usuarios")' in aplicador
 
 
 def test_migracion_15_0_coincide_con_init_sql():

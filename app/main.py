@@ -33,15 +33,14 @@ logger = logging.getLogger("ferreteria")
 DIRECTORIO_ESTATICOS = Path(__file__).resolve().parent / "static"
 
 ETIQUETAS_VALIDACION = {
-    "identificador": "Usuario o correo",
+    "identificador": "Usuario",
     "password": "Contrasena",
-    "correo": "Correo",
     "cedula": "Cedula",
     "nombre": "Nombre",
     "apellido": "Apellido",
     "usuario": "Usuario",
     "rol": "Rol",
-    "token": "Enlace de recuperacion",
+    "token": "Token",
     "pregunta": "Pregunta",
     "ids_archivos": "Catalogos seleccionados",
 }

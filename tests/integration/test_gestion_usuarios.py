@@ -17,9 +17,6 @@ def _perfil(**cambios):
         "nombre": "Ana",
         "apellido": "Perez",
         "usuario": "ana.perfil",
-        "correo": "ana.perfil@ferreteria.test",
-        # La cuenta de prueba usa esta clave; solo se exige si cambia el correo.
-        "password_confirmacion": "ClaveSegura123",
     }
     datos.update(cambios)
     return datos
@@ -102,7 +99,6 @@ class TestAdministracionUsuarios:
             json=_perfil(
                 cedula="V-22334455",
                 usuario="vendedor.actualizado",
-                correo="vendedor.actualizado@ferreteria.test",
                 rol="admin",
                 password_confirmacion=admin["password"],
             ),
@@ -111,7 +107,7 @@ class TestAdministracionUsuarios:
 
         assert respuesta.status_code == 200
         assert respuesta.json()["usuario"] == "vendedor.actualizado"
-        assert respuesta.json()["correo"] == "vendedor.actualizado@ferreteria.test"
+        assert "correo" not in respuesta.json()
         assert respuesta.json()["rol"] == "admin"
 
     def test_admin_puede_subir_consultar_y_quitar_imagen_de_otra_cuenta(
@@ -217,7 +213,7 @@ class TestPerfilPersonal:
 
     def test_rechaza_usuario_o_cedula_duplicados(self, cliente, crear_cuenta, token_de):
         propietario = crear_cuenta()
-        crear_cuenta(usuario="otro", correo="otro@ferreteria.test")
+        crear_cuenta(usuario="otro")
         respuesta = cliente.put(
             "/api/v1/auth/me",
             json=_perfil(usuario="otro"),
@@ -233,18 +229,6 @@ class TestPerfilPersonal:
             json=datos,
             headers=_token(cuenta, token_de),
         )
-        assert respuesta.status_code == 422
-
-    def test_perfil_rechaza_correo_con_dominio_malformado(
-        self, cliente, crear_cuenta, token_de
-    ):
-        cuenta = crear_cuenta()
-        respuesta = cliente.put(
-            "/api/v1/auth/me",
-            json=_perfil(correo="ana@-ferreteria.test"),
-            headers=_token(cuenta, token_de),
-        )
-
         assert respuesta.status_code == 422
 
     def test_subir_consultar_y_quitar_imagen(self, cliente, crear_cuenta, token_de):
@@ -360,14 +344,14 @@ class TestVistasDeCuenta:
         assert 'id="form-perfil" novalidate' in html
         assert 'class="perfil-modal__datos"' in html
         assert 'class="perfil-modal__lateral"' in html
-        assert html.count("input-validar") == 5
+        assert html.count("input-validar") == 4
         assert all(
             f'name="{campo}"' in html
-            for campo in ("nombre", "apellido", "cedula", "usuario", "correo")
+            for campo in ("nombre", "apellido", "cedula", "usuario")
         )
+        assert "correo" not in html.lower()
         assert 'id="perfil-resumen-usuario"' in html
         assert 'id="perfil-resumen-cedula"' in html
-        assert 'id="perfil-resumen-correo"' in html
 
     def test_admin_ve_gestion_de_usuarios(self, cliente, crear_cuenta):
         cuenta = crear_cuenta()
@@ -389,6 +373,7 @@ class TestVistasDeCuenta:
         assert 'class="datatable-tabla-scroll"' in html
         assert "/static/vendor/datatables.responsive.min.js" not in html
         assert 'id="tabla-usuarios"' in html
+        assert "Correo" not in html
         boton_registro = html.split('id="abrir-modal-usuario"', 1)[1].split(
             "</button>", 1
         )[0]

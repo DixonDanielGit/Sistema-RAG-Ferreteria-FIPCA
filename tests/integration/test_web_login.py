@@ -73,14 +73,17 @@ class TestPaginaDeLogin:
         assert 'data-tour="login-usuario"' in respuesta.text
 
     def test_incluye_el_loader_global_en_las_vistas_publicas(self, navegador):
-        for ruta in ("/login", "/recuperar", "/restablecer"):
-            respuesta = navegador.get(ruta)
+        respuesta = navegador.get("/login")
 
-            assert respuesta.status_code == 200
-            assert 'id="loader-vista"' in respuesta.text
-            assert 'role="status"' in respuesta.text
-            assert 'aria-busy="true"' in respuesta.text
-            assert 'aria-atomic="true" hidden' not in respuesta.text
+        assert respuesta.status_code == 200
+        assert 'id="loader-vista"' in respuesta.text
+        assert 'role="status"' in respuesta.text
+        assert 'aria-busy="true"' in respuesta.text
+        assert 'aria-atomic="true" hidden' not in respuesta.text
+
+    def test_no_hay_vistas_de_recuperacion_por_correo(self, navegador):
+        assert navegador.get("/recuperar").status_code == 404
+        assert navegador.get("/restablecer").status_code == 404
 
     def test_no_expone_ningun_token_de_sesion(self, navegador):
         respuesta = navegador.get("/login")
@@ -141,7 +144,6 @@ class TestSesionWeb:
         assert respuesta.status_code == 200
         assert 'id="loader-vista"' in respuesta.text
         assert "Ana" in respuesta.text
-        assert cuenta["correo"] in respuesta.text
 
     def test_con_sesion_el_login_lleva_al_buscador(self, navegador, crear_cuenta):
         _entrar(navegador, crear_cuenta())
@@ -196,16 +198,3 @@ class TestEscapeDeHtml:
         assert "<script>alert(1)</script>" not in html
         assert "&lt;script&gt;" in html
 
-    def test_el_correo_tambien_se_escapa(self, navegador, crear_cuenta, conexion_limpieza):
-        # El esquema de alta no permitiria este correo; se inserta directo en la
-        # base para comprobar que la plantilla escapa aunque el dato sea hostil.
-        cuenta = crear_cuenta()
-        with conexion_limpieza.cursor() as cur:
-            cur.execute(
-                "UPDATE usuarios SET correo = %s WHERE id = %s",
-                ('"><img src=x onerror=alert(1)>@x.test', cuenta["id"]),
-            )
-
-        _entrar(navegador, cuenta)
-        html = navegador.get("/dashboard").text
-        assert "<img src=x" not in html

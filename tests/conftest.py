@@ -112,6 +112,7 @@ def bases_de_prueba():
                 # ferreteria_rag; la base de usuarios solo recibe las propias.
                 for version in (
                     "5_0", "6_0", "15_0", "16_0", "18_0", "19_0", "20_0", "21_0", "22_0",
+                    "23_0",
                 ):
                     migracion = RAIZ / "scripts" / f"migracion_{version}.sql"
                     cur.execute(migracion.read_text(encoding="utf-8"))
@@ -274,15 +275,12 @@ def crear_cuenta(usuarios_limpios):
         activo: bool = True,
         nombre: str = "Ana",
         apellido: str = "Perez",
-        correo: str | None = None,
         debe_cambiar_clave: bool = False,
     ) -> dict:
         contador["n"] += 1
         sufijo = contador["n"]
         id_rol = modelo.id_de_rol(rol)
         assert id_rol is not None, f"El rol {rol} no existe en la base"
-
-        correo_final = correo or f"{usuario}@ferreteria.test"
 
         creado = modelo.crear(
             id_rol=id_rol,
@@ -291,7 +289,6 @@ def crear_cuenta(usuarios_limpios):
             apellido=apellido,
             usuario=usuario,
             password_hash=hash_password(password),
-            correo=correo_final,
             debe_cambiar_clave=debe_cambiar_clave,
         )
 
@@ -302,7 +299,6 @@ def crear_cuenta(usuarios_limpios):
         return {
             "id": creado["id"],
             "usuario": usuario,
-            "correo": correo_final,
             "password": password,
             "rol": rol,
             "activo": activo,

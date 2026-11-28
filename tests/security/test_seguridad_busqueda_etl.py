@@ -118,8 +118,6 @@ def test_la_configuracion_no_imprime_credenciales():
         database_url_usuarios="postgresql://app:SECRETO_USUARIOS@localhost/usuarios",
         admin_database_url="postgresql://admin:SECRETO_ADMIN@localhost/ferreteria",
         jwt_secret="SECRETO_JWT_1234567890",
-        smtp_usuario="usuario-smtp",
-        smtp_password="SECRETO_SMTP",
     )
 
     texto = repr(config)
@@ -129,8 +127,6 @@ def test_la_configuracion_no_imprime_credenciales():
         "SECRETO_USUARIOS",
         "SECRETO_ADMIN",
         "SECRETO_JWT_1234567890",
-        "usuario-smtp",
-        "SECRETO_SMTP",
     ):
         assert secreto not in texto
 

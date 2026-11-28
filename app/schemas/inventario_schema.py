@@ -8,7 +8,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from app.schemas.usuario_schema import PATRON_CORREO, PATRON_NOMBRE
+from app.schemas.usuario_schema import PATRON_NOMBRE
 
 EstadoArchivo = Literal["pendiente", "procesando", "ok", "parcial", "error", "rechazado"]
 
@@ -21,6 +21,10 @@ LIMITE_MAXIMO_BUSQUEDA = 100
 PATRON_PROVEEDOR = re.compile(
     r"[^\W_](?:[^\W_]|[\u0300-\u036f]|[ .,'’&()/#+_$-])*",
     re.UNICODE,
+)
+PATRON_CORREO = re.compile(
+    r"[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*"
+    r"@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}"
 )
 PATRON_TELEFONO = re.compile(
     r"(?=(?:[^0-9]*[0-9]){7,15}[^0-9]*$)\+?[0-9][0-9\s().-]*"

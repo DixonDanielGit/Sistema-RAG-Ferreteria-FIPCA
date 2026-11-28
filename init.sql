@@ -635,7 +635,6 @@ CREATE TABLE usuarios (
     apellido VARCHAR(100) NOT NULL,
     usuario VARCHAR(50) NOT NULL UNIQUE,
     password VARCHAR(255) NOT NULL,
-    correo VARCHAR(255) NOT NULL UNIQUE,
     activo BOOLEAN NOT NULL DEFAULT TRUE,
     -- TRUE cuando un administrador entrego una clave temporal: la persona
     -- debe cambiarla antes de seguir usando el sistema (migracion 15.0).
@@ -653,31 +652,7 @@ CREATE TABLE usuarios (
 );
 
 CREATE UNIQUE INDEX uq_usuarios_usuario_lower ON usuarios (LOWER(usuario));
-CREATE UNIQUE INDEX uq_usuarios_correo_lower ON usuarios (LOWER(correo));
 CREATE UNIQUE INDEX uq_usuarios_cedula_lower ON usuarios (LOWER(cedula));
-
--- Tabla: tokens_recuperacion
--- Recuperacion de contrasena por correo (Adenda 1, Semana 2.5).
--- Se guarda el SHA-256 del token, nunca el token en claro: quien lea la tabla
--- no puede reconstruir el enlace. Un token es de un solo uso y caduca.
-CREATE TABLE tokens_recuperacion (
-    id SERIAL PRIMARY KEY,
-    id_usuario INT NOT NULL,
-    token_hash CHAR(64) NOT NULL UNIQUE,
-    creado_en TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    expira_en TIMESTAMPTZ NOT NULL,
-    usado_en TIMESTAMPTZ,
-
-    CONSTRAINT fk_tokens_usuario
-        FOREIGN KEY (id_usuario) REFERENCES usuarios(id)
-        ON DELETE CASCADE,
-    CONSTRAINT chk_tokens_vigencia
-        CHECK (expira_en > creado_en)
-);
-
--- Busqueda del token por su hash (unico) y limpieza por usuario.
-CREATE INDEX idx_tokens_usuario ON tokens_recuperacion (id_usuario);
-CREATE INDEX idx_tokens_expira ON tokens_recuperacion (expira_en);
 
 -- Notificaciones de seguridad en la aplicacion. Cada administrador tiene
 -- estado de lectura propio; las alertas no sustituyen la bitacora inmutable.
@@ -841,11 +816,6 @@ GRANT SELECT, INSERT, DELETE ON rol_permiso TO app_ferreteria;
 -- Usuarios: alta y modificacion. Sin DELETE: las cuentas se desactivan
 -- (activo = FALSE) para conservar la trazabilidad de la auditoria.
 GRANT SELECT, INSERT, UPDATE ON usuarios TO app_ferreteria;
-
--- Tokens de recuperacion: se consultan, se crean y se marcan como usados.
--- No se concede DELETE: la API nunca borra un token, lo invalida con un
--- UPDATE (usado_en) para conservar el rastro.
-GRANT SELECT, INSERT, UPDATE ON tokens_recuperacion TO app_ferreteria;
 
 -- Notificaciones: el usuario puede crear, consultar, marcar y depurar
 -- exclusivamente la bandeja de notificaciones de seguridad.

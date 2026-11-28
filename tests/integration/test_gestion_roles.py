@@ -225,7 +225,6 @@ class TestGestionDeRoles:
                 "nombre": "Carlos",
                 "apellido": "Perez",
                 "usuario": "operador.nuevo",
-                "correo": "operador.nuevo@ferreteria.test",
                 "password": "ClaveSegura123",
                 "rol": nombre,
             },

@@ -118,7 +118,6 @@ class TestAltasAuditadas:
                 "nombre": "Ana",
                 "apellido": "Perez",
                 "usuario": "supervisor",
-                "correo": "supervisor@ferreteria.test",
                 "password": "ClaveSegura123",
                 "rol": "admin",
             },

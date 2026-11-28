@@ -11,7 +11,6 @@ _TITULOS = (
     ("bloqueo de login", "Intentos de acceso bloqueados"),
     ("alta de una cuenta administradora", "Nueva cuenta administradora"),
     ("cambio de contrasena", "Cambio de contraseña"),
-    ("cambio de correo", "Cambio de correo de una cuenta"),
     ("cambio de rol", "Cambio de rol de una cuenta"),
     ("desactivacion de una cuenta", "Cuenta desactivada"),
     ("restablecimiento de contrasena", "Restablecimiento de contraseña"),

@@ -7,8 +7,6 @@ Rutas:
 * ``GET  /api/v1/auth/me``         -> datos de la cuenta autenticada.
 * ``POST /api/v1/auth/logout``     -> revoca todas las sesiones de la cuenta.
 * ``GET  /api/v1/auth/roles``      -> catalogo de roles (administrador).
-* ``POST /api/v1/auth/recuperar``  -> enlace de recuperacion por correo (Adenda 1).
-* ``POST /api/v1/auth/restablecer``-> nueva contrasena con el token del correo.
 """
 
 from __future__ import annotations
@@ -53,9 +51,7 @@ from app.schemas.usuario_schema import (
     PasswordTemporalRespuesta,
     PerfilActualizar,
     PermisoSalida,
-    RecuperarPasswordRequest,
     RestablecerPasswordAdminRequest,
-    RestablecerPasswordRequest,
     RolActualizar,
     RolCrear,
     RolConfiguracionActualizar,
@@ -71,7 +67,6 @@ from app.services import (
     etl_service,
     login_service,
     perfil_service,
-    recuperacion_service,
 )
 
 logger = logging.getLogger("ferreteria.auth")
@@ -92,7 +87,6 @@ def _resumen_cuenta(cuenta: dict[str, Any] | None) -> dict[str, Any] | None:
     return {
         "id": cuenta.get("id"),
         "usuario": cuenta.get("usuario"),
-        "correo": cuenta.get("correo"),
         "cedula": cuenta.get("cedula"),
         "rol": cuenta.get("rol"),
         "activo": cuenta.get("activo"),
@@ -325,7 +319,7 @@ def login(datos: LoginRequest, request: Request, respuesta: Response) -> TokenRe
     summary="Registrar usuario",
     responses={
         403: {"description": "Requiere rol administrador"},
-        409: {"description": "Usuario, correo o cedula ya registrados"},
+        409: {"description": "Usuario o cedula ya registrados"},
     },
 )
 def register(
@@ -363,7 +357,7 @@ def register(
         objetivo=datos.usuario,
     )
 
-    duplicados = usuario_model.conflictos(datos.usuario, datos.correo, datos.cedula)
+    duplicados = usuario_model.conflictos(datos.usuario, datos.cedula)
     if duplicados:
         registrar_evento(
             request,
@@ -390,12 +384,11 @@ def register(
             apellido=datos.apellido,
             usuario=datos.usuario,
             password_hash=hash_password(datos.password),
-            correo=datos.correo,
         )
     except UniqueViolation as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="Usuario, correo o cedula ya registrados",
+            detail="Usuario o cedula ya registrados",
         ) from exc
 
     registrar_evento(
@@ -575,7 +568,6 @@ def actualizar_usuario_admin(
 
     duplicados = usuario_model.conflictos(
         datos.usuario,
-        datos.correo,
         datos.cedula,
         id_excluir=id_usuario,
     )
@@ -601,7 +593,6 @@ def actualizar_usuario_admin(
             nombre=datos.nombre,
             apellido=datos.apellido,
             usuario=datos.usuario,
-            correo=datos.correo,
             rol=datos.rol,
             id_actor=administrador["id"],
             actor_admin=actor_es_admin,
@@ -609,7 +600,7 @@ def actualizar_usuario_admin(
     except UniqueViolation as exc:
         raise HTTPException(
             status_code=409,
-            detail="Usuario, correo o cedula ya registrados",
+            detail="Usuario o cedula ya registrados",
         ) from exc
 
     if resultado == "no_encontrado":
@@ -647,19 +638,9 @@ def actualizar_usuario_admin(
     )
 
     cambio_rol = (objetivo.get("rol") or "").lower() != (actualizado.get("rol") or "").lower()
-    cambio_correo = (
-        (objetivo.get("correo") or "").strip().lower()
-        != (actualizado.get("correo") or "").strip().lower()
-    )
-
-    if cambio_rol or cambio_correo:
-        motivo = (
-            "cambio de rol de una cuenta"
-            if cambio_rol
-            else "cambio de correo de una cuenta"
-        )
+    if cambio_rol:
         alertas_service.notificar(
-            motivo,
+            "cambio de rol de una cuenta",
             actor=administrador,
             objetivo=actualizado,
             ip=ip_de_peticion(request),
@@ -1140,7 +1121,7 @@ def cambiar_estado_usuario(
     "/me",
     response_model=UsuarioSalida,
     summary="Actualizar el perfil de la cuenta autenticada",
-    responses={409: {"description": "Usuario, correo o cedula ya registrados"}},
+    responses={409: {"description": "Usuario o cedula ya registrados"}},
 )
 def actualizar_perfil(
     datos: PerfilActualizar,
@@ -1148,24 +1129,8 @@ def actualizar_perfil(
     respuesta: Response,
     usuario: dict[str, Any] = Depends(usuario_actual),
 ) -> UsuarioSalida:
-    cambio_correo = (
-        datos.correo.strip().lower() != (usuario.get("correo") or "").strip().lower()
-    )
-
-    # Cambiar el correo permite redirigir la recuperacion de la cuenta. Se
-    # exige la clave actual aunque la sesion ya este autenticada.
-    _confirmar_identidad(
-        request,
-        usuario,
-        datos.password_confirmacion,
-        obligatorio=cambio_correo,
-        accion="cambio de correo propio",
-        objetivo=datos.correo,
-    )
-
     duplicados = usuario_model.conflictos(
         datos.usuario,
-        datos.correo,
         datos.cedula,
         id_excluir=usuario["id"],
     )
@@ -1182,39 +1147,17 @@ def actualizar_perfil(
             nombre=datos.nombre,
             apellido=datos.apellido,
             usuario=datos.usuario,
-            correo=datos.correo,
         )
     except UniqueViolation as exc:
         raise HTTPException(
             status_code=409,
-            detail="Usuario, correo o cedula ya registrados",
+            detail="Usuario o cedula ya registrados",
         ) from exc
 
     if actualizado is None:
         raise HTTPException(status_code=404, detail="Usuario no encontrado")
 
     registrar_evento(request, f"perfil actualizado ({usuario['id']})", id_usuario=usuario["id"])
-
-    if cambio_correo:
-        alertas_service.notificar(
-            "cambio de correo de una cuenta",
-            actor=usuario,
-            objetivo=actualizado,
-            ip=ip_de_peticion(request),
-        )
-        # Un correo nuevo cambia el destino de la recuperacion: se revocan las
-        # sesiones anteriores y se entrega una nueva al navegador actual.
-        version = usuario_model.incrementar_token_version(usuario["id"])
-        actualizado = usuario_model.buscar_por_id(usuario["id"]) or actualizado
-        token = crear_token(
-            id_usuario=actualizado["id"],
-            usuario=actualizado["usuario"],
-            rol=actualizado["rol"],
-            token_version=int(version if version is not None else 0),
-        )
-        sesion.publicar_cookies_sesion(
-            respuesta, token.token, token.segundos_restantes
-        )
 
     return UsuarioSalida(**actualizado)
 
@@ -1502,76 +1445,3 @@ def eliminar_rol(
     return MensajeRespuesta(mensaje="Rol eliminado")
 
 
-@router.post(
-    "/recuperar",
-    response_model=MensajeRespuesta,
-    summary="Solicitar enlace de recuperacion de contrasena",
-    responses={429: {"description": "Demasiadas solicitudes desde esta IP"}},
-)
-def recuperar(
-    datos: RecuperarPasswordRequest,
-    request: Request,
-) -> MensajeRespuesta:
-    """Envia un enlace de un solo uso, exista o no la cuenta.
-
-    La respuesta es identica en todos los casos para no revelar que correos
-    estan registrados.
-    """
-    try:
-        resultado = recuperacion_service.solicitar(
-            datos.correo,
-            ip=ip_de_peticion(request),
-        )
-    except recuperacion_service.DemasiadosIntentos as exc:
-        registrar_evento(request, "recuperacion bloqueada: demasiados intentos")
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="Demasiadas solicitudes. Espere unos minutos antes de reintentar.",
-            headers={"Retry-After": "900"},
-        ) from exc
-
-    if resultado.modo == "omitido":
-        registrar_evento(request, "solicitud de recuperacion sin cuenta asociada")
-    else:
-        registrar_evento(request, f"solicitud de recuperacion enviada ({resultado.modo})")
-
-    return MensajeRespuesta(mensaje=resultado.mensaje)
-
-
-@router.post(
-    "/restablecer",
-    response_model=MensajeRespuesta,
-    summary="Restablecer contrasena con el token del correo",
-    responses={400: {"description": "Enlace invalido, vencido o ya utilizado"}},
-)
-def restablecer(
-    datos: RestablecerPasswordRequest,
-    request: Request,
-    respuesta: Response,
-) -> MensajeRespuesta:
-    """Consume el token y guarda la contrasena nueva."""
-    try:
-        cuenta = recuperacion_service.restablecer(datos.token, datos.password)
-    except recuperacion_service.RecuperacionInvalida as exc:
-        registrar_evento(request, "restablecimiento rechazado: enlace invalido")
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=str(exc),
-        ) from exc
-
-    # Cualquier sesion abierta con la contrasena anterior deja de servir en el
-    # navegador: se borran las cookies de este equipo.
-    sesion.borrar_cookies_sesion(respuesta)
-    registrar_evento(
-        request,
-        f"contrasena restablecida por enlace ({cuenta['usuario']})",
-        id_usuario=cuenta["id"],
-    )
-    alertas_service.notificar(
-        "restablecimiento de contrasena por enlace de recuperacion",
-        objetivo=cuenta,
-        ip=ip_de_peticion(request),
-    )
-    return MensajeRespuesta(
-        mensaje="Contrasena actualizada. Ya puede iniciar sesion con su nueva clave."
-    )

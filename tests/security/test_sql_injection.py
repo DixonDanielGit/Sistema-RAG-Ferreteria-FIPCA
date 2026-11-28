@@ -119,7 +119,6 @@ class TestInyeccionEnElRegistro:
             ("usuario", "' OR 1=1 --"),
             ("nombre", "Ana'; DELETE FROM usuarios; --"),
             ("apellido", "Perez' OR '1'='1"),
-            ("correo", "a@b.com'; DROP TABLE usuarios; --"),
             ("cedula", "V-12345678'; DROP TABLE usuarios; --"),
         ],
     )
@@ -130,7 +129,6 @@ class TestInyeccionEnElRegistro:
             "nombre": "Ana",
             "apellido": "Perez",
             "usuario": "supervisor",
-            "correo": "supervisor@ferreteria.test",
             "password": "ClaveSegura123",
             "rol": "ventas",
         }

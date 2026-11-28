@@ -47,7 +47,7 @@ Cada campo interactivo dentro de un formulario debe seguir obligatoriamente esta
 ```
 
 ### Reglas Clave del HTML:
-- El atributo `name` del `<input>` o `<select>` debe coincidir exactamente con una clave definida en el objeto `expresiones` de `expresionesRegulares.js` (ej: `cedula`, `nombre`, `apellido`, `usuario`, `correo`, `password`, `passwordConf`, `rol`).
+- El atributo `name` del `<input>` o `<select>` debe coincidir exactamente con una clave definida en el objeto `expresiones` de `expresionesRegulares.js` (ej: `cedula`, `nombre`, `apellido`, `usuario`, `password`, `passwordConf`, `rol`).
 - La clase `.input-validar` es la que detecta `inicializarValidacionFormulario()`.
 - La clase `.campo-input-contenedor` asegura que `.icono-der` se posicione de forma flotante dentro del input sin alterar la altura ni generar saltos de línea.
 - El párrafo `<p class="p-error-validaciones d-none"></p>` permanece oculto por defecto y no añade espacio vertical no deseado hasta que se activa un error.
@@ -96,13 +96,13 @@ export const expresiones = {
 - **`passwordConf`**: Valida automáticamente que su valor sea idéntico al campo con `name="password"`. Además, cuando se edita el campo `password`, el validador vuelve a verificar en tiempo real `passwordConf`.
 - Si `passwordConf` es opcional y está vacío (por ejemplo, al editar una cuenta sin cambiar su contraseña), no bloquea el envío. Cuando es obligatorio, conserva su validación de coincidencia y expresión regular.
 - **`<select>`**: Valida que la opción seleccionada no sea cadena vacía ni `"selection"` y cumpla la expresión regular asignada.
-- El formulario de perfil valida `nombre`, `apellido`, `cedula`, `usuario` y `correo` con las reglas existentes antes de enviar el `PUT`. `novalidate` permite que los errores se muestren junto a cada campo mediante el validador común; no sustituye la validación del servidor.
+- El formulario de perfil valida `nombre`, `apellido`, `cedula` y `usuario` con las reglas existentes antes de enviar el `PUT`. `novalidate` permite que los errores se muestren junto a cada campo mediante el validador común; no sustituye la validación del servidor.
 
 ### Validaciones autoritativas en el backend
 
 La validación del navegador es una ayuda de experiencia de usuario; las solicitudes también deben validarse en el servidor. Para cuentas y autenticación, las responsabilidades se ubican así:
 
-- `app/schemas/usuario_schema.py`: formato y normalización de campos de entrada (cédula, nombre, usuario, correo, clave de rol y token), límites y rechazo de campos extra. Los validadores compartidos se reutilizan en registro, perfil, administración y recuperación. Los nombres de rol admiten claves minúsculas de 2 a 50 caracteres; la existencia del rol se confirma contra la base.
+- `app/schemas/usuario_schema.py`: formato y normalización de campos de entrada (cédula, nombre, usuario y clave de rol), límites y rechazo de campos extra. Los validadores compartidos se reutilizan en registro, perfil y administración. Las cuentas se identifican solo por nombre de usuario; la recuperación de acceso la gestiona un administrador con contraseñas temporales. Los nombres de rol admiten claves minúsculas de 2 a 50 caracteres; la existencia del rol se confirma contra la base.
 - `app/schemas/usuario_schema.py` y `app/core/permisos.py`: los formularios de rol validan que cada capacidad pertenezca al catálogo fijo de la aplicación; una capacidad arbitraria se rechaza antes de modificar la base.
 - `app/main.py`: convierte los errores de validación de FastAPI a una respuesta JSON consistente (`ok`, `mensaje`, `detail` y `errores` por campo), sin devolver valores enviados ni detalles internos.
 - `app/static/js/comun.js`: `Fipca.pedir()` convierte esos errores estructurados en un mensaje legible; `Fipca.aviso()` los muestra con SweetAlert2. Los formularios de usuarios y perfil también reúnen los mensajes de expresión regular que ya aparecen junto a cada campo antes de cancelar el envío.

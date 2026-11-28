@@ -48,7 +48,6 @@ PERMISOS_APLICACION = {
         GRANT SELECT, INSERT, UPDATE, DELETE ON rol TO app_ferreteria;
         GRANT SELECT, INSERT, DELETE ON rol_permiso TO app_ferreteria;
         GRANT SELECT, INSERT, UPDATE ON usuarios TO app_ferreteria;
-        GRANT SELECT, INSERT, UPDATE ON tokens_recuperacion TO app_ferreteria;
         GRANT SELECT, INSERT, UPDATE, DELETE
             ON notificaciones_seguridad TO app_ferreteria;
         GRANT SELECT, INSERT, UPDATE, DELETE

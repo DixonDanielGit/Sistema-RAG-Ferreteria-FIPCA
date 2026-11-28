@@ -1,5 +1,9 @@
 # Acta Adenda 1 — Interfaz Web Anticipada
 
+> Actualización: la recuperación por enlace descrita en esta acta fue retirada.
+> Actualmente se inicia sesión con nombre de usuario y las contraseñas
+> temporales las emite un administrador desde **Usuarios**.
+
 | Campo | Detalle |
 |---|---|
 | **Proyecto** | Sistema Web de Gestión de Inventario con Inteligencia Artificial |
@@ -27,9 +31,8 @@ en el catálogo, que corresponde a la Semana 5.
 
 - **Se entra por una pantalla normal**, con usuario y contraseña, sin escribir
   direcciones técnicas ni copiar tokens.
-- **Si se olvida la contraseña, hay un enlace de recuperación** que llega por
-  correo (o se escribe en el registro del servidor mientras no haya correo
-  configurado). El enlace sirve una sola vez, durante 30 minutos.
+- **Si se olvida la contraseña, un administrador emite una contraseña
+  temporal** desde la gestión local de usuarios; se cambia al iniciar sesión.
 - **El panel abre con la pregunta, no con un menú.** El primer gesto después de
   entrar es escribir lo que se necesita del inventario; el resto del panel
   informa el estado del sistema y de la cuenta.
@@ -53,9 +56,7 @@ asistente, en escritorio y en móvil.
 
 | Pantalla | Dirección | Para qué sirve |
 |---|---|---|
-| Acceso | `/login` | Entrar con usuario o correo y contraseña |
-| Recuperación | `/recuperar` | Pedir el enlace de restablecimiento |
-| Nueva contraseña | `/restablecer?token=…` | Definir la contraseña con el enlace recibido |
+| Acceso | `/login` | Entrar con nombre de usuario y contraseña |
 | Panel | `/dashboard` | Preguntar al inventario y ver el estado del sistema |
 | Asistente | `/chat` | Conversar con el asistente y ver las fuentes |
 
@@ -104,7 +105,7 @@ reglas de uso de cada componente.
 
 | Tema | Decisión |
 |---|---|
-| Recuperación de contraseña | Enlace por SMTP; mientras no haya servidor de correo, el enlace se escribe en el registro del servidor (modo consola) |
+| Contraseña olvidada | Un administrador emite una contraseña temporal desde **Usuarios** |
 | Sesión en el navegador | JWT en cookie `HttpOnly`, `SameSite=Lax`, más CSRF de doble envío |
 | Contrato del asistente | Se publica `POST /api/v1/rag/chat` con el contrato final desde ahora; el contenido es provisional |
 | Imagen Docker | Se construye al final de la adenda, después de estabilizar la interfaz |
@@ -120,12 +121,8 @@ reglas de uso de cada componente.
 - **CSRF de doble envío:** cada formulario lee la cookie `csrf_token` y la envía
   en el encabezado `X-CSRF-Token`. El servidor compara ambos valores y, además,
   valida el origen de la petición cuando el navegador lo informa.
-- **El enlace de recuperación** se genera con 32 bytes aleatorios, se guarda
-  solo su huella SHA-256, dura 30 minutos, sirve una sola vez e invalida
-  cualquier enlace anterior. La respuesta es siempre la misma, exista o no la
-  cuenta, para no revelar qué correos están registrados.
-- **Límite de intentos:** cinco solicitudes cada quince minutos por dirección IP
-  (en memoria, suficiente para una sola instancia).
+- **Las contraseñas temporales** se muestran una sola vez y deben cambiarse al
+  iniciar sesión.
 - **El chat no interpreta HTML.** Las respuestas y los productos se insertan como
   texto, no como marcado, y la pregunta se valida a 2000 caracteres.
 - **La bitácora sigue registrando** cada inicio de sesión, cada intento fallido y
@@ -146,9 +143,7 @@ Las 98 pruebas nuevas cubren:
 
 | Área | Archivo | Qué comprueba |
 |---|---|---|
-| Tokens de recuperación | `tests/unit/test_recuperacion_tokens.py` | Generación, hash, caducidad, uso único, límite de intentos |
 | Acceso web | `tests/integration/test_web_login.py` | HTML, cookie, CSRF, redirecciones y cierre de sesión |
-| Recuperación | `tests/integration/test_recuperacion.py` | Flujo completo y respuestas uniformes |
 | Asistente web | `tests/integration/test_web_chat.py` | Contrato del chat, panel de fuentes por rol, validación y renderizado |
 | CSRF | `tests/security/test_csrf.py` | Peticiones sin token, con token ajeno y con origen distinto |
 | Pool de conexiones | `tests/unit/test_pool_conexiones.py` | Descarte de conexiones cerradas por PostgreSQL |
@@ -172,9 +167,8 @@ información, contraste del pie de marca y desborde de la barra en móvil.
 ### 6.4 Usuario de revisión
 
 En la base **de desarrollo** se creó un usuario de prueba para que el cliente
-pueda ver las pantallas: `demo` / `DemoFipca2026` (rol administrador, correo
-`demo@ferreteria.local`). No forma parte de la entrega y se elimina antes de
-publicar el sistema.
+pueda ver las pantallas: `demo` / `DemoFipca2026` (rol administrador). No forma
+parte de la entrega y se elimina antes de publicar el sistema.
 
 ### 6.5 Imagen Docker
 
@@ -224,20 +218,18 @@ cerrando con el botón, el velo y la tecla Escape.
 | Archivo | Estado |
 |---|---|
 | `templates/base.html`, `_marca.html`, `_navbar.html` | Nuevos |
-| `templates/login.html`, `recuperar.html`, `restablecer.html` | Nuevos |
+| `templates/login.html` | Nuevo |
 | `templates/dashboard.html`, `chat_rag.html` | Nuevos |
 | `app/static/css/estilos.css` | Nuevo (sistema de diseño completo) |
-| `app/static/js/comun.js`, `tema.js`, `login.js`, `recuperar.js`, `restablecer.js`, `dashboard.js`, `chat.js`, `fuentes.js` | Nuevos |
+| `app/static/js/comun.js`, `tema.js`, `login.js`, `dashboard.js`, `chat.js`, `fuentes.js` | Nuevos |
 | `app/static/img/favicon.svg`, `app/static/vendor/bootstrap.min.css` | Nuevos |
 | `app/api/v1/web.py` | Nuevo (páginas HTML) |
 | `app/api/v1/rag_chat.py` | Nuevo (contrato del asistente) |
-| `app/api/v1/auth.py` | Cookies, CSRF, recuperación y cierre de sesión |
+| `app/api/v1/auth.py` | Cookies, CSRF, acceso y cierre de sesión |
 | `app/api/deps.py` | Acepta encabezado o cookie |
 | `app/core/sesion.py` | Nuevo (cookies y validación de origen) |
-| `app/services/email_service.py`, `recuperacion_service.py` | Nuevos |
-| `app/models/usuario.py`, `app/models/recuperacion.py`, `app/schemas/usuario_schema.py` | Tokens de recuperación |
-| `scripts/migracion_2_5.sql`, `init.sql` | Tabla `tokens_recuperacion` y permisos |
-| `app/config.py`, `.env.example`, `requirements.txt` | SMTP, cookies y `jinja2` |
+| `app/models/usuario.py`, `app/schemas/usuario_schema.py` | Acceso y datos de usuario |
+| `app/config.py`, `.env.example`, `requirements.txt` | Cookies y `jinja2` |
 | `Dockerfile`, `.dockerignore`, `docker-compose.yml` | Imagen `ferreteria-api:2.5` y servicio `api` |
 | `DESIGN.md`, `PRODUCT.md` | Nuevos |
 | `tests/` (6 archivos nuevos y endurecimiento de Docker ampliado) | 98 pruebas |
@@ -264,9 +256,8 @@ del ETL.
 
 ## 9. Recomendaciones
 
-- **Configurar el correo antes de la entrega final.** Mientras no exista SMTP, el
-  enlace de recuperación aparece en el registro del servidor: sirve para
-  operar, no para producción.
+- **Gestionar las contraseñas olvidadas localmente.** Un administrador puede
+  emitir una contraseña temporal desde **Usuarios**.
 - **Publicar con HTTPS.** El sistema no debe salir a internet sin certificado;
   la cookie de sesión viaja en cada petición.
 - **Entregar el logotipo original en vector.** La versión actual es una
@@ -292,8 +283,6 @@ y la carga del catálogo continúan según el cronograma original.
 | Método | Ruta | Respuesta |
 |---|---|---|
 | GET | `/login` | Formulario de acceso |
-| GET | `/recuperar` | Solicitud de enlace |
-| GET | `/restablecer?token=…` | Formulario de nueva contraseña |
 | GET | `/dashboard` | Panel (requiere sesión) |
 | GET | `/chat` | Asistente (requiere sesión) |
 
@@ -303,54 +292,22 @@ y la carga del catálogo continúan según el cronograma original.
 |---|---|---|
 | POST | `/api/v1/auth/login` | Inicia sesión y emite cookie + token |
 | POST | `/api/v1/auth/logout` | Borra la cookie de sesión |
-| POST | `/api/v1/auth/recuperar` | Solicita el enlace |
-| POST | `/api/v1/auth/restablecer` | Cambia la contraseña con el token |
 | GET | `/api/v1/auth/me` | Datos de la cuenta en sesión |
 | POST | `/api/v1/rag/chat` | Pregunta al asistente |
 | GET | `/api/v1/rag/estado` | Disponibilidad del motor RAG |
 
-### A.3 Tabla nueva
-
-```sql
-CREATE TABLE IF NOT EXISTS tokens_recuperacion (
-    id            SERIAL PRIMARY KEY,
-    id_usuario    INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
-    token_hash    CHAR(64) NOT NULL UNIQUE,
-    expira_en     TIMESTAMPTZ NOT NULL,
-    usado_en      TIMESTAMPTZ,
-    creado_en     TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-```
-
-La migración (`scripts/migracion_2_5.sql`) es idempotente y no borra datos. El
-mismo bloque está en `init.sql` para las instalaciones nuevas.
-
-### A.4 Modo consola del correo
-
-Sin SMTP configurado, `email_service` escribe el enlace en el registro:
-
-```text
-SMTP no configurado: enlace de recuperacion para demo@ferreteria.local -> http://127.0.0.1:8000/restablecer?token=…
-```
-
-Con `SMTP_HOST`, `SMTP_PUERTO`, `SMTP_USUARIO`, `SMTP_PASSWORD`,
-`SMTP_REMITENTE` y `SMTP_TLS` definidos en `.env`, el envío es real y el enlace
-deja de aparecer en el log.
-
-### A.5 Variables nuevas
+### A.3 Variables de la interfaz
 
 | Variable | Para qué |
 |---|---|
-| `URL_BASE` | Construir el enlace de recuperación con el origen correcto |
+| `URL_BASE` | Validar el origen de las peticiones del navegador |
 | `COOKIE_NOMBRE`, `COOKIE_CSRF` | Nombres de las cookies de sesión y CSRF |
 | `COOKIE_SEGURA` | Exigir HTTPS para la cookie (vacío = automático) |
-| `RECUPERACION_*` | Vigencia del enlace y límite de solicitudes por IP |
-| `SMTP_*` | Servidor de correo saliente |
 | `API_HOST_PORT` | Puerto publicado del contenedor `api` |
 
 `JWT_SECRET`, los DSN y `APP_DB_PASSWORD` siguen siendo obligatorios.
 
-### A.6 Decisiones de implementación
+### A.4 Decisiones de implementación
 
 - **Sin `python-multipart`:** los formularios envían JSON con `fetch`; el
   servidor no procesa `multipart/form-data` en esta etapa.
@@ -360,7 +317,7 @@ deja de aparecer en el log.
 - **Tokens por variable CSS:** ningún color nuevo se escribe como literal suelto
   en los componentes; los valores viven en `:root` y en los temas.
 
-### A.7 Limitaciones conocidas
+### A.5 Limitaciones conocidas
 
 | Limitación | Impacto | Mitigación prevista |
 |---|---|---|
@@ -368,10 +325,9 @@ deja de aparecer en el log.
 | Sin límite global de peticiones | Fuerza bruta fuera del login | Middleware de cuotas en Semana 6 |
 | El cierre de sesión no revoca el JWT | El token vive hasta su `exp` | Lista de revocación o tokens cortos |
 | Sin HTTPS en desarrollo | La cookie viaja en claro en red local | TLS obligatorio al desplegar |
-| Sin SMTP configurado | El enlace queda en el registro | Configurar correo antes de producción |
 | Logotipo vectorizado | No es el archivo original del cliente | Reemplazo cuando se reciba |
 
-### A.8 Despliegue con Docker
+### A.6 Despliegue con Docker
 
 ```bash
 docker compose up -d --build     # PostgreSQL + pgAdmin + API

@@ -92,7 +92,7 @@ como tareas pendientes. La directriz vigente exige que la extracción y
 estructuración se realicen con **parsers locales de Python, sin IA**; la
 adaptación y validación de ese motor se controla en la Semana 4.
 
-- [x] Implementar acceso, panel y buscador web. (Crear las pantallas para entrar, recuperar la cuenta y usar el sistema.)
+- [x] Implementar acceso, panel y buscador web. (Crear las pantallas para entrar y usar el sistema; la recuperación de contraseña se realiza desde la gestión local de usuarios.)
 - [x] Añadir temas claro/oscuro, protección CSRF y empaquetado de la API en
   Docker. (Permitir cambiar la apariencia, proteger acciones web y preparar la API para ejecutarse en contenedores.)
 - [x] Implementar la carga e historial de catálogos PDF, XLSX, DOCX y TXT. (Permitir cargar catálogos y consultar los archivos enviados.)
@@ -309,7 +309,7 @@ demostrar el MVP.
   sin contenido del archivo, `.env` ignorado y `.env.example` solo con
   marcadores. Se corrigieron dos hallazgos: un bloque duplicado con un valor de
   apariencia de clave JWT real en `.env.example` (reemplazado por marcador) y
-  el `repr` de `Settings`, que ahora oculta cadenas de conexión, JWT y SMTP.
+  el `repr` de `Settings`, que ahora oculta cadenas de conexión y JWT.
   Detalle en `docs/seguridad_busqueda_etl_semana_5.md`.
 - [ ] **Entregable (pospuesto hasta finalizar Fase 2):** Acta 5 de validación
   del piloto, relevancia, seguridad y rendimiento del Buscador Comercial.

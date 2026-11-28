@@ -142,7 +142,7 @@
         element: '[data-tour="login-usuario"]',
         popover: {
           title: "Identifíquese",
-          description: "Ingrese el usuario o el correo asociado a su cuenta.",
+          description: "Ingrese el nombre de usuario asignado por el administrador.",
         },
       },
       {
@@ -157,59 +157,6 @@
         popover: {
           title: "Entrar al sistema",
           description: "Cuando complete los campos obligatorios, seleccione Entrar.",
-        },
-      },
-    ],
-    recuperar: [
-      {
-        element: '[data-tour="recuperar-presentacion"]',
-        popover: {
-          title: "Recuperar el acceso",
-          description: "Esta pantalla permite solicitar un enlace si el envío de correo está configurado; de lo contrario, indica cómo pedir una clave temporal al administrador.",
-        },
-      },
-      {
-        element: '[data-tour="recuperar-correo"]',
-        popover: {
-          title: "Correo registrado",
-          description: "Si aparece este campo, escriba el correo asociado a su cuenta. Es obligatorio y debe tener un formato válido.",
-        },
-      },
-      {
-        element: '[data-tour="recuperar-enviar"]',
-        popover: {
-          title: "Enviar solicitud",
-          description: "Envíe la solicitud. Por seguridad, la respuesta no revela si el correo existe.",
-        },
-      },
-    ],
-    restablecer: [
-      {
-        element: '[data-tour="restablecer-presentacion"]',
-        popover: {
-          title: "Crear una contraseña nueva",
-          description: "El enlace es de un solo uso. Si no es válido, solicite uno nuevo antes de continuar.",
-        },
-      },
-      {
-        element: '[data-tour="restablecer-clave"]',
-        popover: {
-          title: "Contraseña nueva",
-          description: "Campo obligatorio: use entre 8 y 128 caracteres, con letras y números, sin espacios al inicio ni al final.",
-        },
-      },
-      {
-        element: '[data-tour="restablecer-confirmacion"]',
-        popover: {
-          title: "Confirme la contraseña",
-          description: "Repita exactamente la contraseña nueva. Este campo es obligatorio.",
-        },
-      },
-      {
-        element: '[data-tour="restablecer-guardar"]',
-        popover: {
-          title: "Guardar la clave",
-          description: "Al guardar, el enlace queda invalidado y podrá iniciar sesión con la nueva contraseña.",
         },
       },
     ],
@@ -331,7 +278,7 @@
         element: '[data-tour="usuarios-lista"]',
         popover: {
           title: "Cuentas registradas",
-          description: "Revise identidad, usuario, correo, rol y estado de cada cuenta.",
+          description: "Revise identidad, nombre de usuario, rol y estado de cada cuenta.",
         },
       },
       {
@@ -369,13 +316,6 @@
         popover: {
           title: "Nombre de usuario",
           description: "Obligatorio y único. La persona lo usará para identificarse.",
-        },
-      },
-      {
-        element: '[data-tour="usuario-correo"]',
-        popover: {
-          title: "Correo electrónico",
-          description: "Obligatorio y único. Use una dirección con formato válido.",
         },
       },
       {
@@ -592,7 +532,7 @@
         element: '[data-tour="perfil-resumen"]',
         popover: {
           title: "Sus datos de cuenta",
-          description: "Revise su identidad, usuario, correo y rol vigente.",
+          description: "Revise su identidad, nombre de usuario y rol vigente.",
         },
       },
       {
@@ -644,20 +584,6 @@
         popover: {
           title: "Usuario",
           description: "Obligatorio y único; debe tener entre 4 y 50 caracteres.",
-        },
-      },
-      {
-        element: '[data-tour="perfil-editar-correo"]',
-        popover: {
-          title: "Correo electrónico",
-          description: "Obligatorio: use una dirección válida. La contraseña actual se solicita si cambia este dato.",
-        },
-      },
-      {
-        element: '[data-tour="perfil-editar-password"]',
-        popover: {
-          title: "Confirme cambios sensibles",
-          description: "La contraseña actual solo es obligatoria cuando modifica el correo.",
         },
       },
       {

@@ -57,7 +57,6 @@ Sistema-RAG-Ferreteria-FIPCA/
 │   ├── models/                     # Acceso a datos con SQL parametrizado
 │   │   ├── usuario.py              # Cuentas, roles y permisos
 │   │   ├── inventario.py           # Productos, ofertas, proveedores y búsqueda FTS
-│   │   ├── recuperacion.py         # Tokens de restablecimiento de contraseña
 │   │   └── bitacora.py             # Bitácora inmutable de auditoría
 │   │
 │   ├── schemas/                    # DTOs de Pydantic (entrada/salida de la API)
@@ -76,8 +75,6 @@ Sistema-RAG-Ferreteria-FIPCA/
 │   │
 │   ├── services/                   # Lógica de negocio
 │   │   ├── etl_service.py          # Parsers locales y orquestación de la ingesta
-│   │   ├── email_service.py        # Envío de correo o enlace en consola
-│   │   ├── recuperacion_service.py # Tokens y límites de recuperación
 │   │   └── perfil_service.py       # Normalización de la imagen de perfil
 │   │
 │   └── static/                     # Recursos del frontend servidos localmente
@@ -88,7 +85,7 @@ Sistema-RAG-Ferreteria-FIPCA/
 │
 ├── templates/                      # Vistas Jinja2
 │   ├── base.html                   # Plantilla base con navegación y tema
-│   ├── login.html / recuperar.html / restablecer.html
+│   ├── login.html                  # Acceso por nombre de usuario
 │   ├── dashboard.html              # Panel principal con acceso al buscador
 │   ├── buscador.html               # Buscador comercial y panel de fuentes
 │   ├── usuarios.html / roles.html / perfil.html / configuracion.html

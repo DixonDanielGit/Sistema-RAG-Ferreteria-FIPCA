@@ -217,9 +217,12 @@ El Compose de producción fija `ENTORNO=produccion`, `CONFIAR_EN_PROXY=true` y `
 
 Opcionales importantes:
 
-- `SMTP_HOST`, `SMTP_PUERTO`, `SMTP_USUARIO`, `SMTP_PASSWORD`, `SMTP_REMITENTE`, `SMTP_TLS`: configurar correo para recuperación de contraseña. Sin SMTP, revisar el comportamiento documentado antes de poner el sistema en uso.
 - `ETL_MAX_FILAS_ARCHIVO`, `ETL_MAX_LINEAS_TEXTO`, `ETL_MAX_PAGINAS_PDF`, `ETL_MAX_PAGINAS_DOCX`: mantener valores prudentes; archivos grandes pueden consumir CPU, RAM y disco.
-- `JWT_EXPIRACION_MINUTOS`, `LOGIN_*`, `RECUPERACION_*`: ajustar solo con una decisión de seguridad de TI.
+- `JWT_EXPIRACION_MINUTOS`, `LOGIN_*`: ajustar solo con una decisión de seguridad de TI.
+
+El acceso se realiza con el nombre de usuario. Si una persona olvida su
+contraseña, un administrador puede emitir una contraseña temporal desde
+**Usuarios**; se deberá cambiar en el siguiente inicio de sesión.
 
 Generar secretos aleatorios con un generador aprobado por TI; nunca reutilizar contraseñas ni pegarlas en Git. La contraseña `APP_DB_PASSWORD` se inserta en una URL de PostgreSQL y debe ser URL-safe.
 

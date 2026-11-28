@@ -94,8 +94,7 @@ Dos avisos:
   cambia; solo el publicado en el equipo.
 - **`URL_BASE` debe ser el origen real** con el que se abre el sistema. Si el
   puerto publicado es 8099, `URL_BASE=http://localhost:8099`; de lo contrario el
-  enlace de recuperación apunta al puerto equivocado y el CSRF rechaza los
-  formularios con 403.
+  CSRF rechaza los formularios con 403.
 
 Para detener solo la aplicación:
 
@@ -172,7 +171,6 @@ curl -X POST http://localhost:8000/api/v1/auth/register \
     "nombre": "Dixon",
     "apellido": "Bastias",
     "usuario": "admin",
-    "correo": "admin@ferreteria.com",
     "password": "ClaveSegura2026",
     "rol": "admin"
   }'
@@ -203,9 +201,7 @@ una cookie legible; no hay que copiar nada a mano.
 
 | Ruta | Descripción |
 |---|---|
-| `/login` | Acceso con usuario o correo |
-| `/recuperar` | Solicitud del enlace de restablecimiento |
-| `/restablecer?token=…` | Nueva contraseña con el enlace recibido |
+| `/login` | Acceso con nombre de usuario |
 | `/dashboard` | Indicadores del catálogo, existencias DBISAM y gráficas de actividad |
 | `/search` | Buscador comercial con el panel de fuentes |
 
@@ -282,8 +278,7 @@ sin publicar ningún puerto en el host.
 | `URL_BASE` | `https://tu-dominio` |
 | `CORS_ORIGENES` | `https://tu-dominio` |
 
-Opcionales: `SMTP_*` (recuperación por correo), `JWT_EXPIRACION_MINUTOS`,
-`LOGIN_*`, `RECUPERACION_*` y los límites `ETL_*`.
+Opcionales: `JWT_EXPIRACION_MINUTOS`, `LOGIN_*` y los límites `ETL_*`.
 
 Genera los secretos con:
 
@@ -479,17 +474,10 @@ rechaza solo a él con un mensaje claro —por ejemplo, «Formato de catálogo n
 compatible, por favor verifique las columnas o use la plantilla estándar»— y el
 resto del lote continúa. El ETL no admite CSV ni XLS.
 
-**Recuperación sin SMTP.** Mientras `SMTP_HOST` no esté configurado, el enlace
-de recuperación se escribe en el registro de Uvicorn:
-
-```text
-Enlace de recuperacion para demo@ferreteria.local:
-http://127.0.0.1:8000/restablecer?token=…
-```
-
-El enlace dura 30 minutos, sirve una sola vez y anula cualquier enlace anterior.
-Con las variables `SMTP_*` definidas en `.env`, el envío pasa a ser por correo y
-el enlace deja de aparecer en el log.
+**Recuperación de acceso.** El sistema local no solicita ni almacena correos de
+usuarios. Si una persona olvida su contraseña, un administrador genera una
+contraseña temporal desde la gestión de usuarios; la persona debe cambiarla al
+iniciar sesión.
 
 **Sesión por cookie y CSRF.** Además del encabezado `Authorization`, la API
 acepta la cookie de sesión. Toda petición que modifique datos debe enviar el
@@ -504,7 +492,7 @@ iniciar sesión y `-b cookies.txt` en las llamadas siguientes.
 | POST | `/api/v1/auth/login` | público | Valida credenciales y entrega JWT + cookies |
 | POST | `/api/v1/auth/register` | `usuarios:gestionar` (o público si no hay cuentas) | Alta de usuarios |
 | GET | `/api/v1/auth/me` | autenticado | Datos de la cuenta actual |
-| PUT | `/api/v1/auth/me` | autenticado | Actualiza nombre, apellido, usuario, correo y cédula propios |
+| PUT | `/api/v1/auth/me` | autenticado | Actualiza nombre, apellido, usuario y cédula propios |
 | PATCH | `/api/v1/auth/me/password` | autenticado | Cambia la contraseña propia y limpia el cambio obligatorio |
 | GET | `/api/v1/auth/me/imagen` | autenticado | Obtiene la imagen de perfil propia |
 | POST / DELETE | `/api/v1/auth/me/imagen` | autenticado | Guarda o quita la imagen propia |
@@ -524,8 +512,6 @@ iniciar sesión y `-b cookies.txt` en las llamadas siguientes.
 | GET | `/api/v1/auth/roles` | `usuarios:gestionar` | Catálogo de roles para asignarlos a cuentas |
 | GET | `/api/v1/auth/roles/permisos` | admin | Catálogo fijo de capacidades |
 | POST / PUT / DELETE | `/api/v1/auth/roles[/{id}]` | admin | Administra roles y sus capacidades |
-| POST | `/api/v1/auth/recuperar` | público | Envía (o registra) el enlace de recuperación |
-| POST | `/api/v1/auth/restablecer` | público | Cambia la contraseña con el token del enlace |
 | POST | `/api/v1/inventario/previsualizacion` | `catalogos:ingestar` | Analiza un catálogo sin guardarlo |
 | POST | `/api/v1/inventario/extraccion-prueba` | autenticado | Extrae los productos en memoria y los devuelve en JSON, sin escribir en la base ni en disco |
 | POST | `/api/v1/inventario/ingesta` | `catalogos:ingestar` | Importa los catálogos confirmados |
@@ -553,7 +539,7 @@ Reglas de autenticación:
   vigencia se cuenta desde que se emite el token (RF-01.3); `0` lo
   desactiva y no se recomienda.
 - Cada token lleva la versión de sesión (`token_version`) de la cuenta. Cambiar
-  la contraseña, restablecerla, cambiar el correo o cerrar todas las sesiones
+  la contraseña, restablecerla o cerrar todas las sesiones
   sube esa versión y deja obsoletos los tokens anteriores, aunque su firma siga
   siendo válida. El cambio voluntario de contraseña devuelve un token nuevo al
   cliente actual.
@@ -564,7 +550,7 @@ Reglas de autenticación:
   reinicia el contador y el nivel progresivo. El estado se guarda en memoria:
   se pierde al reiniciar la API y no se comparte entre varios procesos o
   instancias; este limitador corresponde al piloto de un solo proceso.
-- Los eventos sensibles (alta de administrador, cambio de rol o correo,
+- Los eventos sensibles (alta de administrador, cambio de rol,
   cambio o restablecimiento de contraseña, desactivación de cuentas, cierre de
   sesiones y bloqueo de login) generan una notificación persistente para cada
   administrador activo. Los avisos de bloqueo se agrupan por episodio. La
@@ -574,9 +560,6 @@ Reglas de autenticación:
   El WebSocket distribuye dentro de un solo proceso; con varias instancias se
   conserva la bandeja REST, pero para difusión inmediata se requiere un pub/sub
   compartido.
-- Las alertas de seguridad no se envían por correo. El correo (SMTP) se reserva
-  para la recuperación de contraseña.
-
 - La tabla de notificaciones vive en `ferreteria_usuarios`; aplique su
   migración incremental una vez antes de habilitar esta versión:
 
@@ -684,7 +667,7 @@ El esquema se define en `init.sql` y crea dos bases:
 | Base | Tablas | Uso |
 |---|---|---|
 | `ferreteria_rag` | `archivos_subidos`, `proveedores`, `categoria`, `productos` | Catálogo, ofertas y proveedores; búsqueda con `tsvector` e índices GIN |
-| `ferreteria_usuarios` | `rol`, `permiso`, `rol_permiso`, `usuarios`, `tokens_recuperacion`, `notificaciones_seguridad`, `historial_busquedas`, `bitacora_busquedas`, `bitacora` | Autenticación, capacidades, perfiles, historiales y auditoría inmutable |
+| `ferreteria_usuarios` | `rol`, `permiso`, `rol_permiso`, `usuarios`, `notificaciones_seguridad`, `historial_busquedas`, `bitacora_busquedas`, `bitacora` | Autenticación local, capacidades, perfiles, historiales y auditoría inmutable |
 | `ferreteria` | — | Base de mantenimiento (la usa pgAdmin para conectarse) |
 
 ### Dos roles de base de datos
@@ -733,7 +716,7 @@ venv\Scripts\python.exe scripts\aplicar_migracion.py 21_0
 ```
 
 > La migración `18_0` agrega `usuarios.token_version`, que permite revocar los
-> JWT emitidos antes de un cambio de contraseña, correo, rol o del cierre de
+> JWT emitidos antes de un cambio de contraseña, rol o del cierre de
 > todas las sesiones.
 
 > La migración `20_0` agrega el historial privado de búsquedas en
@@ -790,11 +773,16 @@ la columna generada y su índice GIN; se ejecuta en `ferreteria_rag`, conserva
 los productos y puede repetirse sin cambiar los datos. Aplíquela después de
 `9_0` para que las mediciones de relevancia usen el mismo índice que la API.
 
-La migración `15_0` agrega `debe_cambiar_clave` a `usuarios` para el flujo sin
-SMTP: cuando un administrador restablece una contraseña entrega una clave
-temporal y la persona debe cambiarla al entrar. Se ejecuta en
+La migración `15_0` agrega `debe_cambiar_clave` a `usuarios`: cuando un
+administrador restablece una contraseña entrega una clave temporal y la persona
+debe cambiarla al entrar. Se ejecuta en
 `ferreteria_usuarios`, conserva todas las cuentas, reafirma los mismos permisos
 del rol `app_ferreteria` y puede repetirse sin riesgo.
+
+La migración `23_0` elimina `usuarios.correo` y la tabla
+`tokens_recuperacion`. Aplíquela en instalaciones existentes con
+`venv\Scripts\python.exe scripts\aplicar_migracion.py 23_0`. No modifica los
+datos de contacto de proveedores.
 
 La migración `16_0` agrega `bitacora.detalle` (JSONB) para conservar el estado
 anterior y posterior de las operaciones sensibles sobre cuentas y roles. La
@@ -897,7 +885,7 @@ app/                Código del backend (FastAPI)
   db/               Pools de conexión a PostgreSQL
   models/           Acceso a datos (SQL parametrizado)
   schemas/          DTOs de Pydantic
-  services/         Correo, recuperación, ETL local y utilidades del catálogo
+  services/         ETL local, alertas y utilidades del catálogo
   static/           CSS, JS, imágenes y Bootstrap servido localmente
 templates/          Vistas Jinja2
 tests/              Suite de pruebas
@@ -930,8 +918,8 @@ docs/actas/         Actas de entrega semanales
   lectura y `/tmp` en memoria; no incluye `.env` ni credenciales.
 - JWT en cookie `HttpOnly` + `SameSite=Lax`, con CSRF de doble envío y
   validación de `Origin` en las peticiones que cambian datos.
-- Enlace de recuperación de un solo uso, con huella SHA-256 y caducidad de 30
-  minutos; la respuesta es la misma exista o no la cuenta.
+- Las contraseñas temporales las emite un administrador y se deben cambiar al
+  iniciar sesión.
 
 ## Problemas frecuentes
 
@@ -945,7 +933,6 @@ docs/actas/         Actas de entrega semanales
 | `password authentication failed for user "app_ferreteria"` | Recrea el volumen para que `init.sql` aplique `APP_DB_PASSWORD` |
 | Las pruebas de integración se omiten | PostgreSQL apagado o pgAdmin con sesiones abiertas sobre las bases |
 | `403` al enviar un formulario | Falta el encabezado `X-CSRF-Token` o el origen no coincide con `URL_BASE` |
-| No llega el correo de recuperación | Sin SMTP configurado: busca el enlace en el log de Uvicorn |
 | `docker: command not found` en WSL | Activa la integración WSL 2 en Docker Desktop o usa PowerShell |
 | Puerto 5432/8000/8080 ocupado | Cambia `POSTGRES_HOST_PORT` / `API_HOST_PORT` / `PGADMIN_HOST_PORT` en `.env` |
 | La API en Docker no arranca: puerto 8000 en uso | Detén `uvicorn` o define otro `API_HOST_PORT`; recuerda ajustar `URL_BASE` |

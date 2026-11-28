@@ -17,12 +17,6 @@ import { inicializarValidacionFormulario } from "/static/js/expresionesRegulares
   var campoArchivo = document.getElementById("archivo-perfil");
   var botonQuitar = document.getElementById("quitar-imagen");
   var notaImagen = document.getElementById("nota-imagen-perfil");
-  var campoPasswordConfirmacion = document.getElementById(
-    "perfil-password-confirmacion"
-  );
-  var correoInicial = form.elements["correo"]
-    ? form.elements["correo"].value
-    : "";
   var avatarPredeterminado = "/static/img/avatar-default.svg";
   var urlTemporal = null;
   var archivoSeleccionado = null;
@@ -71,18 +65,6 @@ import { inicializarValidacionFormulario } from "/static/js/expresionesRegulares
     var boton = form.querySelector('button[type="submit"]');
     var giro = boton.querySelector(".spinner-border");
 
-    var correoNuevo = (form.elements["correo"].value || "").trim().toLowerCase();
-    var cambioCorreo = correoNuevo !== correoInicial.trim().toLowerCase();
-    if (cambioCorreo && !campoPasswordConfirmacion.value) {
-      await window.Fipca.aviso(
-        null,
-        "Para cambiar el correo electrónico confirme su contraseña actual.",
-        "error"
-      );
-      campoPasswordConfirmacion.focus();
-      return;
-    }
-
     var datos = {};
     new FormData(form).forEach(function (valor, clave) {
       datos[clave] = valor;
@@ -95,16 +77,13 @@ import { inicializarValidacionFormulario } from "/static/js/expresionesRegulares
         cuerpo: datos,
       });
 
-      ["nombre", "apellido", "cedula", "usuario", "correo"].forEach(function (campo) {
+      ["nombre", "apellido", "cedula", "usuario"].forEach(function (campo) {
         form.elements[campo].value = usuario[campo];
       });
       document.getElementById("perfil-resumen-titulo").textContent =
         usuario.nombre + " " + usuario.apellido;
       document.getElementById("perfil-resumen-usuario").textContent = usuario.usuario;
       document.getElementById("perfil-resumen-cedula").textContent = usuario.cedula;
-      document.getElementById("perfil-resumen-correo").textContent = usuario.correo;
-      correoInicial = usuario.correo;
-      campoPasswordConfirmacion.value = "";
 
       var nombreNav = document.querySelector(".fipca-nav__usuario strong");
       if (nombreNav) nombreNav.textContent = usuario.nombre + " " + usuario.apellido;

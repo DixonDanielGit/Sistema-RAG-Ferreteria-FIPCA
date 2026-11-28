@@ -20,7 +20,6 @@ COLUMNAS_USUARIO = """
     u.nombre,
     u.apellido,
     u.usuario,
-    u.correo,
     u.activo,
     u.debe_cambiar_clave,
     u.token_version,
@@ -38,17 +37,16 @@ COLUMNAS_USUARIO = """
 
 
 def buscar_por_identificador(identificador: str) -> dict[str, Any] | None:
-    """Busca una cuenta por nombre de usuario o correo (sin distinguir mayusculas)."""
+    """Busca una cuenta por nombre de usuario (sin distinguir mayusculas)."""
     return consultar_uno(
         f"""
         SELECT {COLUMNAS_USUARIO}, u.password
         FROM usuarios u
         JOIN rol r ON r.id_rol = u.id_rol
         WHERE LOWER(u.usuario) = LOWER(%s)
-           OR LOWER(u.correo) = LOWER(%s)
         LIMIT 1
         """,
-        (identificador, identificador),
+        (identificador,),
     )
 
 
@@ -70,22 +68,8 @@ def contar() -> int:
     return int(fila["total"]) if fila else 0
 
 
-def buscar_por_correo(correo: str) -> dict[str, Any] | None:
-    """Busca una cuenta por correo exacto (sin distinguir mayusculas)."""
-    return consultar_uno(
-        f"""
-        SELECT {COLUMNAS_USUARIO}
-        FROM usuarios u
-        JOIN rol r ON r.id_rol = u.id_rol
-        WHERE LOWER(u.correo) = LOWER(%s)
-        LIMIT 1
-        """,
-        (correo,),
-    )
-
-
 def conflictos(
-    usuario: str, correo: str, cedula: str, *, id_excluir: int | None = None
+    usuario: str, cedula: str, *, id_excluir: int | None = None
 ) -> list[str]:
     """Devuelve los campos que ya estan registrados en otra cuenta."""
     fila = consultar_uno(
@@ -98,24 +82,18 @@ def conflictos(
             ) AS usuario,
             EXISTS (
                 SELECT 1 FROM usuarios
-                 WHERE LOWER(correo) = LOWER(%s)
-                   AND (%s::integer IS NULL OR id <> %s)
-            ) AS correo,
-            EXISTS (
-                SELECT 1 FROM usuarios
                  WHERE LOWER(cedula) = LOWER(%s)
                    AND (%s::integer IS NULL OR id <> %s)
             ) AS cedula
         """,
         (
             usuario, id_excluir, id_excluir,
-            correo, id_excluir, id_excluir,
             cedula, id_excluir, id_excluir,
         ),
     )
     if not fila:
         return []
-    return [campo for campo in ("usuario", "correo", "cedula") if fila[campo]]
+    return [campo for campo in ("usuario", "cedula") if fila[campo]]
 
 
 def crear(
@@ -126,16 +104,15 @@ def crear(
     apellido: str,
     usuario: str,
     password_hash: str,
-    correo: str,
     debe_cambiar_clave: bool = False,
 ) -> dict[str, Any]:
     """Inserta una cuenta y devuelve sus datos publicos."""
     fila = ejecutar(
         """
         INSERT INTO usuarios
-            (id_rol, cedula, nombre, apellido, usuario, password, correo,
+            (id_rol, cedula, nombre, apellido, usuario, password,
              debe_cambiar_clave)
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+        VALUES (%s, %s, %s, %s, %s, %s, %s)
         RETURNING id
         """,
         (
@@ -145,7 +122,6 @@ def crear(
             apellido,
             usuario,
             password_hash,
-            correo,
             debe_cambiar_clave,
         ),
     )
@@ -220,8 +196,7 @@ def restablecer_password_admin(
 
     La cuenta se bloquea con ``FOR UPDATE`` para que la comprobacion del rol y
     la actualizacion sean atomicas. En la misma transaccion se invalidan los
-    enlaces de recuperacion pendientes: una contrasena temporal no debe
-    convivir con un token anterior.
+    version de sesion para invalidar los JWT existentes.
     """
     with cursor_usuarios() as cur:
         cur.execute(
@@ -250,15 +225,6 @@ def restablecer_password_admin(
              WHERE id = %s
             """,
             (password_hash, id_usuario),
-        )
-        cur.execute(
-            """
-            UPDATE tokens_recuperacion
-               SET usado_en = NOW()
-             WHERE id_usuario = %s
-               AND usado_en IS NULL
-            """,
-            (id_usuario,),
         )
     return "actualizado"
 
@@ -291,16 +257,15 @@ def actualizar_perfil(
     nombre: str,
     apellido: str,
     usuario: str,
-    correo: str,
 ) -> dict[str, Any] | None:
     fila = ejecutar(
         """
         UPDATE usuarios
-           SET cedula = %s, nombre = %s, apellido = %s, usuario = %s, correo = %s
+           SET cedula = %s, nombre = %s, apellido = %s, usuario = %s
          WHERE id = %s
         RETURNING id
         """,
-        (cedula, nombre, apellido, usuario, correo, id_usuario),
+        (cedula, nombre, apellido, usuario, id_usuario),
     )
     return buscar_por_id(int(fila["id"])) if fila else None
 
@@ -312,7 +277,6 @@ def actualizar_usuario_admin(
     nombre: str,
     apellido: str,
     usuario: str,
-    correo: str,
     rol: str,
     id_actor: int | None = None,
     actor_admin: bool = True,
@@ -365,10 +329,10 @@ def actualizar_usuario_admin(
             """
             UPDATE usuarios
                SET id_rol = %s, cedula = %s, nombre = %s, apellido = %s,
-                   usuario = %s, correo = %s
+                   usuario = %s
              WHERE id = %s
             """,
-            (destino["id_rol"], cedula, nombre, apellido, usuario, correo, id_usuario),
+            (destino["id_rol"], cedula, nombre, apellido, usuario, id_usuario),
         )
     return "actualizado"
 

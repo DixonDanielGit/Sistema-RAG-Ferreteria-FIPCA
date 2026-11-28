@@ -141,40 +141,9 @@ class Settings:
         default_factory=lambda: _entero("LOGIN_VENTANA_MINUTOS", 15)
     )
 
-    # Recuperacion de contrasena (Adenda 1)
-    recuperacion_minutos: int = field(
-        default_factory=lambda: _entero("RECUPERACION_MINUTOS", 30)
-    )
-    recuperacion_max_intentos: int = field(
-        default_factory=lambda: _entero("RECUPERACION_MAX_INTENTOS", 5)
-    )
-    recuperacion_ventana_minutos: int = field(
-        default_factory=lambda: _entero("RECUPERACION_VENTANA_MINUTOS", 15)
-    )
-
-    # Correo saliente (smtplib). Sin SMTP configurado el enlace se escribe en
-    # el log del proceso (modo consola), suficiente para desarrollo y pruebas.
-    smtp_host: str = field(default_factory=lambda: os.getenv("SMTP_HOST", "").strip())
-    smtp_puerto: int = field(default_factory=lambda: _entero("SMTP_PUERTO", 587))
-    smtp_usuario: str = field(
-        default_factory=lambda: os.getenv("SMTP_USUARIO", "").strip(), repr=False
-    )
-    smtp_password: str = field(
-        default_factory=lambda: os.getenv("SMTP_PASSWORD", ""), repr=False
-    )
-    smtp_remitente: str = field(
-        default_factory=lambda: os.getenv("SMTP_REMITENTE", "").strip()
-    )
-    smtp_tls: bool = field(default_factory=lambda: _booleano("SMTP_TLS", True))
-
     @property
     def es_produccion(self) -> bool:
         return self.entorno == "produccion"
-
-    @property
-    def smtp_configurado(self) -> bool:
-        """True cuando hay un servidor de correo utilizable."""
-        return bool(self.smtp_host and self.smtp_remitente)
 
     @property
     def sesion_sin_vencimiento(self) -> bool:
@@ -243,16 +212,6 @@ class Settings:
             problemas.append(
                 f"JWT_ALGORITHM '{self.jwt_algoritmo}' no permitido; use HS256/HS384/HS512"
             )
-
-        if self.recuperacion_minutos <= 0:
-            problemas.append("RECUPERACION_MINUTOS debe ser mayor que cero")
-        elif self.recuperacion_minutos > 24 * 60:
-            problemas.append("RECUPERACION_MINUTOS no puede superar 1440 (24 horas)")
-
-        if self.recuperacion_max_intentos <= 0:
-            problemas.append("RECUPERACION_MAX_INTENTOS debe ser mayor que cero")
-        if self.recuperacion_ventana_minutos <= 0:
-            problemas.append("RECUPERACION_VENTANA_MINUTOS debe ser mayor que cero")
 
         if not self.url_base.startswith(("http://", "https://")):
             problemas.append("URL_BASE debe empezar por http:// o https://")

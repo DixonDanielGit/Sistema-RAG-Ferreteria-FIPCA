@@ -11,9 +11,7 @@ from app.schemas.usuario_schema import (
     EstadoCuentaActualizar,
     LoginRequest,
     PerfilActualizar,
-    RecuperarPasswordRequest,
     RestablecerPasswordAdminRequest,
-    RestablecerPasswordRequest,
     RolActualizar,
     RolCrear,
     RolEliminarRequest,
@@ -28,7 +26,6 @@ def datos_registro(**cambios) -> dict[str, str]:
         "nombre": "Ana Maria",
         "apellido": "Perez",
         "usuario": "ana.perez",
-        "correo": "ana.perez@ferreteria.test",
         "password": "ClaveSegura123",
     }
     datos.update(cambios)
@@ -41,26 +38,19 @@ def datos_perfil(**cambios) -> dict[str, str]:
         "nombre": "Ana Maria",
         "apellido": "Perez",
         "usuario": "ana.perez",
-        "correo": "ana.perez@ferreteria.test",
     }
     datos.update(cambios)
     return datos
 
 
 class TestEsquemaRegistro:
-    def test_login_normaliza_y_valida_usuario_o_correo(self):
+    def test_login_normaliza_el_nombre_de_usuario(self):
         usuario = LoginRequest(identificador=" Ana.Perez ", password="x")
-        correo = LoginRequest(
-            identificador=" Ana.Perez@Ferreteria.Test ",
-            password="x",
-        )
-
         assert usuario.identificador == "ana.perez"
-        assert correo.identificador == "ana.perez@ferreteria.test"
 
     @pytest.mark.parametrize(
         "identificador",
-        ["uno", " ana ", "ana@-ferreteria.test", "ana..perez@ferreteria.test"],
+        ["uno", " ana ", "ana@dominio.com", "ana..perez"],
     )
     def test_login_rechaza_identificadores_invalidos(self, identificador):
         with pytest.raises(ValidationError):
@@ -71,14 +61,12 @@ class TestEsquemaRegistro:
             **datos_registro(
                 cedula=" v-12345678 ",
                 usuario=" Ana.Perez ",
-                correo=" Ana.Perez+Ventas@Sub.Ferreteria.Test ",
                 rol=" ADMIN ",
             )
         )
 
         assert datos.cedula == "V-12345678"
         assert datos.usuario == "ana.perez"
-        assert datos.correo == "ana.perez+ventas@sub.ferreteria.test"
         assert datos.rol == "admin"
 
     @pytest.mark.parametrize(
@@ -90,10 +78,6 @@ class TestEsquemaRegistro:
             {"usuario": ".ana"},
             {"usuario": "ana."},
             {"usuario": "ana perez"},
-            {"correo": "ana..perez@ferreteria.test"},
-            {"correo": "ana@-ferreteria.test"},
-            {"correo": "ana@ferreteria-.test"},
-            {"correo": "ana@ferreteria.c"},
             {"rol": "supervisor de turno"},
             {"password": "Clave1"},
             {"password": "12345678"},
@@ -125,17 +109,9 @@ class TestEsquemaRegistro:
 
 
 class TestEsquemasDePerfilYRoles:
-    def test_perfil_normaliza_y_comparte_validadores_del_registro(self):
-        datos = PerfilActualizar(
-            **datos_perfil(correo=" ANA.PEREZ+PERFIL@Ferreteria.Test ")
-        )
-
-        assert datos.correo == "ana.perez+perfil@ferreteria.test"
-
     @pytest.mark.parametrize(
         "esquema, datos",
         [
-            (PerfilActualizar, datos_perfil(correo="ana@-ferreteria.test")),
             (
                 UsuarioAdminActualizar,
                 {**datos_perfil(), "rol": "supervisor de turno"},
@@ -202,35 +178,6 @@ class TestEsquemasDeCambioDePassword:
     def test_restablecimiento_admin_rechaza_campos_extra(self):
         with pytest.raises(ValidationError):
             RestablecerPasswordAdminRequest(password_temporal="Temporal2026", rol="admin")
-
-
-class TestEsquemasDeRecuperacion:
-    def test_normaliza_correo_de_recuperacion(self):
-        datos = RecuperarPasswordRequest(correo=" Ana.Perez@Ferreteria.Test ")
-
-        assert datos.correo == "ana.perez@ferreteria.test"
-    @pytest.mark.parametrize(
-        "correo",
-        [
-            "ana..perez@ferreteria.test",
-            "ana@-ferreteria.test",
-            "ana@ferreteria-.test",
-            "ana@ferreteria.c",
-        ],
-    )
-    def test_rechaza_correo_malformado(self, correo):
-        with pytest.raises(ValidationError):
-            RecuperarPasswordRequest(correo=correo)
-
-    def test_restablecer_password_aplica_longitud_y_fortaleza(self):
-        with pytest.raises(ValidationError):
-            RestablecerPasswordRequest(token="a" * 32, password="Clave1")
-
-        datos = RestablecerPasswordRequest(
-            token="a" * 32,
-            password="ClaveSegura123",
-        )
-        assert datos.password == "ClaveSegura123"
 
 
 class TestConfirmacionDeOperacionesSensibles:

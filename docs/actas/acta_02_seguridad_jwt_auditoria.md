@@ -154,7 +154,7 @@ Las contraseñas nunca se escriben en la bitácora ni en ningún archivo de log.
 ### Cómo se probó que resiste ataques
 
 Se simularon **12 técnicas distintas de inyección SQL**, aplicadas en el
-usuario, en la contraseña, en el nombre, en el correo y en la cédula. Ninguna
+usuario, en la contraseña, en el nombre y en la cédula. Ninguna
 permitió entrar sin credenciales ni alteró la base. Después de los ataques, el
 inicio de sesión legítimo siguió funcionando con normalidad.
 

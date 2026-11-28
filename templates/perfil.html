@@ -10,7 +10,7 @@
   <header class="cuenta-cabecera cuenta-cabecera--acciones perfil-cabecera">
     <div>
       <h1>Mi perfil</h1>
-      <p>Consulte y actualice sus datos de contacto y fotografía.</p>
+      <p>Consulte y actualice sus datos de usuario y fotografía.</p>
     </div>
     <div class="cuenta-cabecera__acciones-ayuda">
       <button type="button" class="btn-fipca" id="abrir-modal-perfil"
@@ -67,10 +67,6 @@
         <div class="perfil-info-item">
           <dt>Cédula</dt>
           <dd id="perfil-resumen-cedula">{{ usuario.cedula }}</dd>
-        </div>
-        <div class="perfil-info-item perfil-info-item--full">
-          <dt>Correo electrónico</dt>
-          <dd id="perfil-resumen-correo">{{ usuario.correo }}</dd>
         </div>
       </dl>
     </div>
@@ -248,10 +244,9 @@
                 ('nombre', 'Nombre', 'text', usuario.nombre, 'given-name'),
                 ('apellido', 'Apellido', 'text', usuario.apellido, 'family-name'),
                 ('cedula', 'Cédula', 'text', usuario.cedula, 'off'),
-                ('usuario', 'Usuario', 'text', usuario.usuario, 'username'),
-                ('correo', 'Correo electrónico', 'email', usuario.correo, 'email')
+                ('usuario', 'Usuario', 'text', usuario.usuario, 'username')
               ] %}
-              <div class="cuenta-campo campo-custom{% if nombre == 'correo' %} campo-full{% endif %}">
+              <div class="cuenta-campo campo-custom">
                 <label for="perfil-{{ nombre }}" class="form-label">{{ etiqueta }}</label>
                 <div class="campo-input-contenedor">
                   <input
@@ -266,7 +261,6 @@
                     {% if nombre == 'nombre' or nombre == 'apellido' %}minlength="2" maxlength="100"{% endif %}
                     {% if nombre == 'cedula' %}minlength="5" maxlength="20"{% endif %}
                     {% if nombre == 'usuario' %}minlength="4" maxlength="50"{% endif %}
-                    {% if nombre == 'correo' %}maxlength="255"{% endif %}
                     required
                   />
                   <span class="icono-der" aria-hidden="true">
@@ -282,26 +276,6 @@
                    id="error-perfil-{{ nombre }}" aria-live="polite"></p>
               </div>
               {% endfor %}
-              <div class="cuenta-campo campo-custom campo-full">
-                <label for="perfil-password-confirmacion" class="form-label">
-                  Contraseña actual
-                </label>
-                <div class="campo-input-contenedor">
-                  <input
-                    class="form-control input-custom"
-                    id="perfil-password-confirmacion"
-                    name="password_confirmacion"
-                    type="password"
-                    autocomplete="current-password"
-                    maxlength="128"
-                    aria-describedby="ayuda-perfil-password"
-                    data-tour="perfil-editar-password"
-                  />
-                </div>
-                <p class="perfil-seguridad__ayuda" id="ayuda-perfil-password">
-                  Obligatoria solo si cambia el correo electrónico.
-                </p>
-              </div>
             </div>
           </div>
 

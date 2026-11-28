@@ -1,16 +1,11 @@
 """Pruebas de las defensas de cuenta y sesion de las fases de seguridad.
 
-Cubren el freno de fuerza bruta, la revocacion de tokens, el step-up al
-cambiar el correo y las alertas de seguridad.
+Cubren el freno de fuerza bruta, la revocacion de sesiones y las alertas.
 """
 
 from __future__ import annotations
 
 import pytest
-
-from app.core.security import hash_token
-from app.models import recuperacion as recuperacion_modelo
-
 
 def _cabecera(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
@@ -32,7 +27,6 @@ def _perfil(cuenta, **cambios) -> dict:
         "nombre": "Ana",
         "apellido": "Perez",
         "usuario": cuenta["usuario"],
-        "correo": cuenta["correo"],
     }
     datos.update(cambios)
     return datos
@@ -129,86 +123,8 @@ class TestRevocacionDeSesiones:
         assert cliente.get("/api/v1/auth/me", headers=_cabecera(primero)).status_code == 401
         assert cliente.get("/api/v1/auth/me", headers=_cabecera(segundo)).status_code == 401
 
-    def test_el_restablecimiento_por_enlace_invalida_las_sesiones(
-        self, cliente, crear_cuenta, token_de
-    ):
-        cuenta = crear_cuenta()
-        token_viejo = token_de(cuenta)
-        token_enlace = "a" * 64
-        recuperacion_modelo.crear(cuenta["id"], hash_token(token_enlace), 30)
-
-        respuesta = cliente.post(
-            "/api/v1/auth/restablecer",
-            json={"token": token_enlace, "password": "ClaveNueva2026"},
-        )
-
-        assert respuesta.status_code == 200
-        assert (
-            cliente.get("/api/v1/auth/me", headers=_cabecera(token_viejo)).status_code
-            == 401
-        )
-
-
-class TestStepUpDelCorreo:
-    def test_cambiar_el_correo_exige_la_clave_actual(
-        self, cliente, crear_cuenta, token_de
-    ):
-        cuenta = crear_cuenta(password="ClaveActual123")
-        token = token_de(cuenta)
-        nuevo_correo = "ana.nueva@ferreteria.test"
-
-        sin_clave = cliente.put(
-            "/api/v1/auth/me",
-            json=_perfil(cuenta, correo=nuevo_correo),
-            headers=_cabecera(token),
-        )
-        assert sin_clave.status_code == 403
-
-        clave_mala = cliente.put(
-            "/api/v1/auth/me",
-            json=_perfil(
-                cuenta, correo=nuevo_correo, password_confirmacion="NoEsLaClave1"
-            ),
-            headers=_cabecera(token),
-        )
-        assert clave_mala.status_code == 403
-
-        correcto = cliente.put(
-            "/api/v1/auth/me",
-            json=_perfil(
-                cuenta,
-                correo=nuevo_correo,
-                password_confirmacion="ClaveActual123",
-            ),
-            headers=_cabecera(token),
-        )
-        assert correcto.status_code == 200
-        assert correcto.json()["correo"] == nuevo_correo
-
-    def test_el_cambio_de_correo_revoca_las_sesiones(
-        self, cliente, crear_cuenta, token_de
-    ):
-        cuenta = crear_cuenta(password="ClaveActual123")
-        token_viejo = token_de(cuenta)
-
-        respuesta = cliente.put(
-            "/api/v1/auth/me",
-            json=_perfil(
-                cuenta,
-                correo="ana.nueva@ferreteria.test",
-                password_confirmacion="ClaveActual123",
-            ),
-            headers=_cabecera(token_viejo),
-        )
-
-        assert respuesta.status_code == 200
-        assert (
-            cliente.get("/api/v1/auth/me", headers=_cabecera(token_viejo)).status_code
-            == 401
-        )
-        assert _login(cliente, cuenta).status_code == 200
-
-    def test_cambiar_otros_datos_no_exige_la_clave(
+class TestCambioDeDatosPersonales:
+    def test_actualizar_datos_de_perfil_no_exige_otra_clave(
         self, cliente, crear_cuenta, token_de
     ):
         cuenta = crear_cuenta()
@@ -244,7 +160,6 @@ class TestAlertas:
                 "nombre": "Nueva",
                 "apellido": "Admin",
                 "usuario": "nueva.admin",
-                "correo": "nueva.admin@ferreteria.test",
                 "password": "ClaveSegura123",
                 "rol": "admin",
                 "password_confirmacion": admin["password"],

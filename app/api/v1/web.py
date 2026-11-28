@@ -46,7 +46,6 @@ def _contexto(request: Request, usuario: dict[str, Any] | None = None) -> dict[s
         "version": config.version,
         "expiracion_sesion_minutos": config.jwt_expiracion_minutos,
         "vigencia_sesion_texto": config.vigencia_sesion_texto,
-        "smtp_configurado": config.smtp_configurado,
         "usuario": usuario,
     }
 
@@ -121,21 +120,6 @@ def login(request: Request) -> HTMLResponse:
     if usuario is not None:
         return _redirigir("/perfil" if _debe_cambiar_clave(usuario) else "/dashboard")
     return _html(request, "login.html", _contexto(request))
-
-
-@router.get("/recuperar", response_class=HTMLResponse, summary="Pedir enlace de recuperacion")
-def recuperar(request: Request) -> HTMLResponse:
-    usuario = _sesion(request)
-    if usuario is not None:
-        return _redirigir("/perfil" if _debe_cambiar_clave(usuario) else "/dashboard")
-    return _html(request, "recuperar.html", _contexto(request))
-
-
-@router.get("/restablecer", response_class=HTMLResponse, summary="Nueva contrasena")
-def restablecer(request: Request) -> HTMLResponse:
-    token = request.query_params.get("token", "")[:200]
-    contexto = {**_contexto(request), "token": token}
-    return _html(request, "restablecer.html", contexto)
 
 
 @router.get("/dashboard", response_class=HTMLResponse, summary="Panel de estadísticas")
