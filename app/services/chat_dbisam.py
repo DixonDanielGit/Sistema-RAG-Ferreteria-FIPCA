@@ -87,7 +87,7 @@ def _sin_fila_texto(cantidad: int) -> str:
     )
 
 
-@lru_cache(maxsize=1)
+
 def _cargar_datos() -> dict[str, Any]:
     if not RUTA_DBISAM.is_dir():
         raise FuenteDBISAMNoDisponible(
