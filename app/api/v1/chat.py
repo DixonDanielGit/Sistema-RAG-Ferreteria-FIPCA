@@ -328,7 +328,7 @@ def consultar_chat(
 
     registrar_evento(
         request,
-        "consulto el chat con la copia DBISAM",
+        f'Se le preguntó al chatbot "{datos.pregunta}"',
         id_usuario=usuario["id"],
         detalle={
             "id_conversacion": id_conversacion,

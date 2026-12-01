@@ -4873,7 +4873,21 @@ body.cuerpo-buscador main {
   }
 
   .chat__redactor {
-    padding: var(--esp-2) var(--esp-4) var(--esp-3);
+    padding: var(--esp-2) var(--esp-4)
+      max(var(--esp-3), env(safe-area-inset-bottom, 0px));
+  }
+
+  .chat__fila,
+  .chat__entrada {
+    min-width: 0;
+  }
+
+  .chat__entrada {
+    max-height: min(150px, 20dvh);
+  }
+
+  .chat__pie {
+    flex-wrap: wrap;
   }
 
   .chat__burbuja {
@@ -4961,6 +4975,49 @@ body.cuerpo-buscador main {
 /* En pantallas de telefono la barra debe mostrar marca, navegacion, tema y
    salida sin desbordarse: se oculta el lema y el enlace a la API. */
 @media (max-width: 640px) {
+  body.cuerpo-chat main,
+  body.cuerpo-chat .chat,
+  body.cuerpo-chat .chat__principal,
+  body.cuerpo-chat .chat__hilo,
+  body.cuerpo-chat .chat__ancho,
+  body.cuerpo-chat .chat__mensajes,
+  body.cuerpo-chat .chat__mensaje,
+  body.cuerpo-chat .chat__mensaje-contenido {
+    min-width: 0;
+  }
+
+  body.cuerpo-chat .chat__principal {
+    overflow: hidden;
+  }
+
+  body.cuerpo-chat .chat__acciones {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    min-width: 0;
+    margin-left: 0;
+  }
+
+  body.cuerpo-chat .chat__estado {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  body.cuerpo-chat .chat__hilo {
+    min-height: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    -webkit-overflow-scrolling: touch;
+    scroll-behavior: auto;
+  }
+
+  body.cuerpo-chat .chat__ancho,
+  body.cuerpo-chat .chat__mensajes {
+    width: 100%;
+    max-width: 100%;
+  }
+
   .chat__mensaje-contenido {
     flex-basis: calc(100% - 46px);
     max-width: calc(100% - 46px);
@@ -4999,6 +5056,11 @@ body.cuerpo-buscador main {
 
   .chat__estadisticas-panel {
     padding: var(--esp-3);
+  }
+
+  .chat__estadisticas-tabla {
+    min-width: 0;
+    table-layout: fixed;
   }
 
   .buscador__formulario {

@@ -53,7 +53,7 @@ def consultar(
         modulo=modulo,
         ip=ip,
         limite=limite,
-        solo_modificaciones=True,
+        solo_eventos_visibles=True,
     )
 
 

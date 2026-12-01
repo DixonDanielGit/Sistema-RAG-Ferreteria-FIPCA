@@ -282,6 +282,9 @@ Reglas:
 - **Asistente:** dos columnas. El panel de fuentes ocupa 292 px a la izquierda y
   la conversación el resto, con el hilo centrado a 780 px y el redactor anclado
   abajo. `body.cuerpo-chat` es flex y `main` crece, sin restar alturas fijas.
+  En teléfonos, el hilo contiene el desplazamiento vertical de la conversación,
+  las tablas estadísticas se ajustan al ancho y el redactor respeta el área
+  segura inferior.
 - **Acceso (login, recuperación):** dos mitades en escritorio; el panel de marca
   desaparece por debajo de 900 px y el logotipo se traslada sobre el formulario.
   La caja del formulario no supera 400 px.

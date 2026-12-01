@@ -13,7 +13,7 @@ from psycopg2.extras import Json
 
 from app.db.session import consultar_todos, ejecutar
 
-_FILTRO_MODIFICACIONES = """
+_FILTRO_EVENTOS_VISIBLES = """
 (
     b.accion ILIKE 'alta de %%'
     OR b.accion ILIKE 'crear rol%%'
@@ -35,6 +35,7 @@ _FILTRO_MODIFICACIONES = """
     OR b.accion ILIKE 'perfil actualizado%%'
     OR b.accion ILIKE 'usuario %% activado'
     OR b.accion ILIKE 'usuario %% desactivado'
+    OR b.accion ILIKE 'Se le preguntó al chatbot %%'
 )
 """
 
@@ -81,14 +82,14 @@ def listar(
     modulo: str | None = None,
     ip: str | None = None,
     limite: int = 100,
-    solo_modificaciones: bool = False,
+    solo_eventos_visibles: bool = False,
 ) -> list[dict[str, Any]]:
     """Consulta la bitacora con los filtros del visor de auditoria (RF-05.2)."""
     condiciones: list[str] = []
     parametros: list[Any] = []
 
-    if solo_modificaciones:
-        condiciones.append(_FILTRO_MODIFICACIONES)
+    if solo_eventos_visibles:
+        condiciones.append(_FILTRO_EVENTOS_VISIBLES)
     if desde:
         condiciones.append("b.fecha >= %s")
         parametros.append(desde)
@@ -128,13 +129,13 @@ def listar(
 
 
 def modulos() -> list[str]:
-    """Modulos con eventos de modificacion, para el filtro del visor."""
+    """Modulos con eventos visibles, para el filtro del visor."""
     filas = consultar_todos(
         f"""
         SELECT DISTINCT modulo
           FROM bitacora b
          WHERE modulo IS NOT NULL
-           AND {_FILTRO_MODIFICACIONES}
+           AND {_FILTRO_EVENTOS_VISIBLES}
          ORDER BY modulo
         """
     )

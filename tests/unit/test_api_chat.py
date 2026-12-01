@@ -19,6 +19,7 @@ def _cliente():
 def test_consulta_dbisam_responde_y_persiste_los_dos_mensajes(monkeypatch):
     momento = datetime(2026, 11, 25, tzinfo=timezone.utc)
     persistidos = []
+    auditoria = {}
     monkeypatch.setattr(chat_api.chat_model, "obtener", lambda *_args: {})
     monkeypatch.setattr(
         chat_api.chat_dbisam,
@@ -50,6 +51,15 @@ def test_consulta_dbisam_responde_y_persiste_los_dos_mensajes(monkeypatch):
 
     monkeypatch.setattr(chat_api.chat_model, "guardar_interaccion", guardar)
 
+    def registrar_evento(_request, accion, *, id_usuario, detalle):
+        auditoria.update(
+            accion=accion,
+            id_usuario=id_usuario,
+            detalle=detalle,
+        )
+
+    monkeypatch.setattr(chat_api, "registrar_evento", registrar_evento)
+
     respuesta = _cliente().post(
         "/api/v1/chat/conversaciones/8/consultar",
         json={"pregunta": "¿Cuánto stock total está registrado?"},
@@ -69,6 +79,10 @@ def test_consulta_dbisam_responde_y_persiste_los_dos_mensajes(monkeypatch):
         "¿Cuánto stock total está registrado?",
         "SinvDep registra 7 unidades.",
     ]
+    assert auditoria["accion"] == (
+        'Se le preguntó al chatbot "¿Cuánto stock total está registrado?"'
+    )
+    assert "respuesta" not in auditoria["detalle"]
 
 
 def test_no_consulta_una_conversacion_de_otro_usuario(monkeypatch):

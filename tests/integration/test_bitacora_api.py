@@ -149,6 +149,23 @@ class TestFiltros:
             evento["accion"] == accion for evento in bitacora.listar(limite=10)
         )
 
+    def test_pregunta_al_chat_se_muestra_en_la_bitacora(
+        self, cliente, crear_cuenta, token_de
+    ):
+        cuenta = crear_cuenta(rol="admin")
+        token = token_de(cuenta)
+        accion = 'Se le preguntó al chatbot "¿Cuánto stock hay?"'
+        bitacora.registrar(
+            id_usuario=cuenta["id"],
+            accion=accion,
+            modulo="chat",
+        )
+
+        respuesta = cliente.get(RUTA, headers=_cabecera(token))
+
+        assert respuesta.status_code == 200
+        assert accion in [evento["accion"] for evento in respuesta.json()]
+
     def test_filtra_por_fechas(self, cliente, crear_cuenta, token_de):
         cuenta = crear_cuenta(rol="admin")
         token = token_de(cuenta)
