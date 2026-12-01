@@ -88,8 +88,8 @@ def test_dashboard_devuelve_resumen_de_la_copia_dbisam(monkeypatch):
             {"nombre": "Martillo", "codigo": "A-1", "unidades": 7.0}
         ],
         "deposito": "01",
-        "fuente": "Copia DBISAM de pruebas · existencias SinvDep",
-        "corte": "Copia DBISAM de pruebas · tabla SinvDep",
+        "fuente": "Copia DBISAM · solo lectura",
+        "corte": "Tabla SinvDep",
         "fecha_actualizacion": None,
     }
     monkeypatch.setattr(

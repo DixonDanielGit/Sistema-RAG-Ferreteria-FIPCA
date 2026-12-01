@@ -233,7 +233,6 @@ def test_stock_de_categoria_sin_coincidencias_lo_indica(
     "pregunta,frase",
     [
         ("¿Qué productos tienen poco stock?", "mínimos"),
-        ("¿Cuánto se vendió hoy?", "ventas"),
         ("¿Qué productos están agotados?", "agotados"),
     ],
 )
@@ -249,15 +248,29 @@ def test_no_responde_intents_no_validados(
 def test_sugerencias_solo_usen_intents_y_entidades_de_la_copia(
     datos_chat_dbisam,
 ):
-    sugerencias = chat_dbisam.preguntas_sugeridas()
+    categorias = chat_dbisam.preguntas_sugeridas()
+    sugerencias = [
+        pregunta
+        for categoria in categorias
+        for pregunta in categoria["preguntas"]
+    ]
 
-    assert len(sugerencias) == 12
+    assert [categoria["nombre"] for categoria in categorias] == [
+        "Inventario",
+        "Ventas",
+        "Por producto",
+    ]
+    assert all(len(categoria["preguntas"]) == 6 for categoria in categorias)
+    assert len(sugerencias) == 18
     assert all(
         detectar(pregunta, datos_chat_dbisam["productos"]) is not None
         for pregunta in sugerencias
     )
     assert any("A-1" in pregunta for pregunta in sugerencias)
-    assert any("FuerzaPro" in pregunta for pregunta in sugerencias)
+    for pregunta in sugerencias:
+        deteccion = detectar(pregunta, datos_chat_dbisam["productos"])
+        assert deteccion is not None
+        assert chat_dbisam.permite_estadisticas(deteccion)
 
 
 def test_falla_explicito_si_no_esta_montada_la_copia(monkeypatch, tmp_path):

@@ -161,6 +161,29 @@ def test_calcula_ventas_del_rango_y_excluye_anulaciones_y_cabeceras_vacias(
     ]
 
 
+def test_incluye_unidades_por_todo_el_catalogo_solo_si_se_solicitan(
+    fuentes_ventas,
+):
+    desde = date(2026, 4, 4)
+    hasta = date(2026, 4, 5)
+
+    publico = estadisticas_ventas.obtener_estadisticas(desde, hasta)
+    interno = estadisticas_ventas.obtener_estadisticas(
+        desde, hasta, incluir_productos=True
+    )
+
+    assert "productos" not in publico
+    assert {
+        producto["codigo"]: producto["unidades_netas"]
+        for producto in interno["productos"]
+    } == {
+        "A-1": 5.0,
+        "B-2": 1.0,
+        "C-3": 0.0,
+        "D-4": 0.0,
+    }
+
+
 def test_la_anulacion_se_compara_por_identificador_y_tipo(fuentes_ventas):
     fuentes_ventas["Anulaciones"].append(
         {"FTI_AUTOINCREMENT": 1, "FTI_TIPO": 4}

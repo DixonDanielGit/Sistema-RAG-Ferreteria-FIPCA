@@ -266,22 +266,22 @@
       {
         element: '[data-tour="chat-conversacion"]',
         popover: {
-          title: "Respuestas del inventario",
-          description: "Las respuestas usan el catálogo y las existencias registradas en la copia DBISAM.",
+          title: "Respuestas del chat",
+          description: "Las respuestas usan el catálogo, las existencias y las ventas registradas en la copia DBISAM.",
         },
       },
       {
         element: '[data-tour="chat-sugerencias"]',
         popover: {
           title: "Preguntas sugeridas",
-          description: "Estas preguntas se generan con productos y marcas presentes en la copia DBISAM.",
+          description: "Los ejemplos están agrupados por inventario, ventas y producto. Abra una categoría para elegir una pregunta.",
         },
       },
       {
         element: '[data-tour="chat-redactor"]',
         popover: {
           title: "Escriba una consulta",
-          description: "Puede preguntar por el catálogo y las existencias registradas. Las consultas de ventas y stock mínimo aún no están disponibles.",
+          description: "Puede consultar el catálogo, las existencias, ventas del día o del mes y unidades vendidas por producto. Los mínimos y productos agotados aún no están disponibles.",
         },
       },
       {

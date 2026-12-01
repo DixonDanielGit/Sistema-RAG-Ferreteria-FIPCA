@@ -94,14 +94,6 @@ def test_consulta_stock_por_codigo_usa_la_existencia_registrada(
     assert resultado["estadisticas_disponibles"] is True
 
 
-def test_ventas_se_reconocen_pero_no_se_inventan(datos_chat_dbisam):
-    resultado = chat_dbisam.responder("¿Cuánto se vendió hoy?")
-
-    assert resultado["intencion"] == "ventas_hoy"
-    assert "todavía no están disponibles" in resultado["respuesta"]
-    assert resultado["estadisticas_disponibles"] is False
-
-
 def test_no_reconoce_consulta_fuera_del_catalogo_y_no_ejecuta_sql(
     datos_chat_dbisam,
 ):

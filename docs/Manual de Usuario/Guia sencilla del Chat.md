@@ -5,9 +5,10 @@ escrita para que cualquier persona pueda seguirla paso a paso.
 
 ## ¿Qué es el chat?
 
-Es como hacerle una pregunta a un ayudante que puede revisar el catálogo y
-algunas existencias. El chat consulta una **copia DBISAM en modo de solo
-lectura**: puede leer esos datos, pero no puede cambiarlos.
+Es como hacerle una pregunta a un ayudante que puede revisar el catálogo, las
+existencias registradas y algunos datos de ventas. El chat consulta una **copia
+DBISAM en modo de solo lectura**: puede leer esos datos, pero no puede
+cambiarlos.
 
 > **Importante:** la copia puede no tener los datos más recientes. Mira la
 > fuente y el corte que aparecen en la respuesta. Si necesitas confirmar un
@@ -29,7 +30,11 @@ Puedes preguntar, por ejemplo:
 - cuánto stock tiene un producto, usando su nombre o código;
 - cuántas unidades hay de una marca o categoría;
 - qué producto tiene más o menos stock;
-- cuántas referencias de generadores aparecen en el catálogo.
+- cuántas referencias de generadores aparecen en el catálogo;
+- cuánto se vendió hoy o durante el mes actual;
+- cuántas ventas válidas hubo en esos períodos;
+- qué productos se vendieron más o menos;
+- cuántas unidades de un producto se vendieron hoy o durante el mes actual.
 
 El número de **productos o referencias** no es lo mismo que el número de
 **unidades**. Si preguntas por generadores, el chat cuenta las referencias
@@ -40,6 +45,15 @@ registradas para ellas.
 
 - **“Unidades registradas”** significa lo que aparece en la tabla de existencias
   de la copia.
+- **“Total neto facturado”** proviene de las operaciones de venta válidas; no
+  equivale al dinero cobrado.
+- El período de **“este mes”** va desde el primer día del mes hasta hoy.
+- Las ventas se cuentan cuando tienen detalle y están vigentes. Las operaciones
+  tipo venta incluidas en la tabla de anulaciones se excluyen.
+- Las unidades por producto se calculan con el detalle de venta y la fecha de
+  operación registrada en DBISAM.
+- El ranking de menos vendidos compara productos con unidades netas positivas;
+  no presenta productos sin ventas como si fueran los menos vendidos.
 - **“Sin registro”** significa que no se encontró una fila de existencia para
   ese producto. **No quiere decir que haya cero unidades.**
 - La respuesta muestra su fuente y el corte de los datos. El chat no confirma
@@ -50,9 +64,12 @@ registradas para ellas.
 
 ## Preguntas sugeridas y conversaciones
 
-- **Preguntas sugeridas** muestra ejemplos que puedes pulsar para llenar la
-  caja de texto. El botón queda fijo en la esquina inferior izquierda para
-  que puedas abrir o cerrar la lista aunque estés leyendo mensajes antiguos.
+- **Preguntas sugeridas** agrupa seis ejemplos en **Inventario**, **Ventas** y
+  **Por producto**. Abre una categoría y pulsa una pregunta para llenar la caja
+  de texto; puedes editarla antes de enviarla. Las consultas de ventas incluyen
+  ejemplos de montos netos, cantidad de ventas y productos más o menos vendidos.
+  El botón queda fijo en la esquina inferior izquierda para abrir o cerrar la
+  lista aunque estés leyendo mensajes antiguos.
 - Si subes para leer mensajes anteriores, pulsa la flecha de la esquina inferior
   derecha para volver al mensaje más reciente.
 - **Nueva conversación** empieza otro tema sin borrar las conversaciones
@@ -82,10 +99,13 @@ de la conversación puede cambiar.
 
 ## Estadísticas
 
-Después de algunas respuestas puede aparecer **Generar estadísticas**. Si está
-disponible, púlsalo para ver indicadores y un gráfico. En los gráficos, puedes
-pulsar los nombres de la leyenda para mostrar u ocultar sus datos. También
-puedes usar **Descargar PDF** para guardar el informe.
+Después de algunas respuestas de inventario o ventas puede aparecer **Generar
+estadísticas**. Si está disponible, púlsalo para ver indicadores y un gráfico.
+En ventas, el informe utiliza el período consultado, excluye operaciones
+anuladas y distingue las unidades vendidas del total neto facturado; este no
+equivale al dinero cobrado. En los gráficos, puedes pulsar los nombres de la
+leyenda para mostrar u ocultar sus datos. También puedes usar **Descargar PDF**
+para guardar el informe.
 
 No todas las preguntas tienen estadísticas. Si el resultado contiene muchos
 productos, el chat puede ofrecer el PDF en lugar de mostrar todo el detalle en

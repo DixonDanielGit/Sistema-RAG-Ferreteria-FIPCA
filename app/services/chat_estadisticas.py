@@ -8,7 +8,7 @@ from typing import Any
 
 import fitz
 
-from app.services import chat_dbisam
+from app.services import chat_dbisam, estadisticas_ventas
 from app.services.chat_intents import DeteccionIntent, detectar
 
 
@@ -16,7 +16,7 @@ def _dinero(valor: float) -> str:
     return f"${valor:,.2f}"
 
 
-def _porcentaje(parte: int, total: int) -> str:
+def _porcentaje(parte: float, total: float) -> str:
     return f"{parte / total:.1%}" if total else "0%"
 
 
@@ -127,6 +127,357 @@ def _reporte(
         "detalles": detalles,
         "grafico": grafico,
     }
+
+
+def _dinero_ventas(valor: float) -> str:
+    entero, decimales = f"{valor:,.2f}".split(".")
+    return f"Bs. {entero.replace(',', '.')},{decimales}"
+
+
+def _reporte_ventas_dbisam(
+    pregunta: str,
+    deteccion: DeteccionIntent,
+) -> dict[str, Any]:
+    desde, hasta, periodo = chat_dbisam.obtener_rango_periodo_ventas(
+        deteccion, pregunta
+    )
+    datos_ventas = estadisticas_ventas.obtener_estadisticas(
+        desde, hasta, incluir_productos=True
+    )
+    productos = datos_ventas["productos"]
+    resumen = datos_ventas["resumen"]
+    unidades_positivas = sum(
+        max(producto["unidades_netas"], 0) for producto in productos
+    )
+    datos = {
+        "corte": (
+            f"{datos_ventas['fuente']} · período {desde.isoformat()} a "
+            f"{hasta.isoformat()} (fecha FDI_FECHAOPERACION)"
+        )
+    }
+    clave = deteccion.clave
+    chart_productos = [
+        producto for producto in productos if producto["unidades_netas"] > 0
+    ]
+
+    if clave in {
+        "ventas_hoy",
+        "ventas_mes",
+        "transacciones_hoy",
+        "transacciones_mes",
+    }:
+        promedio = resumen["promedio_neto"]
+        detalles = [
+            _detalle(
+                punto["periodo"],
+                _dinero_ventas(punto["total_neto"]),
+                f"{punto['unidades_netas']:g} unidades netas en ese período.",
+            )
+            for punto in datos_ventas["tendencia"]
+            if punto["total_neto"] or punto["unidades_netas"]
+        ]
+        if not detalles:
+            detalles = [
+                _detalle(
+                    "Sin ventas registradas",
+                    _dinero_ventas(0),
+                    f"No se encontraron operaciones válidas para {periodo}.",
+                )
+            ]
+        indicadores = [
+            _indicador(
+                "Total neto facturado",
+                _dinero_ventas(resumen["total_neto"]),
+                "Suma de operaciones válidas con detalle; no equivale al dinero cobrado.",
+            ),
+            _indicador(
+                "Ventas válidas",
+                str(resumen["ventas_validas"]),
+                "Operaciones vigentes con detalle, excluyendo las anuladas.",
+            ),
+            _indicador(
+                "Promedio neto por venta",
+                _dinero_ventas(promedio),
+                "Total neto facturado dividido entre ventas válidas.",
+            ),
+            _indicador(
+                "Unidades netas",
+                f"{resumen['unidades_netas']:g}",
+                "Suma de cantidades del detalle de venta.",
+            ),
+        ]
+        es_conteo = clave in {"transacciones_hoy", "transacciones_mes"}
+        titulo = (
+            f"Ventas válidas {periodo}"
+            if es_conteo
+            else f"Resumen de ventas {periodo}"
+        )
+        lectura = (
+            f"Se registraron {resumen['ventas_validas']} ventas válidas "
+            f"durante {periodo}, con {_dinero_ventas(resumen['total_neto'])} "
+            "de total neto facturado. No representa necesariamente dinero cobrado."
+        )
+        grafico = _grafico(
+            "circular",
+            f"Unidades netas por producto {periodo}",
+            "Distribución por unidades del detalle de venta; no representa "
+            "ingresos ni dinero cobrado.",
+            _puntos_grafico(chart_productos, "unidades_netas"),
+        )
+        return _reporte(
+            pregunta,
+            deteccion,
+            datos,
+            titulo=titulo,
+            descripcion=(
+                f"Estadísticas de ventas {periodo} calculadas con operaciones "
+                "vigentes que tienen detalle. Se excluyen operaciones anuladas; "
+                "el total neto facturado no equivale al dinero cobrado."
+            ),
+            lectura=lectura,
+            indicadores=indicadores,
+            detalle_titulo=f"Totales por fecha de operación {periodo}",
+            detalles=detalles,
+            grafico=grafico,
+        )
+
+    if clave in {
+        "producto_mas_vendido",
+        "producto_menos_vendido",
+        "productos_mas_vendidos",
+    }:
+        productos_ranking = (
+            datos_ventas["menos_vendidos"]
+            if clave == "producto_menos_vendido"
+            else datos_ventas["mas_vendidos"]
+        )
+        maximo = clave != "producto_menos_vendido"
+        encabezado = "más" if maximo else "menos"
+        if not productos_ranking:
+            return _reporte(
+                pregunta,
+                deteccion,
+                datos,
+                titulo=f"Productos {encabezado} vendidos {periodo}",
+                descripcion=(
+                    "No hay productos con unidades netas positivas para ordenar "
+                    "en este período."
+                ),
+                lectura=f"No se registran productos vendidos {periodo}.",
+                indicadores=[
+                    _indicador(
+                        "Unidades netas",
+                        f"{resumen['unidades_netas']:g}",
+                        "Suma de cantidades del detalle de venta.",
+                    ),
+                    _indicador(
+                        "Productos con venta positiva",
+                        "0",
+                        "No hay productos con unidades netas positivas.",
+                    ),
+                ],
+                detalle_titulo="Productos considerados",
+                detalles=[
+                    _detalle(
+                        "Sin productos vendidos",
+                        "0 unidades",
+                        f"No hay productos con venta positiva {periodo}.",
+                    )
+                ],
+            )
+        if clave == "producto_mas_vendido":
+            productos_ranking = productos_ranking[:1]
+        elif clave == "producto_menos_vendido":
+            productos_ranking = productos_ranking[:1]
+        producto_destacado = productos_ranking[0]
+        total_disponible_ranking = sum(
+            producto["unidades_netas"]
+            for producto in datos_ventas[
+                "menos_vendidos"
+                if clave == "producto_menos_vendido"
+                else "mas_vendidos"
+            ]
+        )
+        indicadores = [
+            _indicador(
+                "Producto destacado",
+                producto_destacado["nombre"],
+                f"Código {producto_destacado['codigo']}.",
+            ),
+            _indicador(
+                "Unidades netas",
+                f"{producto_destacado['unidades_netas']:g}",
+                f"Unidades registradas {periodo}.",
+            ),
+            _indicador(
+                "Productos comparados",
+                str(len(productos_ranking)),
+                (
+                    "Productos con unidades netas positivas considerados en "
+                    "el ranking."
+                    if clave == "productos_mas_vendidos"
+                    else "Productos con unidades netas positivas considerados."
+                ),
+            ),
+            _indicador(
+                "Unidades de los cinco primeros",
+                f"{total_disponible_ranking:g}",
+                (
+                    f"Suma de los cinco productos con mayor venta {periodo}."
+                    if clave == "productos_mas_vendidos"
+                    else f"Suma de las unidades netas de la selección {periodo}."
+                ),
+            ),
+        ]
+        titulo = (
+            f"Producto {encabezado} vendido {periodo}"
+            if clave != "productos_mas_vendidos"
+            else f"Cinco productos más vendidos {periodo}"
+        )
+        return _reporte(
+            pregunta,
+            deteccion,
+            datos,
+            titulo=titulo,
+            descripcion=(
+                f"Orden por unidades netas en el detalle de ventas {periodo}; "
+                "no representa ingresos por producto."
+            ),
+            lectura=(
+                f"{producto_destacado['nombre']} ({producto_destacado['codigo']}) "
+                f"registra {producto_destacado['unidades_netas']:g} unidades "
+                f"netas {periodo}."
+            ),
+            indicadores=indicadores,
+            detalle_titulo="Productos considerados",
+            detalles=[
+                _detalle(
+                    producto["nombre"],
+                    f"{producto['unidades_netas']:g} unidades netas",
+                    f"Código: {producto['codigo']}",
+                )
+                for producto in productos_ranking
+            ],
+            grafico=_grafico(
+                "barras",
+                f"Unidades netas de los productos {encabezado} vendidos",
+                "Compara cantidades del detalle; no representa ingresos.",
+                _puntos_grafico(productos_ranking, "unidades_netas"),
+            ),
+        )
+
+    producto_consultado = deteccion.producto
+    productos_seleccionados = productos
+    if producto_consultado is not None:
+        productos_seleccionados = [
+            producto
+            for producto in productos
+            if producto["codigo"].casefold()
+            == producto_consultado["codigo"].casefold()
+        ]
+        if not productos_seleccionados:
+            raise ValueError(
+                "El producto no aparece en el catálogo de ventas de DBISAM."
+            )
+    elif clave not in {"ventas_producto_hoy", "ventas_producto_mes"}:
+        raise ValueError("No hay estadísticas disponibles para esta pregunta.")
+
+    productos_seleccionados = sorted(
+        productos_seleccionados,
+        key=lambda producto: producto["unidades_netas"],
+        reverse=True,
+    )
+    if producto_consultado is None:
+        productos_seleccionados = productos_seleccionados[:5]
+    unidades_seleccionadas = sum(
+        producto["unidades_netas"] for producto in productos_seleccionados
+    )
+    producto_destacado = (
+        productos_seleccionados[0] if productos_seleccionados else None
+    )
+    titulo = (
+        f"Unidades vendidas {periodo}"
+        if producto_consultado is None
+        else f"Ventas de {producto_destacado['nombre']} {periodo}"
+    )
+    detalles = [
+        _detalle(
+            producto["nombre"],
+            f"{producto['unidades_netas']:g} unidades netas",
+            f"Código: {producto['codigo']}",
+        )
+        for producto in productos_seleccionados
+    ] or [
+        _detalle(
+            producto_consultado["nombre"],
+            "0 unidades netas",
+            "No se registraron unidades netas para este producto en el período.",
+        )
+    ]
+    indicadores = [
+        _indicador(
+            "Unidades netas",
+            f"{unidades_seleccionadas:g}",
+            f"Cantidad neta registrada {periodo}.",
+        ),
+        _indicador(
+            "Productos considerados",
+            str(len(productos_seleccionados)),
+            "Referencias del catálogo de ventas DBISAM.",
+        ),
+        _indicador(
+            "Unidades netas positivas",
+            f"{unidades_positivas:g}",
+            "Suma de productos con ventas netas positivas del período.",
+        ),
+    ]
+    if producto_destacado is not None:
+        indicadores[1] = _indicador(
+            "Producto consultado",
+            producto_destacado["nombre"],
+            f"Código {producto_destacado['codigo']}.",
+        )
+        indicadores.append(
+            _indicador(
+                "Participación en unidades positivas",
+                _porcentaje(
+                    max(producto_destacado["unidades_netas"], 0),
+                    unidades_positivas,
+                ),
+                "Parte de las unidades netas positivas del período.",
+            )
+        )
+    lectura = (
+        f"Se registran {unidades_seleccionadas:g} unidades netas {periodo}"
+        if producto_consultado is None
+        else (
+            f"{producto_destacado['nombre']} registra "
+            f"{unidades_seleccionadas:g} unidades netas {periodo}."
+            if producto_destacado
+            else f"No se registran unidades netas {periodo} para "
+            f"{producto_consultado['nombre']}."
+        )
+    )
+    return _reporte(
+        pregunta,
+        deteccion,
+        datos,
+        titulo=titulo,
+        descripcion=(
+            f"Unidades netas calculadas con el detalle de ventas {periodo}; "
+            "no representan ingresos por producto."
+        ),
+        lectura=lectura,
+        indicadores=indicadores,
+        detalle_titulo="Unidades por producto",
+        detalles=detalles,
+        grafico=_grafico(
+            "barras",
+            f"Unidades netas {periodo}",
+            "Unidades agregadas por producto a partir del detalle de venta.",
+            _puntos_grafico(productos_seleccionados, "unidades_netas"),
+        ),
+    )
 
 
 def _stock_general(productos: list[dict[str, Any]]) -> tuple[int, list[dict[str, Any]]]:
@@ -914,6 +1265,8 @@ def generar_estadisticas(pregunta: str) -> dict[str, Any]:
     deteccion = detectar(pregunta, datos["productos"])
     if not chat_dbisam.permite_estadisticas(deteccion) or deteccion is None:
         raise ValueError("No hay estadísticas disponibles para esta pregunta")
+    if chat_dbisam.es_intent_ventas(deteccion):
+        return _reporte_ventas_dbisam(pregunta, deteccion)
     return _reporte_dbisam(pregunta, deteccion, datos)
 
 

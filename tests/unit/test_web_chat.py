@@ -55,6 +55,7 @@ def test_chat_muestra_origen_dbisam_y_sugerencias_de_la_copia(
 
     assert respuesta.status_code == 200
     assert 'id="compositor-chat"' in html
+    assert "Consulta catálogo, existencias y ventas de la copia DBISAM." in html
     assert 'id="chat-mensajes"' in html
     assert 'id="chat-cargando"' in html
     assert 'id="chat-sin-resultados"' in html
@@ -77,8 +78,11 @@ def test_chat_muestra_origen_dbisam_y_sugerencias_de_la_copia(
     assert '<path d="M12 5v14M5 12h14" />' in html
     assert 'data-tour-start="chat"' in html
     assert "Copia DBISAM · solo lectura" in html
-    assert "SinvDep" in html
     assert "no como cero" in html
+    assert "operaciones vigentes con detalle" in html
+    assert re.search(r"no equivale al\s+dinero cobrado", html)
+    assert "Ventas" in html
+    assert "Ventas y mínimos aún no están habilitados" not in html
     assert "Preguntas sugeridas" in html
     assert 'id="boton-sugerencias-chat"' in html
     assert 'aria-expanded="false"' in html
@@ -130,16 +134,27 @@ def test_chat_muestra_origen_dbisam_y_sugerencias_de_la_copia(
 
     sugerencias = re.findall(r'data-chat-sugerencia="([^"]+)"', html)
     esperadas = chat_dbisam.preguntas_sugeridas()
-    assert sugerencias == esperadas
-    assert len(sugerencias) == 12
+    planas = [
+        pregunta
+        for categoria in esperadas
+        for pregunta in categoria["preguntas"]
+    ]
+    assert sugerencias == planas
+    assert len(sugerencias) == 18
     assert len(set(sugerencias)) == len(sugerencias)
+    assert [categoria["nombre"] for categoria in esperadas] == [
+        "Inventario",
+        "Ventas",
+        "Por producto",
+    ]
+    assert all(len(categoria["preguntas"]) == 6 for categoria in esperadas)
+    assert html.count('class="chat__sugerencias-categoria"') == 3
     assert all(
         detectar(pregunta, datos_chat_dbisam["productos"])
         for pregunta in sugerencias
     )
     assert any("A-1" in pregunta for pregunta in sugerencias)
-    assert any("FuerzaPro" in pregunta for pregunta in sugerencias)
-    assert "ventas" not in " ".join(sugerencias).casefold()
+    assert any("vend" in pregunta.casefold() for pregunta in sugerencias)
     assert "agotados" not in " ".join(sugerencias).casefold()
 
 

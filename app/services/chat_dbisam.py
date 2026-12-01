@@ -1,21 +1,25 @@
-"""Consultas de inventario sobre una copia DBISAM local de solo lectura."""
+"""Consultas de inventario y ventas sobre una copia DBISAM de solo lectura."""
 
 from __future__ import annotations
 
 import math
+from datetime import date, datetime
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from app.services.chat_intents import (
     DeteccionIntent,
     detectar,
+    normalizar,
     productos_por_categoria,
 )
 from app.services.dbisam_lector import leer_tabla_dbisam
 
 RUTA_DBISAM = Path("/dbisam")
-ETIQUETA_FUENTE = "Copia DBISAM de pruebas · existencias SinvDep"
+ETIQUETA_FUENTE = "Copia DBISAM · solo lectura"
+ZONA_HORARIA_VENTAS = ZoneInfo("America/Caracas")
 _INTENTS_CON_ESTADISTICAS = frozenset(
     {
         "stock_producto",
@@ -25,6 +29,19 @@ _INTENTS_CON_ESTADISTICAS = frozenset(
         "producto_menos_stock",
         "cantidad_productos",
         "resumen_inventario",
+    }
+)
+_INTENTS_VENTAS = frozenset(
+    {
+        "ventas_hoy",
+        "transacciones_hoy",
+        "ventas_mes",
+        "transacciones_mes",
+        "producto_mas_vendido",
+        "producto_menos_vendido",
+        "productos_mas_vendidos",
+        "ventas_producto_hoy",
+        "ventas_producto_mes",
     }
 )
 
@@ -42,8 +59,24 @@ def _cantidad(valor: float | int) -> str:
     return str(int(numero)) if numero.is_integer() else f"{numero:g}"
 
 
+def _unidades_texto(valor: float | int) -> str:
+    cantidad = _cantidad(valor)
+    unidad = "unidad" if abs(float(valor)) == 1 else "unidades"
+    return f"{cantidad} {unidad}"
+
+
+def _unidades_netas_texto(valor: float | int) -> str:
+    neta = "neta" if abs(float(valor)) == 1 else "netas"
+    return f"{_unidades_texto(valor)} {neta}"
+
+
 def _nombre_cantidad_productos(cantidad: int) -> str:
     return "producto" if cantidad == 1 else "productos"
+
+
+def _ventas_validas_texto(cantidad: int) -> str:
+    venta = "venta válida" if cantidad == 1 else "ventas válidas"
+    return f"{cantidad} {venta}"
 
 
 def _sin_fila_texto(cantidad: int) -> str:
@@ -141,7 +174,7 @@ def _cargar_datos() -> dict[str, Any]:
             ),
         },
         "deposito": next(iter(depositos), None) or None,
-        "corte": "Copia DBISAM de pruebas · tabla SinvDep",
+        "corte": "Tabla SinvDep",
     }
 
 
@@ -203,8 +236,160 @@ def _productos_generadores(
     return productos_por_categoria("generador", productos)
 
 
+def _fecha_actual_ventas() -> date:
+    return datetime.now(ZONA_HORARIA_VENTAS).date()
+
+
+def obtener_rango_periodo_ventas(
+    deteccion: DeteccionIntent,
+    pregunta: str,
+) -> tuple[date, date, str]:
+    hoy = _fecha_actual_ventas()
+    consulta = normalizar(pregunta)
+    if deteccion.clave in {
+        "ventas_hoy",
+        "transacciones_hoy",
+        "ventas_producto_hoy",
+    } or "hoy" in consulta or "dia de hoy" in consulta:
+        return hoy, hoy, "hoy"
+    desde = hoy.replace(day=1)
+    return desde, hoy, "este mes"
+
+
+def es_intent_ventas(deteccion: DeteccionIntent | None) -> bool:
+    return deteccion is not None and deteccion.clave in _INTENTS_VENTAS
+
+
+def _formatear_monto(valor: float) -> str:
+    entero, decimales = f"{valor:,.2f}".split(".")
+    return f"Bs. {entero.replace(',', '.')},{decimales}"
+
+
+def _responder_ventas(
+    deteccion: DeteccionIntent, pregunta: str
+) -> tuple[str, str]:
+    from app.services import estadisticas_ventas
+
+    clave = deteccion.clave
+    desde, hasta, periodo = obtener_rango_periodo_ventas(
+        deteccion, pregunta
+    )
+
+    datos = estadisticas_ventas.obtener_estadisticas(
+        desde, hasta, incluir_productos=True
+    )
+    resumen = datos["resumen"]
+    corte = (
+        f"{datos['fuente']} · período {desde.isoformat()} a "
+        f"{hasta.isoformat()} (fecha FDI_FECHAOPERACION)"
+    )
+
+    if clave in {"ventas_hoy", "ventas_mes"}:
+        texto = (
+            f"Durante {periodo} se registraron "
+            f"{_formatear_monto(resumen['total_neto'])} de total neto facturado "
+            f"en {_ventas_validas_texto(resumen['ventas_validas'])} con detalle. "
+            "Este importe no equivale al dinero cobrado."
+        )
+    elif clave in {"transacciones_hoy", "transacciones_mes"}:
+        texto = (
+            f"Durante {periodo} se registraron "
+            f"{_ventas_validas_texto(resumen['ventas_validas'])} con detalle."
+        )
+    elif clave in {"producto_mas_vendido", "productos_mas_vendidos"}:
+        productos = datos["mas_vendidos"]
+        if not productos:
+            return (
+                f"No hay productos con unidades netas positivas para comparar "
+                f"durante {periodo}.",
+                corte,
+            )
+        if clave == "producto_mas_vendido":
+            producto = productos[0]
+            texto = (
+                f"El producto más vendido durante {periodo} fue "
+                f"{producto['nombre']} ({producto['codigo']}), con "
+                f"{_unidades_netas_texto(producto['unidades_netas'])}."
+            )
+        else:
+            lineas = [
+                f"{indice}. {producto['nombre']} ({producto['codigo']}): "
+                f"{_unidades_texto(producto['unidades_netas'])}"
+                for indice, producto in enumerate(productos, start=1)
+            ]
+            texto = (
+                f"Hasta cinco productos con más unidades netas durante "
+                f"{periodo}:\n" + "\n".join(lineas)
+            )
+    elif clave == "producto_menos_vendido":
+        productos = datos["menos_vendidos"]
+        if not productos:
+            return (
+                f"No hay productos con unidades netas positivas para comparar "
+                f"durante {periodo}.",
+                corte,
+            )
+        producto = productos[0]
+        texto = (
+            f"Entre los productos con unidades netas positivas, el menos "
+            f"vendido durante {periodo} fue {producto['nombre']} "
+            f"({producto['codigo']}), con "
+            f"{_unidades_texto(producto['unidades_netas'])}."
+        )
+    else:
+        productos = datos.get("productos")
+        if productos is None:
+            raise FuenteDBISAMNoDisponible(
+                "No se pudieron consultar las unidades vendidas por producto."
+            )
+        if deteccion.producto is None:
+            cantidad_productos = sum(
+                producto["unidades_netas"] > 0 for producto in productos
+            )
+            texto = (
+                f"Durante {periodo} se registraron "
+                f"{_unidades_netas_texto(resumen['unidades_netas'])} en "
+                f"{cantidad_productos} "
+                f"{_nombre_cantidad_productos(cantidad_productos)} con ventas "
+                "netas positivas."
+            )
+        else:
+            codigo = deteccion.producto["codigo"]
+            producto = next(
+                (
+                    fila
+                    for fila in productos
+                    if fila["codigo"].casefold() == codigo.casefold()
+                ),
+                None,
+            )
+            if producto is None:
+                raise FuenteDBISAMNoDisponible(
+                    "El producto del chat no coincide con el catálogo de ventas."
+                )
+            unidades = producto["unidades_netas"]
+            if unidades == 0:
+                texto = (
+                    f"No se registran unidades netas de {producto['nombre']} "
+                    f"({codigo}) durante {periodo}."
+                )
+            else:
+                texto = (
+                    f"{producto['nombre']} ({codigo}) registra "
+                    f"{_unidades_netas_texto(unidades)} durante {periodo}."
+                )
+
+    return texto, corte
+
+
 def permite_estadisticas(deteccion: DeteccionIntent | None) -> bool:
-    if deteccion is None or deteccion.clave not in _INTENTS_CON_ESTADISTICAS:
+    if deteccion is None:
+        return False
+    if es_intent_ventas(deteccion):
+        if deteccion.clave in {"ventas_producto_hoy", "ventas_producto_mes"}:
+            return deteccion.producto is not None
+        return True
+    if deteccion.clave not in _INTENTS_CON_ESTADISTICAS:
         return False
     datos = _cargar_datos()
     if deteccion.clave == "stock_producto":
@@ -217,6 +402,10 @@ def permite_estadisticas(deteccion: DeteccionIntent | None) -> bool:
                 and producto["stock"] is not None
                 for producto in datos["productos"]
             )
+        )
+    if deteccion.clave in {"producto_mas_stock", "producto_menos_stock"}:
+        return any(
+            producto["stock"] is not None for producto in datos["productos"]
         )
     return True
 
@@ -233,15 +422,6 @@ def _responder_intent(
     con_existencia = _productos_con_existencia(productos)
     resumen = datos["resumen"]
     clave = deteccion.clave
-
-    if clave in {"ventas_hoy", "transacciones_hoy", "ventas_mes",
-                 "transacciones_mes", "producto_mas_vendido",
-                 "producto_menos_vendido", "productos_mas_vendidos",
-                 "ventas_producto_hoy", "ventas_producto_mes"}:
-        return (
-            "Las consultas de ventas todavía no están disponibles: falta validar "
-            "los tipos, estados y anulaciones de las operaciones DBISAM."
-        )
 
     if clave == "stock_agotado":
         return (
@@ -393,64 +573,77 @@ def responder(pregunta: str) -> dict[str, Any]:
     """Clasifica una consulta y responde solo con datos de la copia DBISAM."""
     datos = _cargar_datos()
     deteccion = detectar(pregunta, datos["productos"])
+    fuente = ETIQUETA_FUENTE
     if deteccion is None:
         texto = (
-            "No reconocí esa consulta. Puedo informar el catálogo y las "
-            "existencias registradas en SinvDep; no respondo todavía sobre "
-            "ventas, mínimos ni productos agotados."
+            "No reconocí esa consulta. Puedo informar el catálogo, las "
+            "existencias registradas en SinvDep y algunas consultas de ventas "
+            "del día o del mes. Los mínimos y productos agotados aún no están "
+            "disponibles."
         )
         intencion = "no_reconocida"
+        corte = datos["corte"]
+    elif es_intent_ventas(deteccion):
+        texto, corte = _responder_ventas(deteccion, pregunta)
+        intencion = deteccion.clave
     else:
         texto = _responder_intent(deteccion, datos)
         intencion = deteccion.clave
-        if deteccion.terminos_corregidos:
-            correcciones = ", ".join(
-                f"“{original}” → “{corregida}”"
-                for original, corregida in deteccion.terminos_corregidos
-            )
-            texto = f"Interpreté {correcciones}.\n\n{texto}"
+        corte = datos["corte"]
+
+    if deteccion and deteccion.terminos_corregidos:
+        correcciones = ", ".join(
+            f"“{original}” → “{corregida}”"
+            for original, corregida in deteccion.terminos_corregidos
+        )
+        texto = f"Interpreté {correcciones}.\n\n{texto}"
 
     return {
         "intencion": intencion,
-        "respuesta": f"{texto}\n\nCorte: {datos['corte']}.",
-        "fuente": ETIQUETA_FUENTE,
+        "respuesta": f"{texto}\n\nCorte: {corte}.",
+        "fuente": fuente,
         "estadisticas_disponibles": permite_estadisticas(deteccion),
     }
 
 
-def preguntas_sugeridas() -> list[str]:
-    """Construye sugerencias que coinciden con productos presentes en la copia."""
+def preguntas_sugeridas() -> list[dict[str, Any]]:
+    """Agrupa sugerencias compatibles con el catálogo y los intents disponibles."""
     productos = _cargar_datos()["productos"]
     con_existencia = _productos_con_existencia(productos)
     con_existencia.sort(key=lambda producto: producto["codigo"])
-    preguntas = [
-        "¿Cuántos productos tenemos?",
-        "¿Cuántos artículos hay?",
-        "Dame un resumen del inventario",
-        "¿Cuál es el estado del inventario?",
-        "¿Cuánto stock total está registrado?",
-        "¿Cuántas unidades hay en inventario?",
-        "¿Qué producto tiene más stock?",
-        "¿Qué artículo tiene menos existencias?",
-        "Muéstrame el catálogo",
-        "¿Qué productos hay?",
-    ]
-    preguntas.append(
-        f"¿Cuánto stock queda del {con_existencia[0]['codigo']}?"
-        if con_existencia
-        else "¿Cuánto stock queda de un producto?"
-    )
-    marcas = sorted(
+    producto = con_existencia[0] if con_existencia else productos[0]
+    return [
         {
-            producto["marca"]
-            for producto in con_existencia
-            if producto["marca"]
+            "nombre": "Inventario",
+            "preguntas": [
+                "¿Cuántos productos tenemos?",
+                "¿Cuántos artículos hay en el catálogo?",
+                "Dame un resumen del inventario",
+                "¿Cuál es el estado del inventario?",
+                "¿Cuánto stock total está registrado?",
+                "¿Cuántas unidades hay en inventario?",
+            ],
         },
-        key=str.casefold,
-    )
-    preguntas.append(
-        f"¿Cuánto stock tiene la marca {marcas[0]}?"
-        if marcas
-        else "¿Cuánto stock tiene una marca?"
-    )
-    return preguntas
+        {
+            "nombre": "Ventas",
+            "preguntas": [
+                "¿Cuánto se vendió hoy?",
+                "¿Cuántas ventas hubo hoy?",
+                "¿Cuánto se vendió este mes?",
+                "¿Cuántas ventas hubo este mes?",
+                "¿Cuál fue el producto más vendido hoy?",
+                "¿Cuál fue el producto menos vendido este mes?",
+            ],
+        },
+        {
+            "nombre": "Por producto",
+            "preguntas": [
+                f"¿Cuánto stock queda del {producto['codigo']}?",
+                f"¿Qué existencias tiene {producto['nombre']}?",
+                f"¿Cuántas unidades se vendieron hoy del {producto['codigo']}?",
+                f"¿Cuánto vendimos del {producto['codigo']} hoy?",
+                f"¿Cuántas unidades se vendieron del {producto['codigo']} este mes?",
+                f"¿Cuánto se vendió de {producto['nombre']} este mes?",
+            ],
+        },
+    ]

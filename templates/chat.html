@@ -121,7 +121,7 @@
     <header class="chat__cabecera">
       <div>
         <h1 id="titulo-chat">Chatbot</h1>
-        <p>Consulta existencias en el sistema de ventas.</p>
+        <p>Consulta catálogo, existencias y ventas de la copia DBISAM.</p>
       </div>
       <div class="chat__acciones">
         <button
@@ -213,8 +213,8 @@
           <h2>¿Qué necesita consultar?</h2>
           <p>
             Abra Preguntas sugeridas para cargar una consulta y editarla antes
-            de enviarla. Las preguntas usan el catálogo y las existencias de
-            la copia.
+            de enviarla. Encontrará ejemplos de inventario, ventas y consultas
+            por producto.
           </p>
           <div
             class="chat__aviso-preparacion"
@@ -241,7 +241,10 @@
                 <strong>Fuente: {{ chat_fuente }}.</strong>
                 <p>
                   Una fila de existencia faltante se informa como “sin registro”,
-                  no como cero. Ventas y mínimos aún no están habilitados.
+                  no como cero. Las ventas usan operaciones vigentes con detalle,
+                  excluyen las anuladas y su total neto facturado no equivale al
+                  dinero cobrado. Los mínimos y productos agotados aún no están
+                  disponibles.
                 </p>
               {% endif %}
             </div>
@@ -299,19 +302,29 @@
           hidden
         >
           <div
-            class="chat__sugerencias"
+            class="chat__sugerencias-categorias"
             role="group"
             aria-label="Preguntas frecuentes según la copia DBISAM"
             data-tour="chat-sugerencias"
           >
-            {% for pregunta in preguntas_sugeridas[:12] %}
-              <button
-                class="chat__sugerencia"
-                type="button"
-                data-chat-sugerencia="{{ pregunta }}"
-              >
-                {{ pregunta }}
-              </button>
+            {% for categoria in preguntas_sugeridas %}
+              <details class="chat__sugerencias-categoria">
+                <summary>
+                  {{ categoria.nombre }}
+                  <span>{{ categoria.preguntas | length }} ejemplos</span>
+                </summary>
+                <div class="chat__sugerencias">
+                  {% for pregunta in categoria.preguntas %}
+                    <button
+                      class="chat__sugerencia"
+                      type="button"
+                      data-chat-sugerencia="{{ pregunta }}"
+                    >
+                      {{ pregunta }}
+                    </button>
+                  {% endfor %}
+                </div>
+              </details>
             {% endfor %}
           </div>
         </div>

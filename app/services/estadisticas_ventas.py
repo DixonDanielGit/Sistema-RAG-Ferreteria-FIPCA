@@ -116,7 +116,12 @@ def validar_rango(desde: date, hasta: date) -> None:
         raise ValueError("El rango de fechas no puede superar los 10 años.")
 
 
-def obtener_estadisticas(desde: date, hasta: date) -> dict[str, Any]:
+def obtener_estadisticas(
+    desde: date,
+    hasta: date,
+    *,
+    incluir_productos: bool = False,
+) -> dict[str, Any]:
     """Calcula totales y rankings de ventas en fechas inclusivas."""
     validar_rango(desde, hasta)
 
@@ -283,7 +288,7 @@ def obtener_estadisticas(desde: date, hasta: date) -> dict[str, Any]:
         )
         periodo = _siguiente_periodo(periodo, agrupacion)
 
-    return {
+    resultado = {
         "desde": desde,
         "hasta": hasta,
         "agrupacion": agrupacion,
@@ -314,3 +319,16 @@ def obtener_estadisticas(desde: date, hasta: date) -> dict[str, Any]:
             "incluyen productos con unidades netas positivas."
         ),
     }
+    if incluir_productos:
+        resultado["productos"] = [
+            {
+                "codigo": codigo,
+                "nombre": nombre,
+                "unidades_netas": round(unidades_por_codigo[codigo], 2),
+            }
+            for codigo, nombre in sorted(
+                nombres_por_codigo.items(),
+                key=lambda elemento: (elemento[1].casefold(), elemento[0]),
+            )
+        ]
+    return resultado

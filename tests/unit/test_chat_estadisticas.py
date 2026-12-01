@@ -1,6 +1,9 @@
+from datetime import date
+
 import fitz
 import pytest
 
+from app.schemas.chat_schema import RespuestaEstadisticas
 from app.services import chat_dbisam, chat_estadisticas
 
 
@@ -65,7 +68,6 @@ def test_estadisticas_de_producto_no_inventan_minimos_ni_ventas(
     "pregunta",
     [
         "¿Qué productos tienen poco stock?",
-        "¿Cuánto se vendió hoy?",
         "¿Qué productos están agotados?",
         "¿Cuánto stock queda del B-2?",
     ],
@@ -75,6 +77,100 @@ def test_no_genera_estadisticas_con_datos_no_validados(
 ):
     with pytest.raises(ValueError, match="No hay estadísticas disponibles"):
         chat_estadisticas.generar_estadisticas(pregunta)
+
+
+@pytest.mark.parametrize(
+    ("pregunta", "intencion"),
+    [
+        ("¿Cuánto se vendió hoy?", "ventas_hoy"),
+        ("¿Cuántas ventas hubo hoy?", "transacciones_hoy"),
+        ("¿Cuánto se vendió este mes?", "ventas_mes"),
+        ("¿Cuántas ventas hubo este mes?", "transacciones_mes"),
+        ("¿Cuál fue el producto más vendido hoy?", "producto_mas_vendido"),
+        (
+            "¿Cuál fue el producto menos vendido este mes?",
+            "producto_menos_vendido",
+        ),
+        (
+            "Top 5 productos más vendidos este mes",
+            "productos_mas_vendidos",
+        ),
+        (
+            "¿Cuántas unidades se vendieron hoy del A-1?",
+            "ventas_producto_hoy",
+        ),
+        (
+            "¿Cuántas unidades se vendieron del A-1 este mes?",
+            "ventas_producto_mes",
+        ),
+    ],
+)
+def test_genera_estadisticas_de_ventas_con_esquema_valido(
+    monkeypatch, datos_chat_dbisam, pregunta, intencion
+):
+    productos = [
+        {"codigo": "A-1", "nombre": "Martillo", "unidades_netas": 8.5},
+        {"codigo": "B-2", "nombre": "Taladro", "unidades_netas": 2.5},
+        {"codigo": "C-3", "nombre": "Cinta", "unidades_netas": 1.0},
+    ]
+    monkeypatch.setattr(
+        chat_dbisam, "_fecha_actual_ventas", lambda: date(2026, 4, 10)
+    )
+    monkeypatch.setattr(
+        chat_estadisticas.estadisticas_ventas,
+        "obtener_estadisticas",
+        lambda *_args, **_kwargs: {
+            "resumen": {
+                "total_neto": 1234.5,
+                "ventas_validas": 3,
+                "unidades_netas": 12.0,
+                "promedio_neto": 411.5,
+            },
+            "tendencia": [
+                {
+                    "periodo": "2026-04-10",
+                    "total_neto": 1234.5,
+                    "unidades_netas": 12.0,
+                }
+            ],
+            "mas_vendidos": productos,
+            "menos_vendidos": list(reversed(productos)),
+            "productos": productos,
+            "fuente": "Copia DBISAM · SOperacionInv y SDetalleVenta",
+        },
+    )
+
+    informe = chat_estadisticas.generar_estadisticas(pregunta)
+    respuesta = RespuestaEstadisticas(**informe)
+
+    assert informe["intencion"] == intencion
+    assert "2026-04-" in informe["corte"]
+    assert respuesta.grafico is not None
+    if intencion in {
+        "ventas_hoy",
+        "ventas_mes",
+        "transacciones_hoy",
+        "transacciones_mes",
+    }:
+        assert any(
+            indicador["etiqueta"] == "Total neto facturado"
+            and indicador["valor"] == "Bs. 1.234,50"
+            for indicador in informe["indicadores"]
+        )
+    if intencion == "ventas_producto_hoy":
+        assert informe["titulo"] == "Ventas de Martillo hoy"
+    if intencion == "ventas_producto_mes":
+        assert informe["titulo"] == "Ventas de Martillo este mes"
+    if intencion in {"ventas_producto_hoy", "ventas_producto_mes"}:
+        assert any(
+            indicador["etiqueta"] == "Participación en unidades positivas"
+            and indicador["valor"] == "70.8%"
+            for indicador in informe["indicadores"]
+        )
+    archivo = chat_estadisticas.generar_pdf(informe)
+    with fitz.open(stream=archivo, filetype="pdf") as documento:
+        texto_pdf = "\n".join(pagina.get_text() for pagina in documento)
+        assert informe["titulo"] in texto_pdf
 
 
 def test_pdf_muestra_la_fuente_dbisam_y_el_grafico(datos_chat_dbisam):

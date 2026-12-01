@@ -97,6 +97,23 @@ CATALOGO_INTENTS = (
         ),
     ),
     Intent(
+        "productos_mas_vendidos",
+        (
+            r"\b(top|ranking|lista de)\b.*\b(productos|articulos)\b.*"
+            r"\b(vendidos|ventas)\b",
+        ),
+    ),
+    Intent(
+        "producto_mas_vendido",
+        (
+            r"\b(mas vendidos?|mas se vendio|mas ventas|vend\w* mas|mayor venta)\b",
+        ),
+    ),
+    Intent(
+        "producto_menos_vendido",
+        (r"\b(menos vendidos?|menos se vendio|menor venta)\b",),
+    ),
+    Intent(
         "resumen_inventario",
         (r"\b(resumen|estado)\b.*\b(inventario|stock)\b",),
     ),
@@ -125,20 +142,6 @@ CATALOGO_INTENTS = (
             r"\b(este mes|del mes|mensual|mes actual)\b.*\b(ventas?|vend\w*|recaud\w*|factur\w*|total)\b",
             r"\b(ventas?|vend\w*|recaud\w*|factur\w*|total)\b.*\b(este mes|del mes|mensual|mes actual)\b",
         ),
-    ),
-    Intent(
-        "productos_mas_vendidos",
-        (r"\b(top|ranking|lista de)\b.*\b(productos|articulos)\b.*\b(vendidos|ventas)\b",),
-    ),
-    Intent(
-        "producto_mas_vendido",
-        (
-            r"\b(mas vendidos?|mas se vendio|mas ventas|vend\w* mas|mayor venta)\b",
-        ),
-    ),
-    Intent(
-        "producto_menos_vendido",
-        (r"\b(menos vendidos?|menos se vendio|menor venta)\b",),
     ),
     Intent(
         "ventas_producto_hoy",
