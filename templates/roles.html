@@ -33,15 +33,22 @@
     <div class="roles-controles">
       <label class="roles-controles__busqueda" for="buscar-roles">
         <span>Buscar roles</span>
-        <input
-          class="form-control input-custom"
-          id="buscar-roles"
-          type="search"
-          autocomplete="off"
-          placeholder="Nombre, descripción o capacidad"
-          aria-controls="lista-roles"
-          data-tour="roles-busqueda"
-        />
+        <span class="roles-controles__campo">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+               stroke-width="1.9" stroke-linecap="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="7" />
+            <path d="m20 20-3.8-3.8" />
+          </svg>
+          <input
+            class="form-control input-custom roles-controles__input"
+            id="buscar-roles"
+            type="search"
+            autocomplete="off"
+            placeholder="Nombre, descripción o capacidad"
+            aria-controls="lista-roles"
+            data-tour="roles-busqueda"
+          />
+        </span>
       </label>
       <p class="roles-controles__resumen" id="resumen-roles" aria-live="polite" aria-atomic="true"></p>
     </div>

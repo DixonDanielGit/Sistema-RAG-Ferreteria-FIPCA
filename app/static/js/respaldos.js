@@ -186,13 +186,20 @@
       var trabajo = respuesta.trabajo;
       if (trabajo.estado === "completado") {
         terminarTrabajo();
-        mostrarAviso(
-          trabajo.tipo === "restauracion"
-            ? "Restauración completada. " + estadoTrabajo(trabajo)
-            : "Respaldo creado correctamente. " + estadoTrabajo(trabajo),
-          "exito"
-        );
         await cargarEstado();
+        await window.Swal.fire({
+          icon: "success",
+          title: trabajo.tipo === "restauracion"
+            ? "Restauración exitosa"
+            : "Respaldo creado",
+          text: estadoTrabajo(trabajo),
+          confirmButtonText: "Aceptar",
+          buttonsStyling: false,
+          customClass: {
+            popup: "fipca-alerta",
+            confirmButton: "btn-fipca",
+          },
+        });
         return;
       }
       if (trabajo.estado === "fallido") {
@@ -213,8 +220,9 @@
       programarConsulta(trabajoId, 2500);
     } catch (error) {
       mostrarAviso(
-        "No se pudo actualizar el estado del respaldo. Se volverá a consultar automáticamente.",
-        "error"
+        "La operación sigue en curso, pero no se pudo consultar su estado. " +
+          "Se volverá a intentar automáticamente.",
+        "info"
       );
       programarConsulta(trabajoId, 10000);
     }
@@ -246,30 +254,64 @@
   botonManual.addEventListener("click", async function () {
     if (trabajoActivo) return;
     ocultarAviso();
+    var passwordConfirmacion = await window.Fipca.confirmarPassword({
+      titulo: "Confirmar creación de respaldo",
+      texto: "Ingrese su contraseña actual para crear un respaldo manual.",
+      boton: "Crear respaldo",
+    });
+    if (!passwordConfirmacion) return;
+
     iniciarTrabajo("manual");
     try {
-      var respuesta = await window.Fipca.pedir(ruta, { metodo: "POST" });
+      var respuesta = await window.Fipca.pedir(ruta, {
+        metodo: "POST",
+        cuerpo: { password_confirmacion: passwordConfirmacion },
+      });
       mostrarAviso("Solicitud recibida. El respaldo comenzará en breve.", "info");
       seguimiento(respuesta.trabajo.id, "manual");
     } catch (error) {
       terminarTrabajo();
-      mostrarAviso(error.message, "error");
+      await window.Fipca.aviso(null, error.message, "error");
     }
   });
 
   botonRestaurar.addEventListener("click", async function () {
     if (trabajoActivo) return;
-    if (!window.confirm(
-      "Se reemplazarán las bases de datos y los catálogos actuales con el último respaldo. " +
-      "Antes se creará una copia del estado actual. ¿Desea continuar?"
-    )) {
-      return;
-    }
+    var confirmacion = await window.Swal.fire({
+      icon: "warning",
+      title: "¿Restaurar el último respaldo?",
+      text:
+        "Se reemplazarán las bases de datos y los catálogos actuales con el último respaldo. " +
+        "Antes se creará una copia del estado actual. ¿Desea continuar?",
+      showCancelButton: true,
+      confirmButtonText: "Continuar",
+      cancelButtonText: "Cancelar",
+      reverseButtons: true,
+      focusCancel: true,
+      buttonsStyling: false,
+      customClass: {
+        popup: "fipca-alerta",
+        confirmButton: "btn-fipca",
+        cancelButton: "btn-fipca btn-fipca--fantasma",
+        actions: "fipca-alerta__acciones",
+      },
+    });
+    if (!confirmacion.isConfirmed) return;
+
+    var passwordConfirmacion = await window.Fipca.confirmarPassword({
+      titulo: "Confirmar restauración",
+      texto:
+        "Ingrese su contraseña actual para autorizar el reemplazo de las bases de datos y los catálogos.",
+      boton: "Restaurar",
+    });
+    if (!passwordConfirmacion) return;
+
     ocultarAviso();
     iniciarTrabajo("restauracion");
     try {
       var respuesta = await window.Fipca.pedir(ruta + "/restaurar", {
         metodo: "POST",
+        cuerpo: { password_confirmacion: passwordConfirmacion },
       });
       mostrarAviso(
         "Restauración solicitada. El sistema guardará una copia antes de reemplazar los datos.",
@@ -278,7 +320,7 @@
       seguimiento(respuesta.trabajo.id, "restauracion");
     } catch (error) {
       terminarTrabajo();
-      mostrarAviso(error.message, "error");
+      await window.Fipca.aviso(null, error.message, "error");
     }
   });
 

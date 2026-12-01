@@ -33,7 +33,6 @@
     <details
       id="submenu-cuenta"
       class="fipca-nav__grupo{% if activo in ['perfil', 'configuracion'] %} fipca-nav__grupo--activo{% endif %}"
-      {% if activo in ['perfil', 'configuracion'] %}open{% endif %}
     >
       <summary class="fipca-nav__enlace fipca-nav__grupo-resumen"
                data-tour="nav-perfil">
@@ -64,7 +63,6 @@
     <details
       id="submenu-roles-usuarios"
       class="fipca-nav__grupo{% if activo in ['usuarios', 'roles'] %} fipca-nav__grupo--activo{% endif %}"
-      {% if activo in ['usuarios', 'roles'] %}open{% endif %}
     >
       <summary class="fipca-nav__enlace fipca-nav__grupo-resumen"
                data-tour="nav-accesos">
@@ -100,7 +98,6 @@
     <details
       id="submenu-actividad"
       class="fipca-nav__grupo{% if activo in ['bitacora', 'historial-busquedas'] %} fipca-nav__grupo--activo{% endif %}"
-      {% if activo in ['bitacora', 'historial-busquedas'] %}open{% endif %}
     >
       <summary class="fipca-nav__enlace fipca-nav__grupo-resumen"
                data-tour="nav-actividad">

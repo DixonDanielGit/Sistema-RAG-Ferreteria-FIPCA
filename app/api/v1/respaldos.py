@@ -8,9 +8,11 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 
 from app.api.deps import requiere_admin
+from app.api.v1.auth import _confirmar_identidad
 from app.config import get_settings
 from app.core.logging import registrar_evento
 from app.schemas.respaldos_schema import ProgramacionRespaldo
+from app.schemas.usuario_schema import ConfirmacionPasswordRequest
 from app.services import respaldo_service
 from app.services.respaldo_service import ErrorRespaldos, RespaldosNoConfigurados
 
@@ -81,8 +83,16 @@ def actualizar_programacion(
 )
 def crear_respaldo_manual(
     request: Request,
+    datos: ConfirmacionPasswordRequest | None = None,
     usuario: dict[str, Any] = Depends(requiere_admin),
 ) -> dict[str, Any]:
+    _confirmar_identidad(
+        request,
+        usuario,
+        datos.password_confirmacion if datos else None,
+        obligatorio=True,
+        accion="respaldo_manual",
+    )
     try:
         estado = respaldo_service.estado_general()
         if not estado["worker_disponible"]:
@@ -118,8 +128,16 @@ def crear_respaldo_manual(
 )
 def restaurar_ultimo_respaldo(
     request: Request,
+    datos: ConfirmacionPasswordRequest | None = None,
     usuario: dict[str, Any] = Depends(requiere_admin),
 ) -> dict[str, Any]:
+    _confirmar_identidad(
+        request,
+        usuario,
+        datos.password_confirmacion if datos else None,
+        obligatorio=True,
+        accion="restauracion_respaldo",
+    )
     try:
         estado = respaldo_service.estado_general()
         if not estado["worker_disponible"]:

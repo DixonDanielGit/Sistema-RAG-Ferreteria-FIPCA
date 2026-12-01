@@ -457,6 +457,10 @@
         id ? "Los cambios del rol se guardaron." : "El rol se creó correctamente.",
         "exito"
       );
+      if (!id && busqueda) {
+        busqueda.value = "";
+        paginaActual = 1;
+      }
       await cargarRoles();
     } catch (error) {
       mostrarError(error);

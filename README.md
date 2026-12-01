@@ -315,7 +315,8 @@ manual o programar una automática. Por defecto se ejecuta los lunes a las 02:00
 (hora de Venezuela) y normalmente se conserva una sola copia: la anterior se
 elimina solo después de crear la nueva correctamente. Cada archivo incluye las
 bases `ferreteria_rag` y `ferreteria_usuarios`, los originales de `uploads/` y
-un manifiesto.
+un manifiesto. El administrador debe confirmar con su contraseña actual
+cualquier solicitud de respaldo manual o restauración.
 
 En el PC anfitrión, `BACKUP_HOST_PATH=../Respaldos` guarda los archivos en una
 carpeta hermana del repositorio. Para producción, define `BACKUP_HOST_PATH` como

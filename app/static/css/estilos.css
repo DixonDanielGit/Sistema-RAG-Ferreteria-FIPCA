@@ -5861,6 +5861,47 @@ body.cuerpo-buscador main {
   font-weight: 600;
 }
 
+.roles-controles__campo {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.roles-controles__campo svg {
+  position: absolute;
+  left: var(--esp-3);
+  width: 14px;
+  height: 14px;
+  color: var(--texto-suave);
+  pointer-events: none;
+}
+
+.roles-controles__input {
+  width: 100%;
+  min-height: 38px;
+  padding: var(--esp-2) var(--esp-3) var(--esp-2) 40px;
+  border: 1px solid var(--borde-fuerte);
+  border-radius: var(--radio-sm);
+  background: var(--superficie);
+  color: var(--texto);
+  font-family: inherit;
+  font-size: 0.85rem;
+  transition:
+    border-color var(--transicion),
+    box-shadow var(--transicion);
+}
+
+.roles-controles__input::placeholder {
+  color: var(--texto-suave);
+  opacity: 1;
+}
+
+.roles-controles__input:focus {
+  border-color: var(--fipca-violeta);
+  box-shadow: 0 0 0 3px var(--anillo);
+  outline: none;
+}
+
 .roles-controles__resumen {
   margin: 0;
   color: var(--texto-suave);

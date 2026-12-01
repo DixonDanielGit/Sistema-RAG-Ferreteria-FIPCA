@@ -6,7 +6,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.api import deps
-from app.api.v1 import respaldos
+from app.api.v1 import auth, respaldos
 
 
 def _cliente(usuario):
@@ -16,12 +16,41 @@ def _cliente(usuario):
     return TestClient(aplicacion)
 
 
+def _preparar_password_valido(monkeypatch):
+    monkeypatch.setattr(
+        auth.usuario_model, "buscar_hash_password", lambda _id_usuario: "hash"
+    )
+    monkeypatch.setattr(
+        auth,
+        "verify_password",
+        lambda password, _hash: password == "ClaveSegura123",
+    )
+    monkeypatch.setattr(auth, "registrar_evento", lambda *args, **kwargs: None)
+
+
 def test_control_de_respaldos_exige_administrador():
     cliente = _cliente({"id": 2, "rol": "ventas", "permisos": []})
 
     assert cliente.get("/api/v1/respaldos").status_code == 403
     assert cliente.post("/api/v1/respaldos").status_code == 403
     assert cliente.post("/api/v1/respaldos/restaurar").status_code == 403
+
+
+def test_respaldo_manual_y_restauracion_exigen_password_actual(monkeypatch):
+    cliente = _cliente({"id": 1, "rol": "admin", "permisos": []})
+    monkeypatch.setattr(
+        auth.usuario_model, "buscar_hash_password", lambda _id_usuario: "hash"
+    )
+    monkeypatch.setattr(auth, "verify_password", lambda *_args: False)
+    monkeypatch.setattr(auth, "registrar_evento", lambda *args, **kwargs: None)
+
+    for ruta in ("/api/v1/respaldos", "/api/v1/respaldos/restaurar"):
+        assert cliente.post(ruta).status_code == 403
+        respuesta = cliente.post(
+            ruta,
+            json={"password_confirmacion": "ClaveIncorrecta123"},
+        )
+        assert respuesta.status_code == 403
 
 
 def test_estado_indica_cuando_no_hay_carpeta_montada(monkeypatch):
@@ -39,6 +68,7 @@ def test_estado_indica_cuando_no_hay_carpeta_montada(monkeypatch):
 
 
 def test_respaldo_manual_requiere_worker_disponible(monkeypatch):
+    _preparar_password_valido(monkeypatch)
     cliente = _cliente({"id": 1, "rol": "admin", "permisos": []})
     monkeypatch.setattr(
         respaldos.respaldo_service,
@@ -46,13 +76,17 @@ def test_respaldo_manual_requiere_worker_disponible(monkeypatch):
         lambda: {"worker_disponible": False},
     )
 
-    respuesta = cliente.post("/api/v1/respaldos")
+    respuesta = cliente.post(
+        "/api/v1/respaldos",
+        json={"password_confirmacion": "ClaveSegura123"},
+    )
 
     assert respuesta.status_code == 503
     assert "no esta disponible" in respuesta.json()["detail"]
 
 
 def test_administrador_puede_encolar_respaldo_manual(monkeypatch):
+    _preparar_password_valido(monkeypatch)
     cliente = _cliente({"id": 1, "rol": "admin", "permisos": []})
     trabajo = {"id": "a" * 32, "estado": "pendiente"}
     monkeypatch.setattr(
@@ -67,13 +101,17 @@ def test_administrador_puede_encolar_respaldo_manual(monkeypatch):
     )
     monkeypatch.setattr(respaldos, "registrar_evento", lambda *args, **kwargs: None)
 
-    respuesta = cliente.post("/api/v1/respaldos")
+    respuesta = cliente.post(
+        "/api/v1/respaldos",
+        json={"password_confirmacion": "ClaveSegura123"},
+    )
 
     assert respuesta.status_code == 202
     assert respuesta.json()["trabajo"] == trabajo
 
 
 def test_restauracion_requiere_un_respaldo_y_worker_disponibles(monkeypatch):
+    _preparar_password_valido(monkeypatch)
     cliente = _cliente({"id": 1, "rol": "admin", "permisos": []})
     monkeypatch.setattr(
         respaldos.respaldo_service,
@@ -81,12 +119,16 @@ def test_restauracion_requiere_un_respaldo_y_worker_disponibles(monkeypatch):
         lambda: {"worker_disponible": False, "ultimo_archivo": None},
     )
 
-    respuesta = cliente.post("/api/v1/respaldos/restaurar")
+    respuesta = cliente.post(
+        "/api/v1/respaldos/restaurar",
+        json={"password_confirmacion": "ClaveSegura123"},
+    )
 
     assert respuesta.status_code == 503
 
 
 def test_restauracion_informa_si_no_hay_archivo_disponible(monkeypatch):
+    _preparar_password_valido(monkeypatch)
     cliente = _cliente({"id": 1, "rol": "admin", "permisos": []})
     monkeypatch.setattr(
         respaldos.respaldo_service,
@@ -94,13 +136,17 @@ def test_restauracion_informa_si_no_hay_archivo_disponible(monkeypatch):
         lambda: {"worker_disponible": True, "ultimo_archivo": None},
     )
 
-    respuesta = cliente.post("/api/v1/respaldos/restaurar")
+    respuesta = cliente.post(
+        "/api/v1/respaldos/restaurar",
+        json={"password_confirmacion": "ClaveSegura123"},
+    )
 
     assert respuesta.status_code == 409
     assert "no hay un respaldo disponible" in respuesta.json()["detail"]
 
 
 def test_administrador_puede_encolar_restauracion_del_ultimo_respaldo(monkeypatch):
+    _preparar_password_valido(monkeypatch)
     cliente = _cliente({"id": 1, "rol": "admin", "permisos": []})
     nombre = "ferreteria-respaldo-20261125-135616-aaaaaaaa.tar.gz"
     trabajo = {"id": "b" * 32, "tipo": "restauracion", "archivo": nombre}
@@ -120,13 +166,17 @@ def test_administrador_puede_encolar_restauracion_del_ultimo_respaldo(monkeypatc
     )
     monkeypatch.setattr(respaldos, "registrar_evento", lambda *args, **kwargs: None)
 
-    respuesta = cliente.post("/api/v1/respaldos/restaurar")
+    respuesta = cliente.post(
+        "/api/v1/respaldos/restaurar",
+        json={"password_confirmacion": "ClaveSegura123"},
+    )
 
     assert respuesta.status_code == 202
     assert respuesta.json()["trabajo"] == trabajo
 
 
 def test_restauracion_rechaza_si_hay_otro_trabajo_activo(monkeypatch):
+    _preparar_password_valido(monkeypatch)
     cliente = _cliente({"id": 1, "rol": "admin", "permisos": []})
     monkeypatch.setattr(
         respaldos.respaldo_service,
@@ -142,7 +192,10 @@ def test_restauracion_rechaza_si_hay_otro_trabajo_activo(monkeypatch):
         lambda: [{"estado": "ejecutando"}],
     )
 
-    respuesta = cliente.post("/api/v1/respaldos/restaurar")
+    respuesta = cliente.post(
+        "/api/v1/respaldos/restaurar",
+        json={"password_confirmacion": "ClaveSegura123"},
+    )
 
     assert respuesta.status_code == 409
 

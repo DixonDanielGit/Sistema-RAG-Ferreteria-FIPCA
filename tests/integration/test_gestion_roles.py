@@ -99,6 +99,8 @@ class TestGestionDeRoles:
         assert 'pattern="[a-z](?:[a-z0-9_]|-){1,49}"' in pagina_roles.text
         assert "/static/js/roles.js" in pagina_roles.text
         assert 'id="buscar-roles"' in pagina_roles.text
+        assert 'class="form-control input-custom roles-controles__input"' in pagina_roles.text
+        assert 'autocomplete="off"' in pagina_roles.text
         assert 'id="paginacion-roles"' in pagina_roles.text
         assert 'id="plantilla-ilustracion-rol"' in pagina_roles.text
         assert 'class="roles-ilustracion__nodo' in pagina_roles.text
