@@ -268,9 +268,17 @@ class TestNavegacionYCsrf:
         ):
             respuesta = cliente.get(ruta, follow_redirects=False)
             assert respuesta.status_code == 303
-            assert respuesta.headers["location"] == "/perfil"
+            assert respuesta.headers["location"] == "/configuracion?seccion=seguridad"
 
-        assert cliente.get("/perfil").status_code == 200
+        seguridad = cliente.get(
+            "/configuracion?seccion=seguridad",
+            follow_redirects=False,
+        )
+        assert seguridad.status_code == 200
+        assert 'id="form-password"' in seguridad.text
+        assert 'data-panel="general"' not in seguridad.text
+        assert 'id="panel-perfil"' not in seguridad.text
+        assert cliente.get("/perfil", follow_redirects=False).status_code == 303
 
     def test_al_cambiar_la_clave_se_desbloquean_las_pantallas(
         self, cliente, crear_cuenta, token_de

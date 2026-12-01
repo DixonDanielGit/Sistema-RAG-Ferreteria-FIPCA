@@ -108,9 +108,9 @@ def _debe_cambiar_clave(usuario: dict[str, Any] | None) -> bool:
 def _redirigir_por_cambio_obligatorio(
     usuario: dict[str, Any] | None,
 ) -> RedirectResponse | None:
-    """Devuelve la redireccion a ``/perfil`` cuando el cambio es obligatorio."""
+    """Devuelve la redireccion a Seguridad cuando el cambio es obligatorio."""
     if _debe_cambiar_clave(usuario):
-        return _redirigir("/perfil")
+        return _redirigir("/configuracion?seccion=seguridad")
     return None
 
 
@@ -118,7 +118,11 @@ def _redirigir_por_cambio_obligatorio(
 def login(request: Request) -> HTMLResponse:
     usuario = _sesion(request)
     if usuario is not None:
-        return _redirigir("/perfil" if _debe_cambiar_clave(usuario) else "/dashboard")
+        return _redirigir(
+            "/configuracion?seccion=seguridad"
+            if _debe_cambiar_clave(usuario)
+            else "/dashboard"
+        )
     return _html(request, "login.html", _contexto(request))
 
 
@@ -289,7 +293,11 @@ def perfil(request: Request) -> HTMLResponse:
     usuario = _sesion(request)
     if usuario is None:
         return _redirigir("/login")
-    return _html(request, "perfil.html", _contexto(request, usuario))
+    return _redirigir(
+        "/configuracion?seccion=seguridad"
+        if usuario.get("debe_cambiar_clave")
+        else "/configuracion?seccion=perfil"
+    )
 
 
 @router.get("/configuracion", response_class=HTMLResponse, summary="Configuracion del sistema")
@@ -297,9 +305,11 @@ def configuracion(request: Request) -> HTMLResponse:
     usuario = _sesion(request)
     if usuario is None:
         return _redirigir("/login")
-    cambio = _redirigir_por_cambio_obligatorio(usuario)
-    if cambio is not None:
-        return cambio
+    if (
+        _debe_cambiar_clave(usuario)
+        and request.query_params.get("seccion") != "seguridad"
+    ):
+        return _redirigir("/configuracion?seccion=seguridad")
     return _html(request, "configuracion.html", _contexto(request, usuario))
 
 

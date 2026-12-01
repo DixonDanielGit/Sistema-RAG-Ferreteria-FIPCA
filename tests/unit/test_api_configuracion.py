@@ -1,5 +1,7 @@
 """Pruebas unitarias del endpoint de diagnostico tecnico."""
 
+from pathlib import Path
+
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -52,3 +54,42 @@ def test_diagnostico_lista_los_formatos_locales_del_etl(monkeypatch):
     )
     assert datos["ingesta"]["max_paginas_pdf"] == etl_service.MAX_PAGINAS_PDF
     assert datos["ingesta"]["max_paginas_docx"] == etl_service.MAX_PAGINAS_DOCX
+
+
+def test_configuracion_renderiza_panel_lateral_y_navegacion_responsive():
+    plantilla = (
+        Path(__file__).resolve().parents[2]
+        / "templates"
+        / "configuracion.html"
+    ).read_text(encoding="utf-8")
+
+    assert 'class="configuracion-panel"' in plantilla
+    assert 'aria-label="Secciones de configuración"' in plantilla
+    assert 'data-panel-view="general"' in plantilla
+    assert 'data-panel-view="diagnostico"' in plantilla
+    assert 'data-panel-view="respaldos"' in plantilla
+    assert 'data-panel-view="desarrollador"' in plantilla
+    assert 'data-panel="perfil"' in plantilla
+    assert 'data-panel="seguridad"' in plantilla
+    assert 'id="form-password"' in plantilla
+    assert 'id="form-perfil"' in plantilla
+    assert "/static/js/configuracion-panel.js" in plantilla
+
+
+def test_configuracion_activa_usa_tokens_con_contraste_por_tema():
+    estilos = (
+        Path(__file__).resolve().parents[2]
+        / "app"
+        / "static"
+        / "css"
+        / "estilos.css"
+    ).read_text(encoding="utf-8")
+
+    bloque = estilos.split(
+        ".configuracion-panel__tab.is-active {",
+        1,
+    )[1].split("}", 1)[0]
+
+    assert "background: var(--accion-suave);" in bloque
+    assert "color: var(--accion-texto-suave);" in bloque
+    assert "--accion-superficie-suave" not in bloque

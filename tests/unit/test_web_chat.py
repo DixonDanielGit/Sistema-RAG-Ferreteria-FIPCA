@@ -191,4 +191,4 @@ def test_chat_redirige_al_perfil_si_el_cambio_de_clave_es_obligatorio(
     respuesta = web.chat(_peticion())
 
     assert respuesta.status_code == 303
-    assert respuesta.headers["location"] == "/perfil"
+    assert respuesta.headers["location"] == "/configuracion?seccion=seguridad"

@@ -320,7 +320,7 @@ class TestVistasDeCuenta:
             json={"identificador": cuenta["usuario"], "password": cuenta["password"]},
         )
 
-        assert cliente.get("/perfil").status_code == 200
+        assert cliente.get("/perfil", follow_redirects=False).status_code == 303
         configuracion = cliente.get("/configuracion")
         assert configuracion.status_code == 200
         assert "Estado y límites técnicos" not in configuracion.text
@@ -334,7 +334,7 @@ class TestVistasDeCuenta:
             "/api/v1/auth/login",
             json={"identificador": cuenta["usuario"], "password": cuenta["password"]},
         )
-        html = cliente.get("/perfil").text
+        html = cliente.get("/configuracion?seccion=perfil").text
         assert "/static/img/avatar-default.svg" in html
         assert "/static/js/perfil.js" in html
         assert 'id="modal-perfil"' in html

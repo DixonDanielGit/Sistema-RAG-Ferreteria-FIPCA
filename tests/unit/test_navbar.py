@@ -1,4 +1,4 @@
-"""Comportamiento inicial de los grupos del menu de navegacion."""
+"""Comportamiento inicial de los grupos y accesos del menu de navegacion."""
 
 from html.parser import HTMLParser
 
@@ -19,7 +19,7 @@ class _DetallesNav(HTMLParser):
         self.abiertos[atributos["id"]] = "open" in atributos
 
 
-def test_submenus_se_muestran_cerrados_en_sus_vistas_activas():
+def test_configuracion_es_acceso_directo_y_otros_submenus_siguen_cerrados():
     usuario = {
         "nombre": "Admin",
         "apellido": "Prueba",
@@ -34,8 +34,23 @@ def test_submenus_se_muestran_cerrados_en_sus_vistas_activas():
         loader=FileSystemLoader(RAIZ_PROYECTO / "templates")
     ).get_template("_navbar.html")
 
+    for vista in ("configuracion", "usuarios", "bitacora"):
+        contenido = plantilla.render(usuario=usuario, activo=vista)
+        parser = _DetallesNav()
+        parser.feed(contenido)
+
+        assert parser.abiertos
+        assert all(not abierto for abierto in parser.abiertos.values())
+
+    contenido = plantilla.render(usuario=usuario, activo="configuracion")
+    assert "submenu-cuenta" not in contenido
+    contenido_normalizado = " ".join(contenido.split())
+    assert (
+        'href="/configuracion" data-tour="nav-configuracion" aria-current="page"'
+        in contenido_normalizado
+    )
+
     for vista, submenu_activo in (
-        ("configuracion", "submenu-cuenta"),
         ("usuarios", "submenu-roles-usuarios"),
         ("bitacora", "submenu-actividad"),
     ):
@@ -46,4 +61,3 @@ def test_submenus_se_muestran_cerrados_en_sus_vistas_activas():
         assert parser.abiertos
         assert all(not abierto for abierto in parser.abiertos.values())
         assert submenu_activo in parser.abiertos
-        assert 'class="fipca-nav__grupo fipca-nav__grupo--activo"' in contenido

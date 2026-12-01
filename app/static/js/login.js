@@ -45,7 +45,7 @@
         var cambioObligatorio =
           sesion.usuario && sesion.usuario.debe_cambiar_clave;
         if (cambioObligatorio) {
-          Fipca.navegar("/perfil", true);
+          Fipca.navegar("/configuracion?seccion=seguridad", true);
           return;
         }
         Fipca.navegar("/dashboard", true);

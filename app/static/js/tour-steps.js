@@ -46,10 +46,10 @@
         },
       },
       {
-        element: '[data-tour="nav-perfil"]',
+        element: '[data-tour="nav-configuracion"]',
         popover: {
-          title: "Perfil y ajustes",
-          description: "Despliega los accesos a su perfil y a la configuración del sistema.",
+          title: "Configuración",
+          description: "Acceda a su perfil, seguridad y configuración del sistema desde una sola vista.",
         },
       },
       {
@@ -665,6 +665,20 @@
         popover: {
           title: "Información del sistema",
           description: "Consulte el nombre de la instalación, versión, vigencia de sesión y empresa.",
+        },
+      },
+      {
+        element: '[data-tour="perfil-resumen"]',
+        popover: {
+          title: "Perfil personal",
+          description: "Consulte sus datos y abra el editor para actualizar nombre, usuario, cédula o fotografía.",
+        },
+      },
+      {
+        element: '[data-tour="perfil-password-actual"]',
+        popover: {
+          title: "Seguridad",
+          description: "Use esta sección para confirmar la contraseña actual y actualizarla de forma segura.",
         },
       },
       {

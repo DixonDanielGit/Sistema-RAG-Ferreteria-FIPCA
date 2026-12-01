@@ -13,14 +13,16 @@ import { inicializarValidacionFormulario } from "/static/js/expresionesRegulares
   var imagenes = [
     document.getElementById("imagen-perfil"),
     document.getElementById("vista-previa-imagen"),
-  ];
+  ].filter(Boolean);
   var campoArchivo = document.getElementById("archivo-perfil");
   var botonQuitar = document.getElementById("quitar-imagen");
   var notaImagen = document.getElementById("nota-imagen-perfil");
   var avatarPredeterminado = "/static/img/avatar-default.svg";
   var urlTemporal = null;
   var archivoSeleccionado = null;
-  var fuenteGuardada = imagenes[0].getAttribute("src");
+  var fuenteGuardada = imagenes.length
+    ? imagenes[0].getAttribute("src")
+    : avatarPredeterminado;
 
   function mostrarImagen(fuente) {
     imagenes.forEach(function (elemento) {
@@ -44,9 +46,12 @@ import { inicializarValidacionFormulario } from "/static/js/expresionesRegulares
     });
   });
 
-  document.getElementById("abrir-modal-perfil").addEventListener("click", function () {
-    modal.show();
-  });
+  var botonAbrirModal = document.getElementById("abrir-modal-perfil");
+  if (botonAbrirModal) {
+    botonAbrirModal.addEventListener("click", function () {
+      modal.show();
+    });
+  }
 
   form.addEventListener("submit", async function (evento) {
     evento.preventDefault();
@@ -312,17 +317,13 @@ import { inicializarValidacionFormulario } from "/static/js/expresionesRegulares
         );
         if (avisoObligatorio) avisoObligatorio.hidden = true;
 
-        window.Fipca.aviso(
+        await window.Fipca.aviso(
           null,
-          "Contraseña actualizada correctamente.",
+          avisoObligatorio
+            ? "Contraseña actualizada. Ya puede continuar usando el sistema."
+            : "Contraseña actualizada correctamente.",
           "exito"
         );
-
-        if (avisoObligatorio) {
-          window.setTimeout(function () {
-            window.location.assign("/dashboard");
-          }, 1200);
-        }
       } catch (fallo) {
         await window.Fipca.aviso(null, fallo.message, "error");
       } finally {

@@ -75,9 +75,9 @@ class TestGestionDeRoles:
         assert pagina_admin.status_code == 200
         assert 'id="form-rol"' not in pagina_admin.text
         assert "Roles y permisos" not in pagina_admin.text
-        assert 'id="submenu-cuenta"' in pagina_admin.text
-        assert 'href="/perfil"' in pagina_admin.text
+        assert 'id="submenu-cuenta"' not in pagina_admin.text
         assert 'href="/configuracion"' in pagina_admin.text
+        assert 'data-tour="nav-configuracion"' in pagina_admin.text
         assert 'id="submenu-roles-usuarios"' in pagina_admin.text
         assert 'href="/usuarios"' in pagina_admin.text
         assert 'href="/roles"' in pagina_admin.text

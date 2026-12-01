@@ -7,7 +7,7 @@ from starlette.requests import Request
 from app.api.v1 import web
 
 
-def _peticion(ruta: str = "/login") -> Request:
+def _peticion(ruta: str = "/login", query: str = "") -> Request:
     return Request(
         {
             "type": "http",
@@ -17,7 +17,7 @@ def _peticion(ruta: str = "/login") -> Request:
             "scheme": "http",
             "path": ruta,
             "raw_path": ruta.encode("ascii"),
-            "query_string": b"",
+            "query_string": query.encode("ascii"),
             "headers": [],
             "server": ("testserver", 80),
             "client": ("testclient", 50000),
@@ -34,7 +34,7 @@ def test_sesion_activa_en_login_redirige_al_dashboard(monkeypatch):
     assert respuesta.headers["location"] == "/dashboard"
 
 
-def test_login_redirige_al_perfil_si_el_cambio_es_obligatorio(monkeypatch):
+def test_login_redirige_a_seguridad_si_el_cambio_es_obligatorio(monkeypatch):
     monkeypatch.setattr(
         web,
         "_sesion",
@@ -44,7 +44,7 @@ def test_login_redirige_al_perfil_si_el_cambio_es_obligatorio(monkeypatch):
     respuesta = web.login(_peticion())
 
     assert respuesta.status_code == 303
-    assert respuesta.headers["location"] == "/perfil"
+    assert respuesta.headers["location"] == "/configuracion?seccion=seguridad"
 
 
 @pytest.mark.parametrize(
@@ -58,7 +58,7 @@ def test_login_redirige_al_perfil_si_el_cambio_es_obligatorio(monkeypatch):
         web.configuracion,
     ],
 )
-def test_pantallas_operativas_redirigen_al_perfil_con_cambio_pendiente(
+def test_pantallas_operativas_redirigen_a_seguridad_con_cambio_pendiente(
     monkeypatch, funcion
 ):
     monkeypatch.setattr(
@@ -75,7 +75,7 @@ def test_pantallas_operativas_redirigen_al_perfil_con_cambio_pendiente(
     respuesta = funcion(_peticion())
 
     assert respuesta.status_code == 303
-    assert respuesta.headers["location"] == "/perfil"
+    assert respuesta.headers["location"] == "/configuracion?seccion=seguridad"
 
 
 def test_dashboard_sin_sesion_redirige_al_login(monkeypatch):
@@ -113,7 +113,19 @@ def test_dashboard_con_sesion_renderiza_la_vista(monkeypatch):
     ) < html.index("/static/js/dashboard.js")
 
 
-def test_perfil_sigue_disponible_con_cambio_pendiente(monkeypatch):
+def test_perfil_redirige_a_seguridad_con_cambio_pendiente(monkeypatch):
+    monkeypatch.setattr(
+        web,
+        "_sesion",
+        lambda _request: {"id": 1, "debe_cambiar_clave": True},
+    )
+    respuesta = web.perfil(_peticion("/perfil"))
+
+    assert respuesta.status_code == 303
+    assert respuesta.headers["location"] == "/configuracion?seccion=seguridad"
+
+
+def test_configuracion_permite_seguridad_para_cambio_obligatorio(monkeypatch):
     monkeypatch.setattr(
         web,
         "_sesion",
@@ -122,13 +134,28 @@ def test_perfil_sigue_disponible_con_cambio_pendiente(monkeypatch):
     monkeypatch.setattr(
         web,
         "_html",
-        lambda *_args, **_kwargs: HTMLResponse("perfil"),
+        lambda *_args, **_kwargs: HTMLResponse("seguridad"),
     )
 
-    respuesta = web.perfil(_peticion("/perfil"))
+    respuesta = web.configuracion(
+        _peticion("/configuracion", "seccion=seguridad")
+    )
 
     assert respuesta.status_code == 200
-    assert "perfil" in respuesta.body.decode("utf-8")
+    assert "seguridad" in respuesta.body.decode("utf-8")
+
+
+def test_configuracion_fuerza_seguridad_si_cambio_es_obligatorio(monkeypatch):
+    monkeypatch.setattr(
+        web,
+        "_sesion",
+        lambda _request: {"id": 1, "debe_cambiar_clave": True},
+    )
+
+    respuesta = web.configuracion(_peticion("/configuracion"))
+
+    assert respuesta.status_code == 303
+    assert respuesta.headers["location"] == "/configuracion?seccion=seguridad"
 
 
 def test_sin_bandera_no_redirige():

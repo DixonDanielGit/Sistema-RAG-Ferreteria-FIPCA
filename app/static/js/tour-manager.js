@@ -39,11 +39,27 @@
   }
 
   function prepararPasos(pasos) {
-    return pasos.reduce(function (resultado, paso) {
+    var resultado = pasos.reduce(function (resultado, paso) {
       if (!paso.element) return resultado;
 
       var elementos = document.querySelectorAll(paso.element);
       var objetivo = Array.prototype.find.call(elementos, elementoVisible);
+      if (!objetivo) {
+        objetivo = elementos[0];
+        if (objetivo) {
+          var panel = objetivo.closest("[data-panel-view]");
+          if (panel) {
+            var pestaña = document.querySelector(
+              '[aria-controls="' + panel.id + '"]'
+            );
+            if (pestaña) pestaña.click();
+            objetivo = Array.prototype.find.call(
+              document.querySelectorAll(paso.element),
+              elementoVisible
+            );
+          }
+        }
+      }
       if (!objetivo) return resultado;
 
       resultado.push(
@@ -56,6 +72,17 @@
       );
       return resultado;
     }, []);
+
+    if (resultado.length) {
+      var primerPanel = resultado[0].element.closest("[data-panel-view]");
+      if (primerPanel) {
+        var primerTab = document.querySelector(
+          '[aria-controls="' + primerPanel.id + '"]'
+        );
+        if (primerTab) primerTab.click();
+      }
+    }
+    return resultado;
   }
 
   function iniciarTour(nombre) {
@@ -100,6 +127,20 @@
       doneBtnText: "Finalizar",
       closeBtnLabel: "Cerrar ayuda",
       steps: pasosVisibles,
+      onHighlighted: function (elemento) {
+        if (!elemento) return;
+        var panel = elemento.closest("[data-panel-view]");
+        if (!panel && elemento.getAttribute("aria-controls")) {
+          panel = document.getElementById(
+            elemento.getAttribute("aria-controls")
+          );
+        }
+        if (!panel) return;
+        var pestaña = document.querySelector(
+          '[aria-controls="' + panel.id + '"]'
+        );
+        if (pestaña) pestaña.click();
+      },
       onDestroyed: function () {
         if (controladorActivo === nuevoControlador) controladorActivo = null;
       },

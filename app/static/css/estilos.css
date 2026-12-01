@@ -5746,6 +5746,124 @@ body.cuerpo-buscador main {
   overflow-wrap: anywhere;
 }
 
+.cuenta-pagina--configuracion {
+  width: min(1180px, 100%);
+}
+
+.configuracion-panel {
+  display: grid;
+  grid-template-columns: 250px minmax(0, 1fr);
+  min-height: 520px;
+  overflow: hidden;
+  border: 1px solid var(--borde);
+  border-radius: var(--radio-lg);
+  background: var(--superficie);
+}
+
+.configuracion-panel__nav {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-2);
+  padding: var(--esp-5) var(--esp-3);
+  border-right: 1px solid var(--borde);
+  background: color-mix(in srgb, var(--superficie) 84%, var(--fondo));
+}
+
+.configuracion-panel__nav-titulo {
+  margin: 0 var(--esp-3) var(--esp-2);
+  color: var(--texto-suave);
+  font-size: 0.75rem;
+  font-weight: 750;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.configuracion-panel__tab {
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  gap: var(--esp-2);
+  width: 100%;
+  padding: var(--esp-3) var(--esp-4);
+  border: 0;
+  border-left: 3px solid transparent;
+  border-radius: var(--radio-sm);
+  background: transparent;
+  color: var(--texto-suave);
+  font-weight: 650;
+  text-align: left;
+  cursor: pointer;
+}
+
+.configuracion-panel__tab:hover {
+  background: var(--superficie-alternativa);
+  color: var(--texto);
+}
+
+.configuracion-panel__tab.is-active {
+  border-left-color: var(--accion-borde);
+  background: var(--accion-suave);
+  color: var(--accion-texto-suave);
+}
+
+.configuracion-panel__tab:focus-visible {
+  outline: 3px solid var(--foco-anillo);
+  outline-offset: 2px;
+}
+
+.configuracion-panel__contenido {
+  min-width: 0;
+  padding: var(--esp-6);
+}
+
+.configuracion-vista {
+  min-width: 0;
+}
+
+.configuracion-vista__etiqueta {
+  display: inline-block;
+  margin-bottom: var(--esp-2);
+  color: var(--fipca-azul-acento);
+  font-size: 0.75rem;
+  font-weight: 750;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.configuracion-datos--tarjetas {
+  gap: var(--esp-3);
+}
+
+.configuracion-datos--tarjetas > div {
+  min-height: 108px;
+  padding: var(--esp-4);
+  border: 1px solid var(--borde);
+  border-radius: var(--radio-md);
+  background: var(--superficie-alternativa);
+}
+
+.configuracion-datos--tarjetas dt {
+  margin-bottom: var(--esp-2);
+}
+
+.configuracion-datos--tarjetas dd {
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1.45;
+}
+
+.perfil-card--integrada {
+  border: 1px solid var(--borde);
+  border-radius: var(--radio-md);
+  box-shadow: none;
+}
+
+.configuracion-perfil__acciones {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: var(--esp-5);
+}
+
 .configuracion-tema {
   display: flex;
   align-items: center;
@@ -6176,6 +6294,14 @@ body.cuerpo-buscador main {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
+  .configuracion-panel {
+    grid-template-columns: 210px minmax(0, 1fr);
+  }
+
+  .configuracion-panel__contenido {
+    padding: var(--esp-5);
+  }
+
 }
 
 @media (max-width: 640px) {
@@ -6210,6 +6336,38 @@ body.cuerpo-buscador main {
   .configuracion-datos,
   .configuracion-datos--tecnicos {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .configuracion-panel {
+    display: block;
+    min-height: 0;
+  }
+
+  .configuracion-panel__nav {
+    flex-direction: row;
+    overflow-x: auto;
+    padding: var(--esp-2);
+    border-right: 0;
+    border-bottom: 1px solid var(--borde);
+  }
+
+  .configuracion-panel__nav-titulo {
+    display: none;
+  }
+
+  .configuracion-panel__tab {
+    width: auto;
+    min-width: max-content;
+    border-left: 0;
+    border-bottom: 3px solid transparent;
+  }
+
+  .configuracion-panel__tab.is-active {
+    border-bottom-color: var(--fipca-azul-acento);
+  }
+
+  .configuracion-panel__contenido {
+    padding: var(--esp-4);
   }
 
   .cuenta-formulario__acciones .btn-fipca {
