@@ -5746,6 +5746,20 @@ body.cuerpo-buscador main {
   overflow-wrap: anywhere;
 }
 
+.configuracion-tarjeta__etiqueta {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--esp-2);
+}
+
+.configuracion-tarjeta__icono {
+  display: block;
+  width: 1rem;
+  height: 1rem;
+  flex: 0 0 auto;
+  color: var(--fipca-azul-acento);
+}
+
 .cuenta-pagina--configuracion {
   width: min(1180px, 100%);
 }

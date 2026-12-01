@@ -65,7 +65,7 @@ class Settings:
 
     nombre: str = "Sistema de Inventario y Buscador Comercial"
     empresa: str = "FERRE-INVERSIONES PEREZ C.A."
-    version: str = "1.2.0"
+    version: str = "1.3.1"
     desarrollador: str = "Dixon Bastias"
     desarrollador_github: str = "DixonDanielGit"
     entorno: str = field(default_factory=lambda: os.getenv("ENTORNO", "desarrollo").strip().lower())

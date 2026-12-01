@@ -1,5 +1,12 @@
 {% extends "base.html" %}
 
+{% macro icono_configuracion(nombre) -%}
+<svg class="configuracion-tarjeta__icono" viewBox="0 0 16 16"
+     aria-hidden="true" focusable="false">
+  <use href="/static/vendor/bootstrap-icons/configuracion.svg#bi-{{ nombre }}"></use>
+</svg>
+{%- endmacro %}
+
 {% block titulo %}Configuración{% endblock %}
 
 {% block navegacion %}
@@ -77,10 +84,16 @@
           <p>Detalles de la instalación y vigencia de acceso.</p>
         </div>
         <dl class="configuracion-datos configuracion-datos--tarjetas">
-          <div><dt>Aplicación</dt><dd>{{ sistema }}</dd></div>
-          <div><dt>Versión</dt><dd>{{ version }}</dd></div>
           <div>
-            <dt>Vigencia de la sesión</dt>
+            <dt class="configuracion-tarjeta__etiqueta">{{ icono_configuracion('window') }}<span>Aplicación</span></dt>
+            <dd>{{ sistema }}</dd>
+          </div>
+          <div>
+            <dt class="configuracion-tarjeta__etiqueta">{{ icono_configuracion('tag') }}<span>Versión</span></dt>
+            <dd>{{ version }}</dd>
+          </div>
+          <div>
+            <dt class="configuracion-tarjeta__etiqueta">{{ icono_configuracion('clock-history') }}<span>Vigencia de la sesión</span></dt>
             <dd>
               {% if expiracion_sesion_minutos and expiracion_sesion_minutos > 0 %}
               {{ vigencia_sesion_texto }}
@@ -89,7 +102,10 @@
               {% endif %}
             </dd>
           </div>
-          <div><dt>Empresa</dt><dd>{{ empresa }}</dd></div>
+          <div>
+            <dt class="configuracion-tarjeta__etiqueta">{{ icono_configuracion('building') }}<span>Empresa</span></dt>
+            <dd>{{ empresa }}</dd>
+          </div>
         </dl>
       </section>
 
@@ -120,11 +136,11 @@
           <div class="perfil-card__body">
             <dl class="configuracion-datos perfil-resumen__campos perfil-info-grid">
               <div class="perfil-info-item">
-                <dt>Usuario</dt>
+                <dt class="configuracion-tarjeta__etiqueta">{{ icono_configuracion('person') }}<span>Usuario</span></dt>
                 <dd id="perfil-resumen-usuario">{{ usuario.usuario }}</dd>
               </div>
               <div class="perfil-info-item">
-                <dt>Cédula</dt>
+                <dt class="configuracion-tarjeta__etiqueta">{{ icono_configuracion('person-vcard') }}<span>Cédula</span></dt>
                 <dd id="perfil-resumen-cedula">{{ usuario.cedula }}</dd>
               </div>
             </dl>
@@ -157,7 +173,9 @@
               novalidate autocomplete="off">
           <div class="perfil-seguridad__campos">
             <div class="cuenta-campo campo-custom campo-full">
-              <label for="password-actual" class="form-label">Contraseña actual</label>
+              <label for="password-actual" class="form-label configuracion-tarjeta__etiqueta">
+                {{ icono_configuracion('key') }}<span>Contraseña actual</span>
+              </label>
               <div class="campo-input-contenedor">
                 <input class="form-control input-custom" id="password-actual"
                        name="password_actual" type="password"
@@ -182,7 +200,9 @@
               </div>
             </div>
             <div class="cuenta-campo campo-custom">
-              <label for="password-nueva" class="form-label">Contraseña nueva</label>
+              <label for="password-nueva" class="form-label configuracion-tarjeta__etiqueta">
+                {{ icono_configuracion('shield-lock') }}<span>Contraseña nueva</span>
+              </label>
               <div class="campo-input-contenedor">
                 <input class="form-control input-custom" id="password-nueva"
                        name="password_nueva" type="password"
@@ -207,7 +227,9 @@
               </div>
             </div>
             <div class="cuenta-campo campo-custom">
-              <label for="password-confirmacion" class="form-label">Confirmar contraseña</label>
+              <label for="password-confirmacion" class="form-label configuracion-tarjeta__etiqueta">
+                {{ icono_configuracion('shield-lock') }}<span>Confirmar contraseña</span>
+              </label>
               <div class="campo-input-contenedor">
                 <input class="form-control input-custom" id="password-confirmacion"
                        name="password_confirmacion" type="password"
@@ -281,9 +303,18 @@
         </p>
         <dl class="configuracion-datos configuracion-datos--tarjetas configuracion-respaldos__resumen"
             data-tour="config-respaldos-estado">
-          <div><dt>Carpeta en el PC</dt><dd id="respaldos-destino">Consultando…</dd></div>
-          <div><dt>Servicio de respaldos</dt><dd id="respaldos-worker">Consultando…</dd></div>
-          <div><dt>Último archivo</dt><dd id="respaldos-ultimo">Todavía no hay respaldos.</dd></div>
+          <div>
+            <dt class="configuracion-tarjeta__etiqueta">{{ icono_configuracion('folder2-open') }}<span>Carpeta en el PC</span></dt>
+            <dd id="respaldos-destino">Consultando…</dd>
+          </div>
+          <div>
+            <dt class="configuracion-tarjeta__etiqueta">{{ icono_configuracion('hdd-stack') }}<span>Servicio de respaldos</span></dt>
+            <dd id="respaldos-worker">Consultando…</dd>
+          </div>
+          <div>
+            <dt class="configuracion-tarjeta__etiqueta">{{ icono_configuracion('file-earmark-zip') }}<span>Último archivo</span></dt>
+            <dd id="respaldos-ultimo">Todavía no hay respaldos.</dd>
+          </div>
         </dl>
         <form id="form-programacion-respaldos" aria-busy="false">
           <div class="configuracion-respaldos__programacion"
@@ -344,12 +375,12 @@
         </div>
         <dl class="configuracion-datos configuracion-datos--tarjetas">
           <div>
-            <dt>Nombre del desarrollador</dt>
+            <dt class="configuracion-tarjeta__etiqueta">{{ icono_configuracion('person-badge') }}<span>Nombre del desarrollador</span></dt>
             {% if desarrollador %}<dd>{{ desarrollador }}</dd>
             {% else %}<dd>Dixon Bastias.</dd>{% endif %}
           </div>
           <div>
-            <dt>Cuenta de GitHub</dt>
+            <dt class="configuracion-tarjeta__etiqueta">{{ icono_configuracion('github') }}<span>Cuenta de GitHub</span></dt>
             {% if desarrollador_github %}<dd>{{ desarrollador_github }}</dd>
             {% else %}<dd>DixonDanielGit</dd>{% endif %}
           </div>
