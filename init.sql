@@ -596,7 +596,8 @@ INSERT INTO permiso (clave, nombre, descripcion, orden) VALUES
     ('catalogos:eliminar', 'Eliminar catalogos', 'Eliminar catalogos y los productos que contienen.', 30),
     ('configuracion:diagnostico', 'Consultar diagnostico', 'Consultar estado de bases de datos y limites tecnicos.', 40),
     ('bitacora:consultar', 'Consultar bitacora', 'Consultar el historial de auditoria del sistema.', 50),
-    ('consultar_historial_busquedas_global', 'Consultar historial global de busquedas', 'Consultar las busquedas realizadas por cualquier cuenta del sistema.', 60)
+    ('consultar_historial_busquedas_global', 'Consultar historial global de busquedas', 'Consultar las busquedas realizadas por cualquier cuenta del sistema.', 60),
+    ('estadisticas:ventas:consultar', 'Consultar estadisticas de ventas', 'Consultar totales, tendencias y rankings del historial de ventas.', 70)
 ON CONFLICT (clave) DO UPDATE SET
     nombre = EXCLUDED.nombre,
     descripcion = EXCLUDED.descripcion,
@@ -653,6 +654,29 @@ CREATE TABLE usuarios (
 
 CREATE UNIQUE INDEX uq_usuarios_usuario_lower ON usuarios (LOWER(usuario));
 CREATE UNIQUE INDEX uq_usuarios_cedula_lower ON usuarios (LOWER(cedula));
+
+-- Preferencia personal del período inicial de estadísticas de ventas.
+CREATE TABLE preferencias_estadisticas_ventas (
+    id_usuario INT PRIMARY KEY,
+    periodo VARCHAR(20) NOT NULL DEFAULT 'mes_actual'
+        CHECK (periodo IN ('mes_actual', 'personalizado')),
+    fecha_desde DATE,
+    fecha_hasta DATE,
+    actualizado_en TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT fk_preferencia_ventas_usuario
+        FOREIGN KEY (id_usuario) REFERENCES usuarios(id) ON DELETE CASCADE,
+    CONSTRAINT chk_preferencia_ventas_rango
+        CHECK (
+            (periodo = 'mes_actual'
+                AND fecha_desde IS NULL AND fecha_hasta IS NULL)
+            OR
+            (periodo = 'personalizado'
+                AND fecha_desde IS NOT NULL AND fecha_hasta IS NOT NULL
+                AND fecha_desde <= fecha_hasta
+                AND fecha_hasta - fecha_desde <= 3660)
+        )
+);
 
 -- Notificaciones de seguridad en la aplicacion. Cada administrador tiene
 -- estado de lectura propio; las alertas no sustituyen la bitacora inmutable.
@@ -816,6 +840,9 @@ GRANT SELECT, INSERT, DELETE ON rol_permiso TO app_ferreteria;
 -- Usuarios: alta y modificacion. Sin DELETE: las cuentas se desactivan
 -- (activo = FALSE) para conservar la trazabilidad de la auditoria.
 GRANT SELECT, INSERT, UPDATE ON usuarios TO app_ferreteria;
+
+-- Preferencias personales del período inicial de estadísticas de ventas.
+GRANT SELECT, INSERT, UPDATE ON preferencias_estadisticas_ventas TO app_ferreteria;
 
 -- Notificaciones: el usuario puede crear, consultar, marcar y depurar
 -- exclusivamente la bandeja de notificaciones de seguridad.

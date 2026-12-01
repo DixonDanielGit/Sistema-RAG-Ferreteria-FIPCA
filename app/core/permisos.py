@@ -41,6 +41,14 @@ CAPACIDADES: tuple[dict[str, str | int], ...] = (
         ),
         "orden": 60,
     },
+    {
+        "clave": "estadisticas:ventas:consultar",
+        "nombre": "Consultar estadisticas de ventas",
+        "descripcion": (
+            "Consultar totales, tendencias y rankings del historial de ventas."
+        ),
+        "orden": 70,
+    },
 )
 
 CLAVES_CAPACIDADES = frozenset(str(item["clave"]) for item in CAPACIDADES)

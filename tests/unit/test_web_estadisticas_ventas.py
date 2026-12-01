@@ -1,0 +1,88 @@
+from starlette.requests import Request
+
+from app.api.v1 import web
+
+PERMISO = "estadisticas:ventas:consultar"
+
+
+def _peticion(ruta="/estadisticas-ventas"):
+    return Request(
+        {
+            "type": "http",
+            "asgi": {"version": "3.0"},
+            "http_version": "1.1",
+            "method": "GET",
+            "scheme": "http",
+            "path": ruta,
+            "raw_path": ruta.encode("ascii"),
+            "query_string": b"",
+            "headers": [],
+            "server": ("testserver", 80),
+            "client": ("testclient", 50000),
+        }
+    )
+
+
+def _usuario(permisos):
+    return {
+        "id": 1,
+        "rol": "admin",
+        "nombre": "Ada",
+        "apellido": "Lovelace",
+        "permisos": permisos,
+        "debe_cambiar_clave": False,
+    }
+
+
+def test_modulo_estadisticas_ventas_requiere_sesion(monkeypatch):
+    monkeypatch.setattr(web, "_sesion", lambda _request: None)
+
+    respuesta = web.estadisticas_ventas(_peticion())
+
+    assert respuesta.status_code == 303
+    assert respuesta.headers["location"] == "/login"
+
+
+def test_modulo_estadisticas_ventas_requiere_permiso(monkeypatch):
+    monkeypatch.setattr(web, "_sesion", lambda _request: _usuario([]))
+
+    respuesta = web.estadisticas_ventas(_peticion())
+
+    assert respuesta.status_code == 303
+    assert respuesta.headers["location"] == "/dashboard"
+
+
+def test_modulo_muestra_filtros_y_navegacion_con_permiso(monkeypatch):
+    monkeypatch.setattr(
+        web,
+        "_sesion",
+        lambda _request: _usuario([PERMISO]),
+    )
+
+    respuesta = web.estadisticas_ventas(_peticion())
+    html = respuesta.body.decode("utf-8")
+
+    assert respuesta.status_code == 200
+    assert 'data-tour-start="estadisticas-ventas"' in html
+    assert 'id="ventas-periodo"' in html
+    assert 'id="ventas-desde"' in html
+    assert 'id="ventas-hasta"' in html
+    assert 'id="ventas-preferencia-form"' in html
+    assert 'id="ventas-preferencia-periodo"' in html
+    assert 'data-tour="estadisticas-ventas-configuracion"' in html
+    assert 'href="/estadisticas-ventas"' in html
+    assert 'id="ventas-mas-grafica"' in html
+    assert 'id="ventas-menos-grafica"' in html
+    assert 'id="ventas-mas-leyenda"' in html
+    assert 'id="ventas-menos-leyenda"' in html
+    assert "ventas__tabla" not in html
+    assert "El total neto es el importe facturado" in html
+
+
+def test_nav_oculta_estadisticas_a_cuentas_sin_permiso(monkeypatch):
+    monkeypatch.setattr(web, "_sesion", lambda _request: _usuario([]))
+
+    respuesta = web.dashboard(_peticion("/dashboard"))
+
+    assert respuesta.status_code == 200
+    assert 'href="/estadisticas-ventas"' not in respuesta.body.decode("utf-8")

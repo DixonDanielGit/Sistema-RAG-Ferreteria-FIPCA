@@ -1,0 +1,316 @@
+"""Estadísticas de ventas calculadas desde la copia DBISAM de solo lectura."""
+
+from __future__ import annotations
+
+import math
+from collections import defaultdict
+from datetime import date, timedelta
+from pathlib import Path
+from typing import Any, Literal
+
+from app.services import chat_dbisam
+from app.services.dbisam_lector import leer_tabla_dbisam
+
+RUTA_DBISAM = Path("/dbisam")
+TIPO_OPERACION_VENTA = 11
+ESTADO_VIGENTE = 1
+FECHA_DBISAM_SIN_VALOR = date(1899, 12, 30)
+MAX_DIAS_RANGO = 3660
+Agrupacion = Literal["dia", "semana", "mes"]
+
+
+def _texto(valor: Any) -> str:
+    return str(valor or "").strip()
+
+
+def _numero(valor: Any, campo: str) -> float:
+    if (
+        isinstance(valor, bool)
+        or not isinstance(valor, (int, float))
+        or not math.isfinite(float(valor))
+    ):
+        raise chat_dbisam.FuenteDBISAMNoDisponible(
+            f"Hay valores inválidos en el campo DBISAM {campo}."
+        )
+    return float(valor)
+
+
+def _leer_fuentes() -> tuple[list[dict[str, Any]], ...]:
+    if not RUTA_DBISAM.is_dir():
+        raise chat_dbisam.FuenteDBISAMNoDisponible(
+            "No está montada la copia DBISAM para consultar ventas."
+        )
+
+    try:
+        operaciones = leer_tabla_dbisam(
+            RUTA_DBISAM / "SOperacionInv.dat",
+            (
+                "FTI_AUTOINCREMENT",
+                "FTI_DOCUMENTO",
+                "FTI_TIPO",
+                "FTI_STATUS",
+                "FTI_VISIBLE",
+                "FTI_TOTALNETO",
+            ),
+        )
+        detalles = leer_tabla_dbisam(
+            RUTA_DBISAM / "SDetalleVenta.dat",
+            (
+                "FDI_OPERACION_AUTOINCREMENT",
+                "FDI_DOCUMENTO",
+                "FDI_TIPOOPERACION",
+                "FDI_STATUS",
+                "FDI_CODIGO",
+                "FDI_CANTIDAD",
+                "FDI_FECHAOPERACION",
+            ),
+        )
+        anulaciones = leer_tabla_dbisam(
+            RUTA_DBISAM / "Anulaciones" / "SOperacionInv.dat",
+            ("FTI_AUTOINCREMENT", "FTI_TIPO"),
+        )
+        catalogo = leer_tabla_dbisam(
+            RUTA_DBISAM / "Sinventario.dat",
+            ("FI_CODIGO", "FI_DESCRIPCION"),
+        )
+    except (OSError, ValueError) as exc:
+        raise chat_dbisam.FuenteDBISAMNoDisponible(
+            "No se pudieron leer las tablas necesarias para las estadísticas "
+            "de ventas."
+        ) from exc
+
+    return operaciones, detalles, anulaciones, catalogo
+
+
+def _agrupar_por(fecha: date, agrupacion: Agrupacion) -> date:
+    if agrupacion == "dia":
+        return fecha
+    if agrupacion == "semana":
+        return fecha - timedelta(days=fecha.weekday())
+    return fecha.replace(day=1)
+
+
+def _siguiente_periodo(fecha: date, agrupacion: Agrupacion) -> date:
+    if agrupacion == "dia":
+        return fecha + timedelta(days=1)
+    if agrupacion == "semana":
+        return fecha + timedelta(days=7)
+    if fecha.month == 12:
+        return date(fecha.year + 1, 1, 1)
+    return date(fecha.year, fecha.month + 1, 1)
+
+
+def _seleccionar_agrupacion(desde: date, hasta: date) -> Agrupacion:
+    dias = (hasta - desde).days + 1
+    if dias <= 31:
+        return "dia"
+    if dias <= 180:
+        return "semana"
+    return "mes"
+
+
+def validar_rango(desde: date, hasta: date) -> None:
+    if desde > hasta:
+        raise ValueError("La fecha inicial no puede ser posterior a la fecha final.")
+    if (hasta - desde).days > MAX_DIAS_RANGO:
+        raise ValueError("El rango de fechas no puede superar los 10 años.")
+
+
+def obtener_estadisticas(desde: date, hasta: date) -> dict[str, Any]:
+    """Calcula totales y rankings de ventas en fechas inclusivas."""
+    validar_rango(desde, hasta)
+
+    operaciones, detalles, anulaciones, filas_catalogo = _leer_fuentes()
+    agrupacion = _seleccionar_agrupacion(desde, hasta)
+
+    nombres_por_codigo: dict[str, str] = {}
+    for fila in filas_catalogo:
+        codigo = _texto(fila["FI_CODIGO"])
+        if not codigo or codigo in nombres_por_codigo:
+            raise chat_dbisam.FuenteDBISAMNoDisponible(
+                "Sinventario contiene códigos de producto vacíos o duplicados."
+            )
+        nombres_por_codigo[codigo] = (
+            _texto(fila["FI_DESCRIPCION"]) or f"Producto {codigo}"
+        )
+
+    operaciones_por_clave: dict[tuple[int, int], dict[str, Any]] = {}
+    for fila in operaciones:
+        if fila["FTI_TIPO"] != TIPO_OPERACION_VENTA:
+            continue
+        id_operacion = fila["FTI_AUTOINCREMENT"]
+        if id_operacion is None:
+            raise chat_dbisam.FuenteDBISAMNoDisponible(
+                "SOperacionInv contiene una venta sin identificador."
+            )
+        clave = (int(id_operacion), TIPO_OPERACION_VENTA)
+        if clave in operaciones_por_clave:
+            raise chat_dbisam.FuenteDBISAMNoDisponible(
+                "SOperacionInv contiene identificadores de venta duplicados."
+            )
+        operaciones_por_clave[clave] = fila
+
+    anuladas: set[tuple[int, int]] = set()
+    for fila in anulaciones:
+        if fila["FTI_TIPO"] != TIPO_OPERACION_VENTA:
+            continue
+        id_operacion = fila["FTI_AUTOINCREMENT"]
+        if id_operacion is None:
+            raise chat_dbisam.FuenteDBISAMNoDisponible(
+                "Anulaciones contiene una operación sin identificador."
+            )
+        anuladas.add((int(id_operacion), TIPO_OPERACION_VENTA))
+
+    unidades_por_codigo: defaultdict[str, float] = defaultdict(float)
+    operaciones_periodo: dict[tuple[int, int], float] = {}
+    ventas_por_periodo: defaultdict[date, float] = defaultdict(float)
+    unidades_por_periodo: defaultdict[date, float] = defaultdict(float)
+    lineas_por_operacion: defaultdict[
+        tuple[int, int], list[dict[str, Any]]
+    ] = defaultdict(list)
+    fechas_por_operacion: dict[tuple[int, int], date] = {}
+
+    for fila in detalles:
+        if (
+            fila["FDI_TIPOOPERACION"] != TIPO_OPERACION_VENTA
+            or fila["FDI_STATUS"] != ESTADO_VIGENTE
+        ):
+            continue
+
+        id_operacion = fila["FDI_OPERACION_AUTOINCREMENT"]
+        if id_operacion is None:
+            raise chat_dbisam.FuenteDBISAMNoDisponible(
+                "SDetalleVenta contiene una línea sin identificador de operación."
+            )
+        clave = (int(id_operacion), TIPO_OPERACION_VENTA)
+        if clave in anuladas:
+            continue
+        operacion = operaciones_por_clave.get(clave)
+        if operacion is None:
+            raise chat_dbisam.FuenteDBISAMNoDisponible(
+                "SDetalleVenta contiene una línea sin cabecera de venta coincidente."
+            )
+        if _texto(fila["FDI_DOCUMENTO"]) != _texto(operacion["FTI_DOCUMENTO"]):
+            raise chat_dbisam.FuenteDBISAMNoDisponible(
+                "El documento de una línea de venta no coincide con su cabecera."
+            )
+        if (
+            operacion["FTI_STATUS"] != ESTADO_VIGENTE
+            or operacion["FTI_VISIBLE"] is not True
+        ):
+            continue
+
+        fecha_operacion = fila["FDI_FECHAOPERACION"]
+        if (
+            not isinstance(fecha_operacion, date)
+            or fecha_operacion == FECHA_DBISAM_SIN_VALOR
+        ):
+            raise chat_dbisam.FuenteDBISAMNoDisponible(
+                "Una línea de venta vigente no tiene fecha de operación válida."
+            )
+        fecha_registrada = fechas_por_operacion.setdefault(
+            clave, fecha_operacion
+        )
+        if fecha_registrada != fecha_operacion:
+            raise chat_dbisam.FuenteDBISAMNoDisponible(
+                "Las líneas de una venta tienen fechas de operación distintas."
+            )
+        lineas_por_operacion[clave].append(fila)
+
+    for clave, lineas in lineas_por_operacion.items():
+        fecha_operacion = fechas_por_operacion[clave]
+        if not desde <= fecha_operacion <= hasta:
+            continue
+
+        operacion = operaciones_por_clave[clave]
+        total_neto = _numero(operacion["FTI_TOTALNETO"], "FTI_TOTALNETO")
+        operaciones_periodo[clave] = total_neto
+        periodo = _agrupar_por(fecha_operacion, agrupacion)
+        ventas_por_periodo[periodo] += total_neto
+
+        for fila in lineas:
+            codigo = _texto(fila["FDI_CODIGO"])
+            if not codigo:
+                raise chat_dbisam.FuenteDBISAMNoDisponible(
+                    "SDetalleVenta contiene una línea sin código de producto."
+                )
+            cantidad = _numero(fila["FDI_CANTIDAD"], "FDI_CANTIDAD")
+            unidades_por_codigo[codigo] += cantidad
+            unidades_por_periodo[periodo] += cantidad
+
+    total_neto = sum(operaciones_periodo.values())
+    unidades_netas = sum(unidades_por_codigo.values())
+    productos_vendidos = [
+        {
+            "codigo": codigo,
+            "nombre": nombres_por_codigo.get(
+                codigo, f"Producto sin catálogo ({codigo})"
+            ),
+            "unidades_netas": round(unidades, 2),
+        }
+        for codigo, unidades in unidades_por_codigo.items()
+        if unidades > 0
+    ]
+    ordenar_nombre = lambda producto: (
+        producto["nombre"].casefold(),
+        producto["codigo"],
+    )
+    mas_vendidos = sorted(
+        productos_vendidos,
+        key=lambda producto: (
+            -producto["unidades_netas"],
+            *ordenar_nombre(producto),
+        ),
+    )[:5]
+    menos_vendidos = sorted(
+        productos_vendidos,
+        key=lambda producto: (
+            producto["unidades_netas"],
+            *ordenar_nombre(producto),
+        ),
+    )[:5]
+
+    periodos: list[dict[str, Any]] = []
+    periodo = _agrupar_por(desde, agrupacion)
+    ultimo_periodo = _agrupar_por(hasta, agrupacion)
+    while periodo <= ultimo_periodo:
+        periodos.append(
+            {
+                "periodo": periodo.isoformat(),
+                "total_neto": round(ventas_por_periodo[periodo], 2),
+                "unidades_netas": round(unidades_por_periodo[periodo], 2),
+            }
+        )
+        periodo = _siguiente_periodo(periodo, agrupacion)
+
+    return {
+        "desde": desde,
+        "hasta": hasta,
+        "agrupacion": agrupacion,
+        "resumen": {
+            "total_neto": round(total_neto, 2),
+            "ventas_validas": len(operaciones_periodo),
+            "unidades_netas": round(unidades_netas, 2),
+            "promedio_neto": round(
+                total_neto / len(operaciones_periodo)
+                if operaciones_periodo
+                else 0,
+                2,
+            ),
+            "productos_sin_ventas": sum(
+                1
+                for codigo in nombres_por_codigo
+                if unidades_por_codigo[codigo] <= 0
+            ),
+        },
+        "tendencia": periodos,
+        "mas_vendidos": mas_vendidos,
+        "menos_vendidos": menos_vendidos,
+        "fuente": "Copia DBISAM · SOperacionInv y SDetalleVenta",
+        "nota": (
+            "La fecha proviene de FDI_FECHAOPERACION y el total neto de "
+            "FTI_TOTALNETO; este no equivale al dinero cobrado. Se excluyen "
+            "operaciones tipo 11 registradas en Anulaciones; los rankings "
+            "incluyen productos con unidades netas positivas."
+        ),
+    }

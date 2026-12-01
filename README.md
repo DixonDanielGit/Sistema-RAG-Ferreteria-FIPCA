@@ -203,6 +203,7 @@ una cookie legible; no hay que copiar nada a mano.
 |---|---|
 | `/login` | Acceso con nombre de usuario |
 | `/dashboard` | Indicadores del catálogo, existencias DBISAM y gráficas de actividad |
+| `/estadisticas-ventas` | Resumen y rankings de ventas DBISAM; requiere `estadisticas:ventas:consultar` |
 | `/search` | Buscador comercial con el panel de fuentes |
 
 El Dashboard presenta indicadores del catálogo, existencias de la copia DBISAM,
@@ -523,6 +524,8 @@ iniciar sesión y `-b cookies.txt` en las llamadas siguientes.
 | GET | `/api/v1/bitacora` | `bitacora:consultar` | Consulta la bitácora con filtros de fecha, usuario, módulo, IP y límite |
 | GET | `/api/v1/bitacora/modulos` | `bitacora:consultar` | Módulos disponibles para el filtro del visor |
 | GET | `/api/v1/historial-busquedas` | `consultar_historial_busquedas_global` | Consulta las búsquedas de cualquier cuenta con filtros de fecha, usuario, rol y texto; pagina de 50 en 50 (máximo 100) |
+| GET | `/api/v1/estadisticas-ventas?desde=AAAA-MM-DD&hasta=AAAA-MM-DD` | `estadisticas:ventas:consultar` | Totales netos, tendencia y rankings por unidades desde la copia DBISAM |
+| GET / PUT | `/api/v1/estadisticas-ventas/preferencia` | `estadisticas:ventas:consultar` | Consulta o guarda por cuenta el período inicial del módulo |
 | GET | `/salud` | público | Estado de las bases de datos |
 | GET | `/docs` | público | Documentación interactiva |
 
@@ -583,6 +586,17 @@ Reglas de autenticación:
   filtros por fecha, usuario, rol y texto. No se concede a `ventas` por
   defecto: se asigna de forma independiente desde **Roles**. Cada consulta a la
   vista queda registrada en la bitácora de auditoría.
+- La capacidad `estadisticas:ventas:consultar` habilita el módulo de ventas
+  `/estadisticas-ventas` y su API. La migración `24_0` la asigna a `admin`;
+  queda disponible para delegarse desde **Roles**, pero no se concede por
+  defecto al rol `ventas`. El rango de fechas es inclusivo. Se consultan
+  operaciones tipo 11 con detalle y estado vigente, usando la fecha de
+  operación `FDI_FECHAOPERACION` de sus líneas; se
+  excluyen las operaciones que aparecen en `Anulaciones`. Los rankings de
+  menos vendidos incluyen solo productos con unidades netas positivas. El
+  total usa `FTI_TOTALNETO` y no equivale a dinero cobrado. Cada cuenta puede
+  guardar desde el engranaje si quiere abrir el mes actual o un rango
+  personalizado.
 - Las pantallas `/usuarios`, `/perfil` y `/configuracion` muestran funciones
   según las capacidades. Las cuentas se desactivan en vez de borrarse; el
   último administrador activo no puede desactivarse ni perder su rol.
@@ -783,6 +797,22 @@ La migración `23_0` elimina `usuarios.correo` y la tabla
 `tokens_recuperacion`. Aplíquela en instalaciones existentes con
 `venv\Scripts\python.exe scripts\aplicar_migracion.py 23_0`. No modifica los
 datos de contacto de proveedores.
+
+La migración `24_0` agrega la capacidad `estadisticas:ventas:consultar` en
+`ferreteria_usuarios` y se la asigna a `admin`. Aplíquela en instalaciones
+existentes antes de habilitar `/estadisticas-ventas`:
+
+```powershell
+venv\Scripts\python.exe scripts\aplicar_migracion.py 24_0
+```
+
+La migración `25_0` crea la preferencia personal del período inicial de
+estadísticas de ventas. Aplíquela en `ferreteria_usuarios` para habilitar el
+engranaje de configuración:
+
+```powershell
+venv\Scripts\python.exe scripts\aplicar_migracion.py 25_0
+```
 
 La migración `16_0` agrega `bitacora.detalle` (JSONB) para conservar el estado
 anterior y posterior de las operaciones sensibles sobre cuentas y roles. La

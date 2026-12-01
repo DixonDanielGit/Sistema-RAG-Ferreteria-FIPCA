@@ -7676,6 +7676,345 @@ div.datatable-contenedor .dt-paging .dt-paging-button.disabled:active {
   }
 }
 
+/* ---------------------- Estadísticas de ventas -------------------------- */
+.ventas__seccion {
+  min-width: 0;
+}
+
+.ventas__acciones {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--esp-2);
+}
+
+.ventas__preferencia {
+  position: static;
+}
+
+.ventas__preferencia-boton {
+  display: inline-flex;
+  width: 44px;
+  height: 44px;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  cursor: pointer;
+  list-style: none;
+}
+
+.ventas__preferencia-boton::-webkit-details-marker {
+  display: none;
+}
+
+.ventas__preferencia-boton::marker {
+  content: "";
+}
+
+.ventas__preferencia-boton svg {
+  width: 20px;
+  height: 20px;
+}
+
+.ventas__preferencia-panel {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + var(--esp-2));
+  right: 0;
+  display: grid;
+  width: min(390px, calc(100vw - 32px));
+  gap: var(--esp-4);
+  padding: var(--esp-4);
+  border: 1px solid var(--borde);
+  border-radius: 12px;
+  color: var(--texto);
+  background: var(--superficie);
+}
+
+.ventas__preferencia-cabecera h2 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+.ventas__preferencia-cabecera p {
+  margin: var(--esp-1) 0 0;
+  color: var(--texto-suave);
+}
+
+.ventas__preferencia-rango {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--esp-3);
+}
+
+.ventas__preferencia-acciones {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--esp-2);
+}
+
+.ventas__preferencia-error {
+  margin: 0;
+}
+
+.ventas__preferencia[hidden],
+.ventas__preferencia-rango[hidden],
+.ventas__preferencia-error[hidden] {
+  display: none;
+}
+
+.ventas__filtros {
+  display: grid;
+  grid-template-columns: minmax(170px, 0.9fr) repeat(2, minmax(150px, 1fr)) auto;
+  align-items: end;
+  gap: var(--esp-4);
+}
+
+.ventas__campo {
+  display: grid;
+  min-width: 0;
+  gap: var(--esp-2);
+  color: var(--texto);
+  font-weight: 600;
+}
+
+.ventas__campo .form-control,
+.ventas__campo .form-select {
+  min-height: 44px;
+  border-color: var(--borde-control);
+  color: var(--texto);
+  background-color: var(--superficie);
+}
+
+.ventas__campo .form-control:focus,
+.ventas__campo .form-select:focus {
+  border-color: var(--foco);
+  box-shadow: 0 0 0 3px var(--anillo);
+}
+
+.ventas__aplicar {
+  min-height: 44px;
+  white-space: nowrap;
+}
+
+.ventas__resumen {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  margin: 0;
+  border-block: 1px solid var(--borde);
+}
+
+.ventas__indicador {
+  min-width: 0;
+  padding: var(--esp-4);
+}
+
+.ventas__indicador + .ventas__indicador {
+  border-inline-start: 1px solid var(--borde);
+}
+
+.ventas__indicador dt {
+  color: var(--texto-suave);
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.ventas__indicador dd {
+  margin: var(--esp-2) 0 0;
+  color: var(--texto);
+  font-size: clamp(1.05rem, 2vw, 1.4rem);
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.ventas__interpretacion {
+  max-width: 85ch;
+  margin: var(--esp-4) 0 0;
+  color: var(--texto-suave);
+  line-height: 1.55;
+}
+
+.ventas__grafica {
+  min-width: 0;
+}
+
+.ventas__figura {
+  position: relative;
+  width: 100%;
+  height: 330px;
+  margin: 0;
+}
+
+.ventas__figura canvas {
+  display: block;
+  width: 100% !important;
+  height: 100% !important;
+}
+
+.ventas__rankings {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: var(--esp-5);
+}
+
+.ventas__ranking-descripcion {
+  max-width: 75ch;
+  margin: var(--esp-5) 0 var(--esp-3);
+  color: var(--texto-suave);
+  line-height: 1.5;
+}
+
+.ventas__pastel-contenedor {
+  display: grid;
+  grid-template-columns: minmax(112px, 0.8fr) minmax(0, 1.2fr);
+  align-items: center;
+  gap: var(--esp-3);
+  min-width: 0;
+}
+
+.ventas__pastel-figura {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1;
+  margin: 0;
+}
+
+.ventas__pastel-figura canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.ventas__pastel-leyenda {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ventas__pastel-leyenda li {
+  display: grid;
+  grid-template-columns: 12px minmax(0, 1fr);
+  align-items: start;
+  gap: var(--esp-2);
+  padding-block: var(--esp-2);
+  border-bottom: 1px solid var(--borde);
+}
+
+.ventas__pastel-muestra {
+  width: 12px;
+  height: 12px;
+  margin-top: 4px;
+  border-radius: 50%;
+}
+
+.ventas__pastel-producto {
+  min-width: 0;
+  color: var(--texto);
+  font-size: 0.88rem;
+  overflow-wrap: anywhere;
+}
+
+.ventas__pastel-dato {
+  display: block;
+  margin-top: var(--esp-1);
+  color: var(--texto-suave);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.ventas__pastel-vacio {
+  margin: 0;
+  color: var(--texto-suave);
+  line-height: 1.5;
+}
+
+.ventas__pastel-contenedor[hidden],
+.ventas__pastel-vacio[hidden] {
+  display: none;
+}
+
+.ventas__vacio,
+.ventas__nota {
+  color: var(--texto-suave);
+}
+
+.ventas__vacio {
+  margin: 0;
+}
+
+.ventas__nota {
+  max-width: 75ch;
+  margin: var(--esp-5) 0 0;
+  line-height: 1.55;
+}
+
+.ventas__aviso {
+  margin-bottom: var(--esp-4);
+}
+
+@media (max-width: 900px) {
+  .ventas__filtros {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ventas__rankings {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ventas__resumen {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .ventas__indicador:nth-child(4) {
+    border-inline-start: 0;
+  }
+}
+
+@media (max-width: 640px) {
+  .ventas__preferencia-rango {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ventas__preferencia-acciones {
+    flex-wrap: wrap;
+  }
+
+  .ventas__filtros {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ventas__aplicar {
+    width: 100%;
+  }
+
+  .ventas__resumen {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ventas__indicador {
+    padding: var(--esp-3);
+  }
+
+  .ventas__indicador:nth-child(odd) {
+    border-inline-start: 0;
+  }
+
+  .ventas__indicador:nth-child(4) {
+    border-inline-start: 1px solid var(--borde);
+  }
+
+  .ventas__figura {
+    height: 280px;
+  }
+
+  .ventas__pastel-contenedor {
+    grid-template-columns: minmax(104px, 0.75fr) minmax(0, 1.25fr);
+  }
+}
+
 @media (max-width: 480px) {
   .fipca-alerta.swal2-popup:not(.swal2-toast) {
     box-sizing: border-box !important;

@@ -303,6 +303,43 @@ def test_migracion_22_0_coincide_con_el_chat_privado():
     assert '"22_0": ("database_url_usuarios", "ferreteria_usuarios")' in aplicador
 
 
+def test_migracion_24_0_registra_el_permiso_de_estadisticas_de_ventas():
+    raiz = Path(__file__).resolve().parents[2]
+    esquema = (raiz / "init.sql").read_text(encoding="utf-8").lower()
+    migracion = (raiz / "scripts" / "migracion_24_0.sql").read_text(
+        encoding="utf-8"
+    ).lower()
+    aplicador = (raiz / "scripts" / "aplicar_migracion.py").read_text(
+        encoding="utf-8"
+    )
+
+    permiso = "estadisticas:ventas:consultar"
+    assert permiso in esquema
+    assert permiso in migracion
+    assert "lower(r.nombre) = 'admin'" in migracion
+    assert "lower(r.nombre) = 'ventas'" not in migracion
+    assert '"24_0": ("database_url_usuarios", "ferreteria_usuarios")' in aplicador
+
+
+def test_migracion_25_0_crea_preferencia_personal_de_estadisticas():
+    raiz = Path(__file__).resolve().parents[2]
+    esquema = (raiz / "init.sql").read_text(encoding="utf-8").lower()
+    migracion = (raiz / "scripts" / "migracion_25_0.sql").read_text(
+        encoding="utf-8"
+    ).lower()
+    aplicador = (raiz / "scripts" / "aplicar_migracion.py").read_text(
+        encoding="utf-8"
+    )
+
+    for sql in (esquema, migracion):
+        assert "create table" in sql
+        assert "preferencias_estadisticas_ventas" in sql
+        assert "on delete cascade" in sql
+        assert "fecha_hasta - fecha_desde <= 3660" in sql
+        assert "grant select, insert, update" in sql
+    assert '"25_0": ("database_url_usuarios", "ferreteria_usuarios")' in aplicador
+
+
 def test_migracion_17_0_agrega_la_ubicacion_del_producto():
     """El visor necesita saber la pagina (PDF) o la hoja/fila (XLSX)."""
     raiz = Path(__file__).resolve().parents[2]

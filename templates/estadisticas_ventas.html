@@ -1,0 +1,233 @@
+{% extends "base.html" %}
+
+{% block titulo %}Estadísticas de ventas{% endblock %}
+
+{% block navegacion %}
+{% set activo = 'estadisticas-ventas' %}
+{% include "_navbar.html" %}
+{% endblock %}
+
+{% block contenido %}
+<div class="cuenta-pagina ventas-estadisticas" id="estadisticas-ventas">
+  <header class="cuenta-cabecera cuenta-cabecera--acciones">
+    <div>
+      <h1 data-tour="estadisticas-ventas-intro">Estadísticas de ventas</h1>
+      <p>Consulte ventas registradas, tendencias y productos por período.</p>
+    </div>
+    <div class="ventas__acciones">
+      <details class="ventas__preferencia" id="ventas-preferencia" hidden>
+        <summary class="btn-fipca btn-fipca--fantasma ventas__preferencia-boton"
+                 aria-label="Configurar período inicial"
+                 title="Configurar período inicial"
+                 data-tour="estadisticas-ventas-configuracion">
+              <div>
+          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" class="bi bi-gear-fill" viewBox="0 0 16 16">
+            <path d="M9.405 1.05c-.413-1.4-2.397-1.4-2.81 0l-.1.34a1.464 1.464 0 0 1-2.105.872l-.31-.17c-1.283-.698-2.686.705-1.987 1.987l.169.311c.446.82.023 1.841-.872 2.105l-.34.1c-1.4.413-1.4 2.397 0 2.81l.34.1a1.464 1.464 0 0 1 .872 2.105l-.17.31c-.698 1.283.705 2.686 1.987 1.987l.311-.169a1.464 1.464 0 0 1 2.105.872l.1.34c.413 1.4 2.397 1.4 2.81 0l.1-.34a1.464 1.464 0 0 1 2.105-.872l.31.17c1.283.698 2.686-.705 1.987-1.987l-.169-.311a1.464 1.464 0 0 1 .872-2.105l.34-.1c1.4-.413 1.4-2.397 0-2.81l-.34-.1a1.464 1.464 0 0 1-.872-2.105l.17-.31c.698-1.283-.705-2.686-1.987-1.987l-.311.169a1.464 1.464 0 0 1-2.105-.872zM8 10.93a2.929 2.929 0 1 1 0-5.86 2.929 2.929 0 0 1 0 5.858z"/>
+          </svg>
+          <span class="visually-hidden">Configurar período inicial</span>
+        </summary>
+        <form class="ventas__preferencia-panel"
+              id="ventas-preferencia-form">
+          <div class="ventas__preferencia-cabecera">
+            <h2>Período inicial</h2>
+            <p>Esta preferencia se guarda en su cuenta.</p>
+          </div>
+          <label class="ventas__campo" for="ventas-preferencia-periodo">
+            <span>Al abrir el módulo</span>
+            <select class="form-select" id="ventas-preferencia-periodo">
+              <option value="mes_actual">Mes actual</option>
+              <option value="personalizado">Rango personalizado</option>
+            </select>
+          </label>
+          <div class="ventas__preferencia-rango"
+               id="ventas-preferencia-rango" hidden>
+            <label class="ventas__campo" for="ventas-preferencia-desde">
+              <span>Desde</span>
+              <input class="form-control" id="ventas-preferencia-desde"
+                     type="date">
+            </label>
+            <label class="ventas__campo" for="ventas-preferencia-hasta">
+              <span>Hasta</span>
+              <input class="form-control" id="ventas-preferencia-hasta"
+                     type="date">
+            </label>
+          </div>
+          <p class="ventas__preferencia-error" id="ventas-preferencia-error"
+             role="alert" hidden></p>
+          <div class="ventas__preferencia-acciones">
+            <button class="btn-fipca btn-fipca--fantasma"
+                    id="ventas-preferencia-cancelar" type="button">
+              Cancelar
+            </button>
+            <button class="btn-fipca" id="ventas-preferencia-guardar"
+                    type="submit">
+              Guardar preferencia
+            </button>
+          </div>
+        </form>
+      </details>
+      {% set tour_name = 'estadisticas-ventas' %}
+      {% include "_tour_button.html" %}
+    </div>
+  </header>
+
+  <div class="cuenta-aviso ventas__aviso" id="ventas-aviso"
+       role="alert" aria-live="assertive" hidden></div>
+
+  <section class="cuenta-seccion ventas__seccion"
+           aria-labelledby="ventas-filtros-titulo"
+           data-tour="estadisticas-ventas-filtros">
+    <div class="cuenta-seccion__cabecera">
+      <h2 id="ventas-filtros-titulo">Período de consulta</h2>
+      <p>Use un período rápido o indique fechas personalizadas.</p>
+    </div>
+    <form id="ventas-filtros" class="ventas__filtros">
+      <label class="ventas__campo" for="ventas-periodo">
+        <span>Período rápido</span>
+        <select class="form-select" id="ventas-periodo">
+          <option value="hoy">Hoy</option>
+          <option value="ayer">Ayer</option>
+          <option value="semana">Esta semana</option>
+          <option value="mes" selected>Este mes</option>
+          <option value="anio">Este año</option>
+          <option value="personalizado">Rango personalizado</option>
+        </select>
+      </label>
+      <label class="ventas__campo" for="ventas-desde">
+        <span>Desde</span>
+        <input class="form-control" id="ventas-desde" name="desde"
+               type="date" required>
+      </label>
+      <label class="ventas__campo" for="ventas-hasta">
+        <span>Hasta</span>
+        <input class="form-control" id="ventas-hasta" name="hasta"
+               type="date" required>
+      </label>
+      <button class="btn-fipca ventas__aplicar" id="ventas-aplicar"
+              type="submit">Aplicar filtros</button>
+    </form>
+  </section>
+
+  <section class="cuenta-seccion ventas__seccion"
+           aria-labelledby="ventas-resumen-titulo"
+           data-tour="estadisticas-ventas-resumen">
+    <div class="cuenta-seccion__cabecera">
+      <h2 id="ventas-resumen-titulo">Resumen del período</h2>
+      <p id="ventas-periodo-descripcion">Cargando cifras de ventas…</p>
+    </div>
+    <dl class="ventas__resumen">
+      <div class="ventas__indicador">
+        <dt>Total neto registrado</dt>
+        <dd id="ventas-total-neto">—</dd>
+      </div>
+      <div class="ventas__indicador">
+        <dt>Ventas válidas</dt>
+        <dd id="ventas-cantidad">—</dd>
+      </div>
+      <div class="ventas__indicador">
+        <dt>Unidades netas</dt>
+        <dd id="ventas-unidades">—</dd>
+      </div>
+      <div class="ventas__indicador">
+        <dt>Promedio neto por venta</dt>
+        <dd id="ventas-promedio">—</dd>
+      </div>
+      <div class="ventas__indicador">
+        <dt>Productos sin ventas</dt>
+        <dd id="ventas-sin-ventas">—</dd>
+      </div>
+    </dl>
+    <p class="ventas__interpretacion">
+      El total neto es el importe facturado, no el dinero cobrado. Las ventas
+      válidas son operaciones vigentes con detalle; las unidades netas suman
+      las cantidades de sus líneas y el promedio divide el total neto entre
+      esas operaciones. “Productos sin ventas” cuenta referencias con cero o
+      menos unidades netas en el período.
+    </p>
+  </section>
+
+  <section class="cuenta-seccion ventas__seccion"
+           aria-labelledby="ventas-tendencia-titulo"
+           data-tour="estadisticas-ventas-tendencia">
+    <div class="cuenta-seccion__cabecera">
+      <h2 id="ventas-tendencia-titulo">Evolución de ventas</h2>
+      <p>El gráfico agrupa por día, semana o mes según la duración del período.</p>
+    </div>
+    <p class="dashboard__estado" id="ventas-estado"
+       role="status" aria-live="polite">Cargando estadísticas…</p>
+    <div class="ventas__grafica" id="ventas-grafica-contenedor" hidden>
+      <figure class="ventas__figura">
+        <canvas id="ventas-grafica" role="img"
+                aria-label="Ventas netas y unidades vendidas durante el período">
+          Consulte los datos tabulados que aparecen después del gráfico.
+        </canvas>
+      </figure>
+    </div>
+    <p class="ventas__vacio" id="ventas-vacio" hidden>
+      No hay ventas con detalle para las fechas seleccionadas.
+    </p>
+  </section>
+
+  <p class="ventas__ranking-descripcion">
+    Cada gráfico compara las unidades netas dentro de su grupo de cinco; el
+    pastel representa la proporción entre esos productos, no del total vendido.
+  </p>
+  <div class="ventas__rankings" data-tour="estadisticas-ventas-rankings">
+    <section class="cuenta-seccion ventas__seccion"
+             aria-labelledby="ventas-mas-titulo">
+      <div class="cuenta-seccion__cabecera">
+        <h2 id="ventas-mas-titulo">Cinco más vendidos</h2>
+        <p>Mayor número de unidades netas en el período.</p>
+      </div>
+      <div class="ventas__pastel-contenedor"
+           id="ventas-mas-contenedor">
+        <figure class="ventas__pastel-figura">
+          <canvas id="ventas-mas-grafica" role="img"
+                  aria-label="Gráfico circular de los cinco productos más vendidos">
+            Consulte el desglose de productos y unidades junto al gráfico.
+          </canvas>
+        </figure>
+        <ol class="ventas__pastel-leyenda" id="ventas-mas-leyenda"
+            aria-label="Productos más vendidos y su proporción de unidades"></ol>
+      </div>
+      <p class="ventas__pastel-vacio" id="ventas-mas-vacio" hidden>
+        No hay productos con unidades netas positivas para mostrar en este período.
+      </p>
+    </section>
+    <section class="cuenta-seccion ventas__seccion"
+             aria-labelledby="ventas-menos-titulo">
+      <div class="cuenta-seccion__cabecera">
+        <h2 id="ventas-menos-titulo">Cinco menos vendidos</h2>
+        <p>Menor número de unidades netas, entre productos que sí tuvieron ventas.</p>
+      </div>
+      <div class="ventas__pastel-contenedor"
+           id="ventas-menos-contenedor">
+        <figure class="ventas__pastel-figura">
+          <canvas id="ventas-menos-grafica" role="img"
+                  aria-label="Gráfico circular de los cinco productos menos vendidos">
+            Consulte el desglose de productos y unidades junto al gráfico.
+          </canvas>
+        </figure>
+        <ol class="ventas__pastel-leyenda" id="ventas-menos-leyenda"
+            aria-label="Productos menos vendidos y su proporción de unidades"></ol>
+      </div>
+      <p class="ventas__pastel-vacio" id="ventas-menos-vacio" hidden>
+        No hay productos con unidades netas positivas para mostrar en este período.
+      </p>
+    </section>
+  </div>
+
+  <p class="ventas__nota" data-tour="estadisticas-ventas-nota">
+    <strong>Alcance:</strong>
+    <span id="ventas-fuente">Copia DBISAM</span>.
+    El total corresponde al campo neto de la factura; no representa dinero
+    cobrado. Los productos sin unidades netas positivas se cuentan aparte.
+  </p>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/vendor/chart.umd.min.js" defer></script>
+<script src="/static/js/graficas.js?v={{ version }}" defer></script>
+<script src="/static/js/estadisticas_ventas.js?v={{ version }}" defer></script>
+{% endblock %}

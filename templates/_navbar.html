@@ -19,6 +19,11 @@
     <a class="fipca-nav__enlace" href="/dashboard"
        data-tour="nav-dashboard"
        {% if activo == 'dashboard' %}aria-current="page"{% endif %}>Dashboard</a>
+    {% if usuario and 'estadisticas:ventas:consultar' in usuario.permisos %}
+    <a class="fipca-nav__enlace" href="/estadisticas-ventas"
+       data-tour="nav-estadisticas-ventas"
+       {% if activo == 'estadisticas-ventas' %}aria-current="page"{% endif %}>Estadísticas</a>
+    {% endif %}
     <a class="fipca-nav__enlace" href="/search"
        data-tour="nav-buscador"
        {% if activo == 'search' %}aria-current="page"{% endif %}>Buscador</a>

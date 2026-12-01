@@ -133,6 +133,27 @@ def dashboard(request: Request) -> HTMLResponse:
     return _html(request, "dashboard.html", _contexto(request, usuario))
 
 
+@router.get(
+    "/estadisticas-ventas",
+    response_class=HTMLResponse,
+    summary="Estadísticas de ventas",
+)
+def estadisticas_ventas(request: Request) -> HTMLResponse:
+    usuario = _sesion(request)
+    if usuario is None:
+        return _redirigir("/login")
+    cambio = _redirigir_por_cambio_obligatorio(usuario)
+    if cambio is not None:
+        return cambio
+    if "estadisticas:ventas:consultar" not in usuario.get("permisos", []):
+        return _redirigir("/dashboard")
+    return _html(
+        request,
+        "estadisticas_ventas.html",
+        _contexto(request, usuario),
+    )
+
+
 @router.get("/chat", response_class=HTMLResponse, summary="Asistente de ventas")
 def chat(request: Request) -> HTMLResponse:
     """Interfaz del chat conectado a la copia DBISAM de pruebas."""

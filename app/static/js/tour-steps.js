@@ -7,7 +7,14 @@
         element: '[data-tour="nav-header"]',
         popover: {
           title: "Navegación principal",
-          description: "Desde aquí llega al Dashboard, Buscador y Chatbot. Perfil y ajustes despliega Perfil y Configuración; Accesos y Actividad aparecen según sus permisos. La campana muestra notificaciones, el control de tema cambia entre claro y oscuro y el botón de salida cierra la sesión. En pantallas pequeñas, el botón de menú muestra u oculta los enlaces.",
+          description: "Desde aquí llega al Dashboard, estadísticas de ventas cuando tiene permiso, Buscador y Chatbot. Perfil y ajustes despliega Perfil y Configuración; Accesos y Actividad aparecen según sus permisos. La campana muestra notificaciones, el control de tema cambia entre claro y oscuro y el botón de salida cierra la sesión. En pantallas pequeñas, el botón de menú muestra u oculta los enlaces.",
+        },
+      },
+      {
+        element: '[data-tour="nav-estadisticas-ventas"]',
+        popover: {
+          title: "Estadísticas de ventas",
+          description: "Accede al módulo de ventas cuando su rol tenga asignado el permiso correspondiente.",
         },
       },
       {
@@ -134,6 +141,64 @@
         popover: {
           title: "Actividad de cargas",
           description: "Consulte cuántos catálogos se procesaron por día durante los últimos 30 días.",
+        },
+      },
+    ],
+    "estadisticas-ventas": [
+      {
+        element: '[data-tour="nav-header"]',
+        popover: {
+          title: "Navegación principal",
+          description: "El acceso a este módulo depende de su permiso de estadísticas de ventas.",
+        },
+      },
+      {
+        element: '[data-tour="estadisticas-ventas-intro"]',
+        popover: {
+          title: "Estadísticas de ventas",
+          description: "Consulte las ventas registradas en la copia DBISAM sin mezclar estos indicadores con los del chatbot.",
+        },
+      },
+      {
+        element: '[data-tour="estadisticas-ventas-configuracion"]',
+        popover: {
+          title: "Período inicial",
+          description: "Configure si el módulo debe abrir con el mes actual o con un rango personalizado guardado en su cuenta.",
+        },
+      },
+      {
+        element: '[data-tour="estadisticas-ventas-filtros"]',
+        popover: {
+          title: "Período de consulta",
+          description: "Seleccione hoy, ayer, esta semana, este mes, este año o indique un rango personalizado.",
+        },
+      },
+      {
+        element: '[data-tour="estadisticas-ventas-resumen"]',
+        popover: {
+          title: "Resumen",
+          description: "El total neto es facturado, no cobrado; ventas válidas son operaciones vigentes con detalle. El promedio divide el total neto entre esas operaciones y productos sin ventas incluye referencias sin unidades netas positivas.",
+        },
+      },
+      {
+        element: '[data-tour="estadisticas-ventas-tendencia"]',
+        popover: {
+          title: "Evolución",
+          description: "El gráfico combina monto neto y unidades; también puede consultar los mismos datos en una tabla accesible.",
+        },
+      },
+      {
+        element: '[data-tour="estadisticas-ventas-rankings"]',
+        popover: {
+          title: "Productos vendidos",
+          description: "Los gráficos circulares comparan las unidades netas de los cinco más vendidos y los cinco menos vendidos con ventas. Cada porcentaje se calcula dentro de su grupo.",
+        },
+      },
+      {
+        element: '[data-tour="estadisticas-ventas-nota"]',
+        popover: {
+          title: "Alcance de los montos",
+          description: "El total neto de la factura no equivale al dinero cobrado.",
         },
       },
     ],
