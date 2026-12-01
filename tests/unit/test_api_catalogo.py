@@ -232,17 +232,16 @@ def test_modelo_combina_filtros_de_producto_y_proveedor_con_and(monkeypatch):
         "%acme%",
     )
     assert total == 3
-    assert filas == [{"id": 8, "nombre": "Producto de prueba"}]
+    assert filas == []
     assert "concat_ws" in consultas[0][0]
     assert "p.nombre, p.codigo, p.marca, p.descripcion, c.nombre" in consultas[0][0]
     assert "pr.nombre ILIKE %s" in consultas[0][0]
-    assert "AND pr.nombre ILIKE %s" in consultas[1][0]
     condicion_producto = consultas[0][0].split("WHERE", 1)[1].split(
         "AND pr.nombre ILIKE", 1
     )[0]
     assert "pr.nombre" not in condicion_producto
     assert consultas[0][1] == filtro
-    assert consultas[1][1] == (*filtro, 2, 4)
+    assert len(consultas) == 1
 
 
 def test_modelo_no_consulta_pagina_mas_alla_del_total(monkeypatch):

@@ -1472,7 +1472,7 @@ def generar_pdf(informe: dict[str, Any]) -> bytes:
         descripcion_grafico = grafico["descripcion"]
         if grafico["tipo"] == "barras":
             descripcion_grafico += (
-                " Cada color tiene su nombre en la leyenda inferior."
+                " Cada color representa el producto identificado en la leyenda."
             )
         pagina.insert_textbox(
             fitz.Rect(48, y_contenido + 4, 547, y_contenido + 25),
@@ -1616,7 +1616,15 @@ def _dibujar_leyenda_grafico_pdf(
             fontsize=6.5,
             color=tinta,
         )
-    return y + 14 + sum(alturas_filas)
+    y_nueva = y + 14 + sum(alturas_filas)
+    pagina.insert_textbox(
+        fitz.Rect(48, y_nueva, 547, y_nueva + 10),
+        "Cada color representa el producto identificado en la leyenda.",
+        fontname="helv",
+        fontsize=6.5,
+        color=tinta,
+    )
+    return y_nueva + 12
 
 
 def _dibujar_grafico_pdf(

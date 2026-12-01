@@ -137,6 +137,10 @@ def validar_usuario(valor: str) -> str:
             "El usuario debe tener entre 4 y 50 caracteres alfanumericos, "
             "puntos, guiones o guion bajo, y empezar y terminar con letra o numero"
         )
+    if re.search(r"[._-]{2,}", limpio):
+        raise ValueError(
+            "El usuario no puede contener puntos, guiones o guiones bajos consecutivos"
+        )
     return limpio
 
 
