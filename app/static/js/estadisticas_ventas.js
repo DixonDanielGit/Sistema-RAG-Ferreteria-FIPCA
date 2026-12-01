@@ -1,4 +1,6 @@
 /* Filtros, resumen y gráficos del módulo de estadísticas de ventas. */
+import { inicializarValidacionFormulario } from "/static/js/expresionesRegulares.js";
+
 (function () {
   "use strict";
 
@@ -35,6 +37,9 @@
   var botonCancelarPreferencia = document.getElementById(
     "ventas-preferencia-cancelar"
   );
+  var validador = inicializarValidacionFormulario(formulario);
+  var validadorPreferencia =
+    inicializarValidacionFormulario(formularioPreferencia);
   var preferenciaActual = null;
   var contenedorGrafica = document.getElementById(
     "ventas-grafica-contenedor"
@@ -117,19 +122,7 @@
 
   async function guardarPreferencia(evento) {
     evento.preventDefault();
-    if (!formularioPreferencia.reportValidity()) return;
-
-    if (
-      periodoPreferencia.value === "personalizado" &&
-      desdePreferencia.value > hastaPreferencia.value
-    ) {
-      hastaPreferencia.setCustomValidity(
-        "La fecha final debe ser igual o posterior a la inicial."
-      );
-      hastaPreferencia.reportValidity();
-      hastaPreferencia.setCustomValidity("");
-      return;
-    }
+    if (!validadorPreferencia.verificar()) return;
 
     var periodoGuardado = periodoPreferencia.value;
     errorPreferencia.hidden = true;
@@ -481,13 +474,7 @@
 
   async function cargar(evento) {
     if (evento) evento.preventDefault();
-    if (!formulario.reportValidity()) return;
-    if (desde.value > hasta.value) {
-      hasta.setCustomValidity("La fecha final debe ser igual o posterior a la inicial.");
-      hasta.reportValidity();
-      hasta.setCustomValidity("");
-      return;
-    }
+    if (!validador.verificar()) return;
 
     aviso.hidden = true;
     limpiarGrafica();

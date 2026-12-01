@@ -155,6 +155,7 @@ estilos_extra %}
                 placeholder="Ej: 12345678 o V-12345678"
                 required
                 name="cedula"
+                maxlength="20"
                 autocomplete="off"
               />
               <span class="icono-der" aria-hidden="true">
@@ -183,6 +184,8 @@ estilos_extra %}
                 placeholder="Nombre"
                 required
                 name="nombre"
+                minlength="2"
+                maxlength="100"
                 autocomplete="given-name"
               />
               <span class="icono-der" aria-hidden="true">
@@ -211,6 +214,8 @@ estilos_extra %}
                 placeholder="Apellido"
                 required
                 name="apellido"
+                minlength="2"
+                maxlength="100"
                 autocomplete="family-name"
               />
               <span class="icono-der" aria-hidden="true">
@@ -239,6 +244,8 @@ estilos_extra %}
                 placeholder="Nombre de usuario"
                 required
                 name="usuario"
+                minlength="4"
+                maxlength="50"
                 autocomplete="username"
               />
               <span class="icono-der" aria-hidden="true">
@@ -333,6 +340,8 @@ estilos_extra %}
                 class="form-control input-custom input-validar"
                 id="reg-passwordConf"
                 data-tour="usuario-password-confirmacion"
+                data-match-field="password"
+                data-match-message="Las contraseñas no coinciden."
                 placeholder="Confirmar Contraseña"
                 minlength="8"
                 maxlength="64"

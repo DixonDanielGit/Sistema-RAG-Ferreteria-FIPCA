@@ -99,7 +99,7 @@
           <label for="password-actual" class="form-label">Contraseña actual</label>
           <div class="campo-input-contenedor">
             <input
-              class="form-control input-custom"
+              class="form-control input-custom input-validar"
               id="password-actual"
               name="password_actual"
               type="password"
@@ -135,9 +135,12 @@
           <label for="password-nueva" class="form-label">Contraseña nueva</label>
           <div class="campo-input-contenedor">
             <input
-              class="form-control input-custom"
+              class="form-control input-custom input-validar"
               id="password-nueva"
               name="password_nueva"
+              data-validacion="passwordNew"
+              data-different-field="password_actual"
+              data-different-message="La contraseña nueva debe ser distinta de la actual."
               type="password"
               autocomplete="new-password"
               minlength="8"
@@ -170,9 +173,12 @@
           </label>
           <div class="campo-input-contenedor">
             <input
-              class="form-control input-custom"
+              class="form-control input-custom input-validar"
               id="password-confirmacion"
               name="password_confirmacion"
+              data-validacion="passwordNew"
+              data-match-field="password_nueva"
+              data-match-message="La confirmación no coincide con la contraseña nueva."
               type="password"
               autocomplete="new-password"
               minlength="8"

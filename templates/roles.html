@@ -138,13 +138,13 @@
           <div class="cuenta-campo">
             <label for="rol-nombre">Nombre del rol</label>
             <input
-              class="form-control input-custom"
+              class="form-control input-custom input-validar"
               id="rol-nombre"
               name="nombre"
+              data-validacion="rolNombre"
               type="text"
               minlength="2"
               maxlength="50"
-              pattern="[a-z](?:[a-z0-9_]|-){1,49}"
               autocomplete="off"
               placeholder="supervisor"
               required
@@ -155,7 +155,7 @@
           <div class="cuenta-campo">
             <label for="rol-descripcion">Descripción</label>
             <input
-              class="form-control input-custom"
+              class="form-control input-custom input-validar"
               id="rol-descripcion"
               name="descripcion"
               type="text"
@@ -235,5 +235,5 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="/static/js/roles.js?v={{ version }}" defer></script>
+<script type="module" src="/static/js/roles.js?v={{ version }}" defer></script>
 {% endblock %}

@@ -1,6 +1,8 @@
 /* Inicio de sesion (Adenda 1).
    Envia las credenciales a la API; el servidor responde con la cookie de
    sesion HttpOnly, que este script nunca ve ni necesita ver. */
+import { inicializarValidacionFormulario } from "/static/js/expresionesRegulares.js";
+
 (function () {
   "use strict";
 
@@ -13,6 +15,7 @@
     var password = document.getElementById("password");
     var boton = document.getElementById("btn-entrar");
     var giro = document.getElementById("giro-login");
+    var validador = inicializarValidacionFormulario(formulario);
 
     var parametros = new URLSearchParams(window.location.search);
     if (parametros.has("expirada")) {
@@ -30,6 +33,7 @@
     formulario.addEventListener("submit", async function (evento) {
       evento.preventDefault();
       Fipca.aviso(aviso, "");
+      if (!validador.verificar()) return;
 
       var usuarioLimpio = identificador.value.trim();
       var clave = password.value;

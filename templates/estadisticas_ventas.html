@@ -26,7 +26,7 @@
           </svg>
           <span class="visually-hidden">Configurar período inicial</span>
         </summary>
-        <form class="ventas__preferencia-panel"
+        <form class="ventas__preferencia-panel" novalidate
               id="ventas-preferencia-form">
           <div class="ventas__preferencia-cabecera">
             <h2>Período inicial</h2>
@@ -41,16 +41,21 @@
           </label>
           <div class="ventas__preferencia-rango"
                id="ventas-preferencia-rango" hidden>
-            <label class="ventas__campo" for="ventas-preferencia-desde">
-              <span>Desde</span>
-              <input class="form-control" id="ventas-preferencia-desde"
+            <div class="ventas__campo">
+              <label for="ventas-preferencia-desde">Desde</label>
+              <input class="form-control input-validar"
+                     id="ventas-preferencia-desde" name="desde_preferencia"
                      type="date">
-            </label>
-            <label class="ventas__campo" for="ventas-preferencia-hasta">
-              <span>Hasta</span>
-              <input class="form-control" id="ventas-preferencia-hasta"
+            </div>
+            <div class="ventas__campo">
+              <label for="ventas-preferencia-hasta">Hasta</label>
+              <input class="form-control input-validar"
+                     id="ventas-preferencia-hasta" name="hasta_preferencia"
+                     data-after-field="desde_preferencia"
                      type="date">
-            </label>
+              <p class="p-error-validaciones d-none"
+                 id="ventas-preferencia-hasta-error" aria-live="polite"></p>
+            </div>
           </div>
           <p class="ventas__preferencia-error" id="ventas-preferencia-error"
              role="alert" hidden></p>
@@ -81,7 +86,7 @@
       <h2 id="ventas-filtros-titulo">Período de consulta</h2>
       <p>Use un período rápido o indique fechas personalizadas.</p>
     </div>
-    <form id="ventas-filtros" class="ventas__filtros">
+    <form id="ventas-filtros" class="ventas__filtros" novalidate>
       <label class="ventas__campo" for="ventas-periodo">
         <span>Período rápido</span>
         <select class="form-select" id="ventas-periodo">
@@ -93,16 +98,21 @@
           <option value="personalizado">Rango personalizado</option>
         </select>
       </label>
-      <label class="ventas__campo" for="ventas-desde">
+      <div class="ventas__campo">
+        <label for="ventas-desde">
         <span>Desde</span>
-        <input class="form-control" id="ventas-desde" name="desde"
-               type="date" required>
-      </label>
-      <label class="ventas__campo" for="ventas-hasta">
+        </label>
+        <input class="form-control input-validar" id="ventas-desde"
+               name="desde" type="date" required>
+      </div>
+      <div class="ventas__campo">
+        <label for="ventas-hasta">
         <span>Hasta</span>
-        <input class="form-control" id="ventas-hasta" name="hasta"
+        </label>
+        <input class="form-control input-validar" id="ventas-hasta"
+               name="hasta" data-after-field="desde"
                type="date" required>
-      </label>
+      </div>
       <button class="btn-fipca ventas__aplicar" id="ventas-aplicar"
               type="submit">Aplicar filtros</button>
     </form>
@@ -229,5 +239,5 @@
 {% block scripts %}
 <script src="/static/vendor/chart.umd.min.js" defer></script>
 <script src="/static/js/graficas.js?v={{ version }}" defer></script>
-<script src="/static/js/estadisticas_ventas.js?v={{ version }}" defer></script>
+<script type="module" src="/static/js/estadisticas_ventas.js?v={{ version }}" defer></script>
 {% endblock %}

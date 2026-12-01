@@ -1,4 +1,6 @@
 /* Gestion administrativa de perfiles y capacidades. */
+import { inicializarValidacionFormulario } from "/static/js/expresionesRegulares.js";
+
 (function () {
   "use strict";
 
@@ -20,6 +22,7 @@
   var campoId = formulario.elements.id_rol;
   var campoNombre = formulario.elements.nombre;
   var campoDescripcion = formulario.elements.descripcion;
+  var validador = inicializarValidacionFormulario(formulario);
   var botonGuardar = document.getElementById("guardar-rol");
   var etiquetaGuardar = document.getElementById("guardar-rol-etiqueta");
   var modalFormulario = window.bootstrap.Modal.getOrCreateInstance(
@@ -421,7 +424,7 @@
   formulario.addEventListener("submit", async function (evento) {
     evento.preventDefault();
     if (guardando) return;
-    if (!formulario.reportValidity()) return;
+    if (!validador.verificar()) return;
 
     var id = campoId.value;
     var passwordConfirmacion = await window.Fipca.confirmarPassword({

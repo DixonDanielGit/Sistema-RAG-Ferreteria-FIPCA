@@ -498,15 +498,6 @@ import { inicializarValidacionFormulario } from "/static/js/expresionesRegulares
 
       var id = formulario.dataset.id;
       var password = formulario.elements.password.value;
-      var passwordConf = formulario.elements.passwordConf.value;
-      if (!id && password !== passwordConf) {
-        await window.Fipca.aviso(
-          null,
-          "Las contraseñas no coinciden.",
-          "error"
-        );
-        return;
-      }
 
       var rolSeleccionado = formulario.elements.rol.value;
       var requiereConfirmacion =

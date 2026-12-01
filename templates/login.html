@@ -55,13 +55,14 @@
 
       <div class="fipca-aviso" id="aviso" role="alert" aria-live="polite" hidden></div>
 
-      <form id="form-login" autocomplete="on">
+      <form id="form-login" autocomplete="on" novalidate>
         <div class="fipca-campo">
           <label class="fipca-campo__etiqueta" for="identificador">Usuario</label>
           <input
-            class="fipca-campo__control"
+            class="fipca-campo__control input-validar"
             id="identificador"
             name="identificador"
+            data-validacion="usuario"
             type="text"
             inputmode="text"
             autocomplete="username"
@@ -77,7 +78,7 @@
           <label class="fipca-campo__etiqueta" for="password">Contraseña</label>
           <div class="fipca-campo__con-boton">
             <input
-              class="fipca-campo__control"
+              class="fipca-campo__control input-validar"
               id="password"
               name="password"
               type="password"
@@ -123,5 +124,5 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="/static/js/login.js" defer></script>
+<script type="module" src="/static/js/login.js" defer></script>
 {% endblock %}

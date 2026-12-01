@@ -1,19 +1,24 @@
 // Objeto con las expresiones regulares y mensajes de validación para cada tipo de campo
 export const expresiones = {
     nombre: {
-        expresion: /^[A-ZÁÉÍÓÚÑ][a-záéíóúñA-ZÁÉÍÓÚÑ]{1,}(\s[A-ZÁÉÍÓÚÑa-záéíóúñ]{1,})*$/,
+        expresion: /^\p{L}[\p{L} .'-]*$/u,
         mensajeError:
-            "El nombre debe iniciar con mayúscula y tener al menos 2 letras por palabra.",
+            "Use letras y separe los nombres con espacios, guiones, puntos o apóstrofes.",
     },
     apellido: {
-        expresion: /^[A-ZÁÉÍÓÚÑ][a-záéíóúñA-ZÁÉÍÓÚÑ]{1,}(\s[A-ZÁÉÍÓÚÑa-záéíóúñ]{1,})*$/,
+        expresion: /^\p{L}[\p{L} .'-]*$/u,
         mensajeError:
-            "El apellido debe iniciar con mayúscula y contener solo letras.",
+            "Use letras y separe los apellidos con espacios, guiones, puntos o apóstrofes.",
     },
     usuario: {
-        expresion: /^[a-zA-Z0-9][a-zA-Z0-9._-]{2,48}[a-zA-Z0-9]$/,
+        expresion: /^(?!.*[._-]{2})[a-zA-Z0-9][a-zA-Z0-9._-]{2,48}[a-zA-Z0-9]$/,
         mensajeError:
             "El usuario debe tener entre 4 y 50 caracteres (letras, números, puntos o guiones).",
+    },
+    rolNombre: {
+        expresion: /^[a-z][a-z0-9_-]{1,49}$/,
+        mensajeError:
+            "Use de 2 a 50 caracteres: minúsculas, números, guiones o guiones bajos.",
     },
     password: {
         expresion: /^(?=.*[A-Za-z])(?=.*\d).{8,64}$/,
@@ -21,7 +26,7 @@ export const expresiones = {
             "La contraseña debe tener al menos 8 caracteres y combinar letras y números.",
     },
     passwordNew: {
-        expresion: /^(?=.*[A-Za-z])(?=.*\d).{8,64}$/,
+        expresion: /^(?=.*[A-Za-z])(?=.*\d).{8,128}$/,
         mensajeError:
             "La contraseña debe tener al menos 8 caracteres y combinar letras y números.",
     },
@@ -31,9 +36,9 @@ export const expresiones = {
             "Las contraseñas no coinciden o no cumplen con el formato requerido.",
     },
     cedula: {
-        expresion: /^([VEJPGvejpg]-?)?[0-9]{6,9}$/,
+        expresion: /^([VEJPG]-?)?[0-9]{5,9}$/i,
         mensajeError:
-            "La cédula debe contener entre 6 y 9 dígitos numéricos (ej: 12345678 o V-12345678).",
+            "La cédula debe contener entre 5 y 9 dígitos (ej.: 12345678 o V-12345678).",
     },
     rol: {
         expresion: /^[a-z][a-z0-9_-]{1,49}$/,
@@ -96,12 +101,18 @@ export const expresiones = {
  * Obtiene los elementos auxiliares de validación vinculados al campo (icono check, icono error, mensaje).
  */
 export function obtenerElementosCampo(input) {
-    const campoCustom = input.closest(".campo-custom") || input.parentElement;
+    const campoCustom =
+        input.closest(".campo-custom, .cuenta-campo, .fipca-campo") ||
+        input.parentElement;
     if (!campoCustom) return null;
 
     const pError =
+        (input.dataset.validationErrorId
+            ? document.getElementById(input.dataset.validationErrorId)
+            : null) ||
         campoCustom.querySelector(".p-error-validaciones") ||
-        campoCustom.querySelector("p");
+        campoCustom.querySelector("[data-validation-error]") ||
+        crearMensajeError(input, campoCustom);
     const check = campoCustom.querySelector(".check");
     const error = campoCustom.querySelector(".error");
 
@@ -111,6 +122,45 @@ export function obtenerElementosCampo(input) {
         check: check,
         error: error,
     };
+}
+
+function crearMensajeError(input, contenedor) {
+    const mensaje = document.createElement("p");
+    const id = (input.id || input.name || "campo") + "-error-validacion";
+    mensaje.className = "p-error-validaciones d-none";
+    mensaje.dataset.validationError = "true";
+    mensaje.id = id;
+    mensaje.setAttribute("aria-live", "polite");
+    contenedor.appendChild(mensaje);
+
+    const descripciones = (input.getAttribute("aria-describedby") || "")
+        .split(/\s+/)
+        .filter(Boolean);
+    if (!descripciones.includes(id)) {
+        descripciones.push(id);
+        input.setAttribute("aria-describedby", descripciones.join(" "));
+    }
+    return mensaje;
+}
+
+function mostrarError(elementos, input, mensaje) {
+    if (elementos.pError) {
+        elementos.pError.textContent = mensaje;
+        elementos.pError.classList.remove("d-none");
+        elementos.pError.hidden = false;
+    }
+    input.setAttribute("aria-invalid", "true");
+    actualizarEstadoInput(input, "incorrecto");
+    chulitoYX(elementos.check, elementos.error, "inValido");
+}
+
+function limpiarError(elementos, input) {
+    if (elementos.pError) {
+        elementos.pError.textContent = "";
+        elementos.pError.classList.add("d-none");
+        elementos.pError.hidden = true;
+    }
+    input.removeAttribute("aria-invalid");
 }
 
 /**
@@ -140,6 +190,8 @@ export function actualizarEstadoInput(input, estado) {
 
     input.classList.toggle("valido", esCorrecto);
     input.classList.toggle("invalido", esIncorrecto);
+    input.classList.toggle("is-valid", esCorrecto);
+    input.classList.toggle("is-invalid", esIncorrecto);
 
     if (input.parentElement) {
         input.parentElement.classList.toggle("valido", esCorrecto);
@@ -157,7 +209,6 @@ export function actualizarEstadoInput(input, estado) {
  * Valida un campo de tipo <select>.
  */
 export function validarSelect(select, elementos, campos, formulario, attExpresion) {
-    const { pError, check, error } = elementos;
     const valor = select.value ? select.value.trim() : "";
     const regDef = expresiones[attExpresion];
 
@@ -167,23 +218,18 @@ export function validarSelect(select, elementos, campos, formulario, attExpresio
         (regDef && !regDef.expresion.test(valor));
 
     if (esInvalido) {
-        if (pError) {
-            pError.textContent =
-                regDef && regDef.mensajeError
-                    ? regDef.mensajeError
-                    : "Por favor, seleccione una opción válida.";
-            pError.classList.remove("d-none");
-        }
-        chulitoYX(check, error, "inValido");
-        actualizarEstadoInput(select, "incorrecto");
+        mostrarError(
+            elementos,
+            select,
+            regDef && regDef.mensajeError
+                ? regDef.mensajeError
+                : "Por favor, seleccione una opción válida."
+        );
         if (campos) campos[select.name] = false;
         return false;
     } else {
-        if (pError) {
-            pError.textContent = "";
-            pError.classList.add("d-none");
-        }
-        chulitoYX(check, error, "valido");
+        limpiarError(elementos, select);
+        chulitoYX(elementos.check, elementos.error, "valido");
         actualizarEstadoInput(select, "correcto");
         if (campos) campos[select.name] = true;
         return true;
@@ -203,8 +249,10 @@ export function validarCampo(
     mensajeError,
     valorAValidar
 ) {
-    const { pError, check, error } = elementos;
-    const valor = (valorAValidar !== undefined ? valorAValidar : input.value || "").trim();
+    const valorOriginal =
+        valorAValidar !== undefined ? valorAValidar : input.value || "";
+    const valor =
+        input.type === "password" ? valorOriginal : valorOriginal.trim();
 
     // Caso especial: Confirmación de contraseña
     if (campo === "passwordConf") {
@@ -213,55 +261,34 @@ export function validarCampo(
 
         if (valor === "") {
             if (!input.required) {
-                if (pError) {
-                    pError.textContent = "";
-                    pError.classList.add("d-none");
-                }
+                limpiarError(elementos, input);
                 actualizarEstadoInput(input, "limpio");
-                chulitoYX(check, error, "vacio");
+                chulitoYX(elementos.check, elementos.error, "vacio");
                 if (campos) campos[campo] = true;
                 return true;
             }
 
-            if (pError) {
-                pError.textContent = "Por favor confirme la contraseña.";
-                pError.classList.remove("d-none");
-            }
-            actualizarEstadoInput(input, "incorrecto");
-            chulitoYX(check, error, "inValido");
+            mostrarError(elementos, input, "Por favor confirme la contraseña.");
             if (campos) campos[campo] = false;
             return false;
         }
 
         if (valor !== valorPassword) {
-            if (pError) {
-                pError.textContent = "Las contraseñas no coinciden.";
-                pError.classList.remove("d-none");
-            }
-            actualizarEstadoInput(input, "incorrecto");
-            chulitoYX(check, error, "inValido");
+            mostrarError(elementos, input, "Las contraseñas no coinciden.");
             if (campos) campos[campo] = false;
             return false;
         }
 
         if (expresion && !expresion.test(valor)) {
-            if (pError) {
-                pError.textContent = mensajeError;
-                pError.classList.remove("d-none");
-            }
-            actualizarEstadoInput(input, "incorrecto");
-            chulitoYX(check, error, "inValido");
+            mostrarError(elementos, input, mensajeError);
             if (campos) campos[campo] = false;
             return false;
         }
 
         // Si coincide y cumple formato
-        if (pError) {
-            pError.textContent = "";
-            pError.classList.add("d-none");
-        }
+        limpiarError(elementos, input);
         actualizarEstadoInput(input, "correcto");
-        chulitoYX(check, error, "valido");
+        chulitoYX(elementos.check, elementos.error, "valido");
         if (campos) campos[campo] = true;
         return true;
     }
@@ -269,22 +296,14 @@ export function validarCampo(
     // Si el campo está vacío
     if (valor === "") {
         if (input.required) {
-            if (pError) {
-                pError.textContent = "Este campo es obligatorio.";
-                pError.classList.remove("d-none");
-            }
-            actualizarEstadoInput(input, "incorrecto");
-            chulitoYX(check, error, "inValido");
+            mostrarError(elementos, input, "Este campo es obligatorio.");
             if (campos) campos[campo] = false;
             return false;
         } else {
             // Campo opcional vacío: estado limpio
-            if (pError) {
-                pError.textContent = "";
-                pError.classList.add("d-none");
-            }
+            limpiarError(elementos, input);
             actualizarEstadoInput(input, "limpio");
-            chulitoYX(check, error, "vacio");
+            chulitoYX(elementos.check, elementos.error, "vacio");
             if (campos) campos[campo] = true;
             return true;
         }
@@ -293,11 +312,8 @@ export function validarCampo(
     // Verificación contra la expresión regular
     if (expresion && expresion.test(valor)) {
         actualizarEstadoInput(input, "correcto");
-        if (pError) {
-            pError.textContent = "";
-            pError.classList.add("d-none");
-        }
-        chulitoYX(check, error, "valido");
+        limpiarError(elementos, input);
+        chulitoYX(elementos.check, elementos.error, "valido");
         if (campos) campos[campo] = true;
 
         // Si modificó 'password' y existe 'passwordConf' con datos, revalidar confirmación
@@ -309,12 +325,7 @@ export function validarCampo(
         }
         return true;
     } else {
-        actualizarEstadoInput(input, "incorrecto");
-        if (pError) {
-            pError.textContent = mensajeError;
-            pError.classList.remove("d-none");
-        }
-        chulitoYX(check, error, "inValido");
+        mostrarError(elementos, input, mensajeError);
         if (campos) campos[campo] = false;
         return false;
     }
@@ -330,35 +341,115 @@ export function validarUnInput(input, formulario, campos) {
     const elementos = obtenerElementosCampo(input);
     if (!elementos) return true;
 
+    const nombreRegla = input.dataset.validacion || nombreCampo;
+    const regDef = expresiones[nombreRegla];
+
     if (input.tagName === "SELECT") {
-        return validarSelect(input, elementos, campos, formulario, nombreCampo);
+        return validarSelect(input, elementos, campos, formulario, nombreRegla);
     }
 
-    const regDef = expresiones[nombreCampo];
-    if (!regDef) {
-        // Si no tiene expresión específica pero es required y está vacío
-        if (input.required && !input.value.trim()) {
-            if (elementos.pError) {
-                elementos.pError.textContent = "Este campo es obligatorio.";
-                elementos.pError.classList.remove("d-none");
-            }
-            actualizarEstadoInput(input, "incorrecto");
-            chulitoYX(elementos.check, elementos.error, "inValido");
+    const valor = input.type === "password" ? input.value : input.value.trim();
+    if (!valor) {
+        if (input.required) {
+            mostrarError(elementos, input, "Este campo es obligatorio.");
             if (campos) campos[nombreCampo] = false;
             return false;
         }
+        limpiarError(elementos, input);
+        actualizarEstadoInput(input, "limpio");
+        chulitoYX(elementos.check, elementos.error, "vacio");
+        if (campos) campos[nombreCampo] = true;
         return true;
     }
 
-    return validarCampo(
-        regDef.expresion,
-        input,
-        nombreCampo,
-        campos,
-        formulario,
-        elementos,
-        regDef.mensajeError
-    );
+    if (regDef && !regDef.expresion.test(valor)) {
+        mostrarError(elementos, input, regDef.mensajeError);
+        if (campos) campos[nombreCampo] = false;
+        return false;
+    }
+
+    const validez = input.validity;
+    let mensajeRestriccion = "";
+    if (validez.typeMismatch) {
+        mensajeRestriccion = "Revise el formato de este campo.";
+    } else if (validez.tooShort) {
+        mensajeRestriccion = "El contenido no alcanza la longitud mínima.";
+    } else if (validez.tooLong) {
+        mensajeRestriccion = "El contenido supera la longitud permitida.";
+    } else if (validez.patternMismatch) {
+        mensajeRestriccion =
+            input.dataset.mensajePattern || "Revise el formato de este campo.";
+    } else if (validez.rangeUnderflow || validez.rangeOverflow) {
+        mensajeRestriccion = "El valor está fuera del rango permitido.";
+    } else if (validez.badInput) {
+        mensajeRestriccion = "Ingrese un valor válido.";
+    }
+
+    if (mensajeRestriccion) {
+        mostrarError(elementos, input, mensajeRestriccion);
+        if (campos) campos[nombreCampo] = false;
+        return false;
+    }
+
+    const campoCoincidencia = input.dataset.matchField;
+    if (campoCoincidencia && formulario) {
+        const campoReferencia = Array.from(formulario.elements).find(
+            (control) => control.name === campoCoincidencia
+        );
+        if (campoReferencia && valor !== campoReferencia.value) {
+            mostrarError(
+                elementos,
+                input,
+                input.dataset.matchMessage || "Los valores no coinciden."
+            );
+            if (campos) campos[nombreCampo] = false;
+            return false;
+        }
+    }
+
+    const campoDiferente = input.dataset.differentField;
+    if (campoDiferente && formulario) {
+        const campoReferencia = Array.from(formulario.elements).find(
+            (control) => control.name === campoDiferente
+        );
+        if (campoReferencia && valor === campoReferencia.value) {
+            mostrarError(
+                elementos,
+                input,
+                input.dataset.differentMessage ||
+                    "Este valor debe ser diferente."
+            );
+            if (campos) campos[nombreCampo] = false;
+            return false;
+        }
+    }
+
+    const campoAnterior = input.dataset.afterField;
+    if (campoAnterior && formulario) {
+        const referencia = Array.from(formulario.elements).find(
+            (control) => control.name === campoAnterior
+        );
+        if (
+            referencia &&
+            referencia.value &&
+            input.value < referencia.value
+        ) {
+            mostrarError(
+                elementos,
+                input,
+                input.dataset.afterMessage ||
+                    "La fecha final debe ser igual o posterior a la inicial."
+            );
+            if (campos) campos[nombreCampo] = false;
+            return false;
+        }
+    }
+
+    limpiarError(elementos, input);
+    actualizarEstadoInput(input, "correcto");
+    chulitoYX(elementos.check, elementos.error, "valido");
+    if (campos) campos[nombreCampo] = true;
+    return true;
 }
 
 /**
@@ -369,7 +460,7 @@ export function limpiarValidacionFormulario(formulario, campos) {
     const inputs = formulario.querySelectorAll(".input-validar");
 
     inputs.forEach((input) => {
-        input.classList.remove("valido", "invalido");
+        input.classList.remove("valido", "invalido", "is-valid", "is-invalid");
         if (input.parentElement) {
             input.parentElement.classList.remove("valido", "invalido");
         }
@@ -383,6 +474,7 @@ export function limpiarValidacionFormulario(formulario, campos) {
                 elementos.pError.classList.add("d-none");
                 elementos.pError.textContent = "";
             }
+            input.removeAttribute("aria-invalid");
             chulitoYX(elementos.check, elementos.error, "vacio");
         }
 
@@ -411,23 +503,39 @@ export function inicializarValidacionFormulario(formulario) {
         };
 
         input.addEventListener("input", manejadorEvento);
-        input.addEventListener("keyup", manejadorEvento);
         input.addEventListener("blur", manejadorEvento);
 
         if (input.tagName === "SELECT") {
             input.addEventListener("change", manejadorEvento);
         }
+
+        input.addEventListener("input", function () {
+            inputs.forEach((dependiente) => {
+                if (
+                    dependiente.dataset.matchField === input.name ||
+                    dependiente.dataset.differentField === input.name ||
+                    dependiente.dataset.afterField === input.name
+                ) {
+                    if (dependiente.value) {
+                        validarUnInput(dependiente, formulario, campos);
+                    }
+                }
+            });
+        });
     });
 
     // Función verificadora completa (ejecutada antes de submit)
     const verificar = function verificarFormulario() {
         let todosValidos = true;
+        let primerInvalido = null;
         inputs.forEach((input) => {
             const esValido = validarUnInput(input, formulario, campos);
             if (!esValido) {
                 todosValidos = false;
+                if (!primerInvalido) primerInvalido = input;
             }
         });
+        if (primerInvalido) primerInvalido.focus();
         return todosValidos;
     };
 
