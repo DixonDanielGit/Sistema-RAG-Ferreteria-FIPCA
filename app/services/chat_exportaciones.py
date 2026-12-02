@@ -99,7 +99,7 @@ def _generar_excel_catalogo() -> ArchivoExcelChat:
                 producto["marca"],
                 existencia,
                 "Registrada" if existencia is not None else "Sin fila",
-                producto["categoria"],
+                producto.get("categoria", ""),
             ]
         )
 
@@ -158,7 +158,7 @@ def _generar_excel_catalogo_filtrado(pregunta: str) -> ArchivoExcelChat:
             [
                 producto["codigo"],
                 producto["nombre"],
-                producto["categoria"],
+                producto.get("categoria", ""),
                 producto["marca"],
                 existencia,
                 "Registrada" if existencia is not None else "Sin fila",
@@ -237,7 +237,7 @@ def _generar_excel_ranking_existencias(
                 producto["codigo"],
                 producto["nombre"],
                 producto["marca"],
-                producto["categoria"],
+                producto.get("categoria", ""),
                 producto["stock"],
             ]
         )
@@ -366,7 +366,7 @@ def _generar_excel_productos_vendidos_periodo(
             [
                 producto["codigo"],
                 producto["nombre"],
-                producto["categoria"],
+                producto.get("categoria", ""),
                 producto["marca"],
                 producto["unidades_netas_vendidas"],
                 existencia,

@@ -49,7 +49,9 @@ y se compartirá con los usuarios de la red local; esa PC se conectará al
 servidor de ventas mediante la misma red Wi-Fi de la empresa. Antes de consultar
 datos se deben confirmar el motor y esquema de la base, la conectividad y el
 acceso de solo lectura. No se contempla un VPS ni un túnel VPN en la topología
-actual.
+actual. **Estado:** la conexión ya opera sobre una copia DBISAM de solo lectura
+con la misma estructura que la base real; al cierre bastará con apuntar
+`DBISAM_DATA_PATH` al directorio `Data` definitivo y recrear la API.
 
 **MVP al cierre de la semana 4:** un usuario autenticado sube un catálogo de
 proveedores, el ETL local extrae y normaliza los registros con los parsers de
@@ -407,21 +409,31 @@ pendientes.
 > **Arquitectura prevista:** interfaz de chat y endpoints en la API FastAPI
 > existente, ejecutada en Docker en la PC anfitriona. Un servicio interno de la
 > aplicación normaliza la pregunta, detecta intents mediante reglas
-> deterministas y ejecuta únicamente consultas SQL predefinidas y parametrizadas
-> contra la base de ventas, usando una conexión separada de solo lectura por la
-> Wi-Fi de la empresa. El alcance inicial es de 15-20 intents y alrededor de 25
-> variantes de redacción en total. No se crea un microservicio independiente ni
-> se utilizan modelos de lenguaje (LLM) o servicios de IA en tiempo real.
+> deterministas y ejecuta únicamente consultas predefinidas de solo lectura
+> contra la base de ventas, usando una conexión separada por la Wi-Fi de la
+> empresa. El alcance inicial es de 15-20 intents y alrededor de 25 variantes
+> de redacción en total. No se crea un microservicio independiente ni se
+> utilizan modelos de lenguaje (LLM) o servicios de IA en tiempo real.
+>
+> **Estado al 02/12/2026:** la Fase 2 opera sobre una copia DBISAM de solo
+> lectura montada en `/dbisam` mediante `DBISAM_DATA_PATH`. El motor de ventas
+> no es SQL: el lector local interpreta los archivos `.dat` y no requiere ODBC
+> ni credenciales de base de datos. La copia validada conserva exactamente la
+> misma estructura que la base real del sistema de ventas; al terminar, basta
+> con cambiar `DBISAM_DATA_PATH` al directorio `Data` definitivo, mantenerlo
+> en solo lectura y recrear la API (`docker compose ... up -d --force-recreate
+> api`). Quedan pendientes la medición de latencia de los reportes y el Acta de
+> la Fase 2.
 
 - [x] Crear la interfaz del chat en la aplicación existente, con estados
   inicial, cargando, respuesta, sin resultados y error; incluir el panel visual
   de conversaciones por usuario y mantener autenticación, permisos, protección
   CSRF, temas y tour. (Preparar la experiencia de conversación y los controles
   para el flujo de demostración.)
-  **Evidencia:** `/chat` muestra preguntas de ejemplo, compositor y panel
-  de ejemplo, compositor y panel de conversaciones por usuario. El panel carga
-  y crea conversaciones; las consultas de demostración se guardan como
-  mensajes, sin consultar el sistema de ventas real.
+  **Evidencia:** `/chat` muestra preguntas de ejemplo, compositor y panel de
+  conversaciones por usuario. El panel carga y crea conversaciones; las
+  consultas se guardan como mensajes y hoy se resuelven contra la copia DBISAM
+  de solo lectura.
 - [x] Migrar los gráficos estadísticos existentes del chat y del Dashboard a
   Chart.js 4.5.1 servido localmente, con tooltips, leyendas interactivas,
   adaptación al tema y tablas accesibles; conservar la generación del PDF en
@@ -446,18 +458,22 @@ pendientes.
   (Probar interfaz, intents, endpoint y persistencia antes de conectar la base
   real.)
   **Evidencia:** `/api/v1/chat/conversaciones/{id}/consultar` resuelve consultas
-  de stock, ventas y métricas mediante 19 intents y 27 frases de prueba desde
-  `app/data/chat_inventario_demo.json`; guarda ambos mensajes y etiqueta las
-  respuestas como datos ficticios. Este prototipo no representa el inventario
-  real y no sustituye la conexión de solo lectura pendiente.
+  de stock, ventas y métricas mediante reglas deterministas, guarda ambos
+  mensajes y conserva la conversación por usuario. El flujo demostrativo inicial
+  fue sustituido por la conexión DBISAM de solo lectura descrita más abajo.
 - [x] Levantar y aprobar los requisitos de conexión: servidor y dirección en
   la red Wi-Fi, motor y versión de base de datos, esquema, usuario de solo
   lectura, 15-20 preguntas/intents prioritarios, alrededor de 25 variantes de
   redacción y criterios de aceptación. Confirmar con el cliente si las 25
   variantes son totales o por intent. (Reunir los datos y permisos necesarios
   antes de consultar la base.)
-- [ ] Documentar el esquema de la base de datos del sistema de ventas.
+- [x] Documentar el esquema de la base de datos del sistema de ventas.
   (Registrar las tablas, columnas y relaciones disponibles.)
+  — `docs/dbisam.md` registra las tablas y campos usados (`Sinventario`,
+  `SinvDep`, `Sdepositos`, `SFixed`, `SOperacionInv`, `SDetalleVenta`,
+  `Anulaciones`), sus tipos, conteos y las relaciones comprobadas. El validador
+  `scripts/validar_dbisam_copia.py` contrasta estructura, índices presentes y
+  agregados de integridad sin exponer registros.
 - [x] Verificar la conectividad por la Wi-Fi de la empresa y configurar el
   acceso de solo lectura desde la PC anfitriona; coordinar con el responsable
   de red si existen reglas de firewall o segmentación. (Conectar por la red
@@ -466,6 +482,10 @@ pendientes.
   interno de lectura con pool/conexión independiente y credenciales de solo
   lectura. (Consultar el sistema de ventas sin desplegar otro servicio ni
   modificar la base original.)
+  — `/api/v1/chat/conversaciones/{id}/consultar` y `/api/v1/estadisticas-ventas`
+  usan el lector DBISAM local (`app/services/dbisam_lector.py`). La copia se
+  monta con `read_only` en `/dbisam`; al no ser SQL, no requiere usuario ni
+  credenciales de base de datos, solo la ruta de los archivos.
 - [x] Implementar normalización de texto y detección determinista de intents
   mediante reglas/regex; spaCy y NLTK no son requisitos para este alcance.
   (Reconocer ventas, stock y métricas sin generar SQL desde la pregunta.)
@@ -475,25 +495,59 @@ pendientes.
 - [x] Crear un catálogo cerrado inicial de 15-20 intents con alrededor de 25
   variantes de redacción en total. (Cubrir preguntas de stock, ventas y
   resumen del inventario con frases frecuentes.)
-  **Evidencia:** 19 intents definidos y 27 frases de prueba en
-  `tests/unit/test_chat_demo.py`.
-- [x] Asociar cada intent con consultas SQL parametrizadas, solo después de
-  aprobar el esquema real del sistema de ventas. (No generar ni aceptar SQL a
-  partir del texto libre del usuario.)
-- [ ] Implementar extractor de entidades para fechas, productos y montos.
+  **Evidencia:** 30 intents definidos en `app/services/chat_intents.py` y 47
+  frases de prueba en `tests/unit/test_chat_consultas.py`, además de las
+  variantes de período y ranking de `tests/unit/test_chat_ventas.py`.
+- [x] Asociar cada intent con consultas predefinidas y de solo lectura, solo
+  después de aprobar el esquema real del sistema de ventas. (No generar ni
+  aceptar consultas a partir del texto libre del usuario.)
+  — El motor es DBISAM, no SQL: cada intent resuelve tablas y campos concretos
+  mediante `app/services/dbisam_lector.py` (lectura binaria de `.dat`) y
+  `app/services/chat_dbisam.py`; no hay SQL dinámico ni escritura sobre la
+  copia. `test_chat_consultas.py` verifica que una pregunta no reconocida no
+  ejecute consultas y `test_chat_dbisam.py` comprueba el fallo explícito si la
+  copia no está montada.
+- [x] Implementar extractor de entidades para fechas, productos y montos.
   (Convertir expresiones acordadas como "mes pasado" o "primer trimestre" en
   parámetros tipados; implementar solo las entidades necesarias por intent.)
-- [ ] Generar respuestas con plantillas de texto y estadísticas.
+  — Fechas relativas y absolutas, ventanas móviles y rangos en
+  `obtener_rango_periodo_ventas`; productos por nombre o código
+  (`_buscar_producto`, `_buscar_productos_mencionados`); límites de ranking y
+  rangos de existencia en `chat_intents.py`. Los montos se formatean en las
+  respuestas; no existe un intent que filtre por monto, por lo que no se añadió
+  una entidad que ningún flujo use.
+- [x] Generar respuestas con plantillas de texto y estadísticas.
   (Describir los resultados SQL de forma legible para el usuario.)
+  — `_responder_ventas` y `_responder_intent` redactan respuestas breves con
+  totales, unidades, rankings y período; `stats` y `chat_exportaciones`
+  preparan los datos de los informes. Las respuestas aclaran la fuente DBISAM,
+  el período consultado y que el total neto no equivale al dinero cobrado.
 - [x] Implementar reportes de ventas a partir de la conexión.
   (Mostrar cómo se han vendido los productos en períodos específicos.)
-- [ ] Mostrar stock real contrastado con el inventario del sistema.
+  — Chat y módulo `/estadisticas-ventas` consultan `SOperacionInv` y
+  `SDetalleVenta`; incluyen resumen, evolución, rankings y descarga XLSX.
+- [x] Mostrar stock real contrastado con el inventario del sistema.
   (Comparar las existencias registradas con las del punto de venta.)
-- [ ] Implementar métricas comerciales y tablero de indicadores.
+  — El stock proviene de `SinvDep` en la copia DBISAM de solo lectura; el
+  Dashboard y el chat excluyen productos sin fila (no los asumen en cero) y
+  rechazan consolidar varios depósitos. La copia validada replica la estructura
+  real, por lo que el único cambio pendiente es apuntar `DBISAM_DATA_PATH` al
+  directorio `Data` de producción. La semántica contable de estados y totales
+  debe seguir contrastándose con A2 antes de publicarlos como cifras oficiales.
+- [x] Implementar métricas comerciales y tablero de indicadores.
   (Resumir el desempeño del negocio en pantalla.)
+  — `/dashboard` muestra indicadores del catálogo, existencias por depósito y
+  categoría, gráficos y actividad de cargas; `/estadisticas-ventas` agrega
+  resumen del período, evolución y rankings de más/menos vendidos, con
+  preferencia de período por cuenta y exportación XLSX.
 - [ ] Probar permisos, latencia y trazabilidad de los reportes.
   (Comprobar que solo las personas autorizadas vean los reportes y que las
   consultas no afecten la velocidad del buscador.)
+  — **Parcial:** permisos cubiertos por `test_api_estadisticas_ventas.py`,
+  `test_web_estadisticas_ventas.py` y las pruebas de capacidades; trazabilidad
+  cubierta por los registros de bitácora del chat y de las descargas XLSX
+  (`test_api_chat.py`, `test_bitacora_api.py`). Falta documentar una medición
+  de latencia de las consultas del chat y de los reportes DBISAM.
 - [ ] **Entregable:** Acta de la Fase 2 con los reportes operativos y
   aceptación del cliente. (Documento que registra la entrega de este módulo
   una vez implementado, validado y aceptado.)

@@ -370,8 +370,13 @@ PALABRAS_CLAVE = frozenset(
         "mes",
         "semana",
         "pasada",
+        "pasadas",
+        "pasado",
+        "pasados",
         "anterior",
         "previo",
+        "ultima",
+        "ultimas",
         "ultimo",
         "ultimos",
         "dias",
@@ -914,6 +919,10 @@ def detectar(
             continue
         if intent.clave in {"ventas_periodo", "transacciones_periodo"} and (
             _coincide(consulta, r"\b(hoy|dia de hoy|mes|mensual)\b")
+        ):
+            continue
+        if intent.clave == "ventas_periodo" and _coincide(
+            consulta, *PATRONES_POR_INTENT["transacciones_periodo"]
         ):
             continue
         if _coincide(consulta, *intent.patrones):

@@ -55,7 +55,7 @@ def test_responde_ventas_de_hoy_con_total_neto_y_periodo_validado(
     assert "Bs. 1.234,50 de total neto facturado" in respuesta["respuesta"]
     assert "3 ventas válidas" in respuesta["respuesta"]
     assert "no equivale al dinero cobrado" in respuesta["respuesta"]
-    assert "2026-04-10 a 2026-04-10" in respuesta["respuesta"]
+    assert "Durante hoy" in respuesta["respuesta"]
     assert "Datos consultados: ventas del período consultado." in respuesta[
         "respuesta"
     ]
@@ -88,7 +88,7 @@ def test_responde_ventas_de_ayer_con_fecha_local_y_total_neto(
     respuesta = chat_dbisam.responder("¿Cuánto se vendió ayer?")
 
     assert respuesta["intencion"] == "ventas_periodo"
-    assert "durante ayer" in respuesta["respuesta"]
+    assert "Durante ayer" in respuesta["respuesta"]
     assert "Bs. 1.234,50 de total neto facturado" in respuesta["respuesta"]
     assert "12 unidades netas" in respuesta["respuesta"]
     assert "no equivale al dinero cobrado" in respuesta["respuesta"]
