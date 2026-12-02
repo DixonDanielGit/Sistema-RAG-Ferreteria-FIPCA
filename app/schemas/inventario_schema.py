@@ -159,6 +159,14 @@ class SegmentoExistenciasDashboard(BaseModel):
     unidades: float = Field(ge=0)
 
 
+class CategoriaExistenciasDashboard(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    nombre: str
+    unidades: float
+    referencias: int = Field(ge=0)
+
+
 class ResumenDashboardDBISAM(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -168,6 +176,7 @@ class ResumenDashboardDBISAM(BaseModel):
     unidades_registradas: float
     unidades_positivas_registradas: float = Field(ge=0)
     productos_mayor_existencia: list[SegmentoExistenciasDashboard]
+    existencias_por_categoria: list[CategoriaExistenciasDashboard]
     deposito: str | None
     fuente: str
     corte: str

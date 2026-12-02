@@ -154,6 +154,15 @@
       esas operaciones. “Productos sin ventas” cuenta referencias con cero o
       menos unidades netas en el período.
     </p>
+    <div class="reporte-descarga">
+      <button class="btn-fipca btn-fipca--fantasma"
+              data-descarga-seccion="resumen" type="button" disabled
+              aria-label="Descargar resumen de ventas en Excel">
+        Descargar
+      </button>
+      <p class="dashboard__estado reporte-descarga__estado"
+         data-descarga-estado role="status" aria-live="polite" hidden></p>
+    </div>
   </section>
 
   <section class="cuenta-seccion ventas__seccion"
@@ -176,6 +185,15 @@
     <p class="ventas__vacio" id="ventas-vacio" hidden>
       No hay ventas con detalle para las fechas seleccionadas.
     </p>
+    <div class="reporte-descarga">
+      <button class="btn-fipca btn-fipca--fantasma"
+              data-descarga-seccion="evolucion" type="button" disabled
+              aria-label="Descargar evolución de ventas en Excel">
+        Descargar
+      </button>
+      <p class="dashboard__estado reporte-descarga__estado"
+         data-descarga-estado role="status" aria-live="polite" hidden></p>
+    </div>
   </section>
 
   <p class="ventas__ranking-descripcion">
@@ -203,6 +221,15 @@
       <p class="ventas__pastel-vacio" id="ventas-mas-vacio" hidden>
         No hay productos con unidades netas positivas para mostrar en este período.
       </p>
+      <div class="reporte-descarga">
+        <button class="btn-fipca btn-fipca--fantasma"
+                data-descarga-seccion="mas_vendidos" type="button" disabled
+                aria-label="Descargar los cinco productos más vendidos en Excel">
+          Descargar
+        </button>
+        <p class="dashboard__estado reporte-descarga__estado"
+           data-descarga-estado role="status" aria-live="polite" hidden></p>
+      </div>
     </section>
     <section class="cuenta-seccion ventas__seccion"
              aria-labelledby="ventas-menos-titulo">
@@ -224,6 +251,15 @@
       <p class="ventas__pastel-vacio" id="ventas-menos-vacio" hidden>
         No hay productos con unidades netas positivas para mostrar en este período.
       </p>
+      <div class="reporte-descarga">
+        <button class="btn-fipca btn-fipca--fantasma"
+                data-descarga-seccion="menos_vendidos" type="button" disabled
+                aria-label="Descargar los cinco productos menos vendidos en Excel">
+          Descargar
+        </button>
+        <p class="dashboard__estado reporte-descarga__estado"
+           data-descarga-estado role="status" aria-live="polite" hidden></p>
+      </div>
     </section>
   </div>
 
@@ -239,5 +275,5 @@
 {% block scripts %}
 <script src="/static/vendor/chart.umd.min.js" defer></script>
 <script src="/static/js/graficas.js?v={{ version }}" defer></script>
-<script type="module" src="/static/js/estadisticas_ventas.js?v={{ version }}" defer></script>
+<script type="module" src="/static/js/estadisticas_ventas.js?v={{ version }}&amp;rev=estadisticas-reporte-excel-2" defer></script>
 {% endblock %}

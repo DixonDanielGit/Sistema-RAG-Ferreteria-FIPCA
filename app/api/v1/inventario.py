@@ -59,7 +59,7 @@ from app.schemas.inventario_schema import (
     SolicitudObservacionCatalogo,
     SolicitudObservacionProducto,
 )
-from app.services import chat_dbisam, visor_service
+from app.services import chat_dbisam, reportes_excel, visor_service
 from app.services.etl import service as etl_service
 
 router = APIRouter(prefix="/inventario", tags=["Inventario"])
@@ -144,6 +144,39 @@ def resumen_dashboard(
     resumen = inventario_model.obtener_resumen_dashboard(dias=30)
     resumen["cargas_recientes"] = inventario_model.listar_archivos(limite=5)
     return resumen
+
+
+@router.get(
+    "/dashboard/xlsx",
+    summary="Descargar una sección estadística del Dashboard en Excel",
+)
+def descargar_reporte_dashboard(
+    request: Request,
+    seccion: reportes_excel.TipoReporteDashboard = Query(
+        ..., description="Sección estadística que se exportará"
+    ),
+    usuario: dict[str, Any] = Depends(usuario_actual),
+) -> Response:
+    try:
+        archivo = reportes_excel.generar_excel_dashboard(seccion)
+    except chat_dbisam.FuenteDBISAMNoDisponible as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    registrar_evento(
+        request,
+        "descargo una sección del Dashboard en Excel",
+        id_usuario=usuario["id"],
+        detalle={"seccion": seccion, "filas": archivo.filas},
+    )
+    return Response(
+        content=archivo.contenido,
+        media_type=reportes_excel.TIPO_XLSX,
+        headers={
+            "Content-Disposition": f'attachment; filename="{archivo.nombre}"'
+        },
+    )
 
 
 @router.get(

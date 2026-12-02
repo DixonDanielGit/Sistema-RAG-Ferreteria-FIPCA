@@ -1,5 +1,7 @@
 from datetime import date
 
+import pytest
+
 from app.services import chat_dbisam, estadisticas_ventas
 
 
@@ -125,6 +127,12 @@ def test_tolera_errores_en_consultas_de_ventas_sin_mencionarlos(
         ),
         ("Ventas el mes pasado", date(2026, 3, 1), date(2026, 3, 31), "el mes pasado"),
         (
+            "Ventas este año",
+            date(2026, 1, 1),
+            date(2026, 4, 10),
+            "este año",
+        ),
+        (
             "Ventas de los últimos 7 días",
             date(2026, 4, 4),
             date(2026, 4, 10),
@@ -208,6 +216,57 @@ def test_responde_unidades_del_producto_en_el_mes_actual(
     assert "Martillo (A-1) registra 8 unidades netas" in respuesta["respuesta"]
     assert "durante este mes" in respuesta["respuesta"]
     assert llamada["desde"] == date(2026, 4, 1)
+    assert llamada["hasta"] == date(2026, 4, 10)
+
+
+def test_responde_unidades_del_codigo_en_el_ano_actual(
+    monkeypatch, datos_chat_dbisam
+):
+    datos_chat_dbisam["productos"].append(
+        {
+            "codigo": "0T5-04080",
+            "nombre": "Producto codificado",
+            "categoria": "Herramientas",
+            "marca": "",
+            "stock": 4.0,
+        }
+    )
+    ventas = _datos_ventas()
+    ventas["productos"] = ventas["productos"] + [
+        {
+            "codigo": "0T5-04080",
+            "nombre": "Producto codificado",
+            "unidades_netas": 16.0,
+        }
+    ]
+    llamada = _preparar_consulta(monkeypatch, ventas)
+
+    respuesta = chat_dbisam.responder(
+        "¿Cuántas unidades se vendieron del 0T5-04080 este año?"
+    )
+
+    assert respuesta["intencion"] == "ventas_producto_periodo"
+    assert "Producto codificado (0T5-04080) registra 16 unidades netas" in (
+        respuesta["respuesta"]
+    )
+    assert llamada["desde"] == date(2026, 1, 1)
+    assert llamada["hasta"] == date(2026, 4, 10)
+
+
+def test_responde_y_exporta_unidades_de_varios_productos(
+    monkeypatch, datos_chat_dbisam
+):
+    llamada = _preparar_consulta(monkeypatch, _datos_ventas())
+
+    respuesta = chat_dbisam.responder(
+        "¿Cuántas unidades se vendieron de estos productos A-1, B-2 este año?"
+    )
+
+    assert respuesta["intencion"] == "productos_vendidos_periodo"
+    assert "11 unidades netas" in respuesta["respuesta"]
+    assert "2 productos seleccionados" in respuesta["respuesta"]
+    assert respuesta["exportacion_disponible"] is True
+    assert llamada["desde"] == date(2026, 1, 1)
     assert llamada["hasta"] == date(2026, 4, 10)
 
 

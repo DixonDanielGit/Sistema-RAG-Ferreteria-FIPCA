@@ -10,19 +10,19 @@ def datos_chat_dbisam(monkeypatch, tmp_path):
             {
                 "FI_CODIGO": "A-1",
                 "FI_DESCRIPCION": "Martillo",
-                "FI_CATEGORIA": "Herramientas",
+                "FI_CATEGORIA": "02",
                 "FI_MARCA": "FuerzaPro",
             },
             {
                 "FI_CODIGO": "B-2",
                 "FI_DESCRIPCION": "Taladro",
-                "FI_CATEGORIA": "Herramientas",
+                "FI_CATEGORIA": "02",
                 "FI_MARCA": "FuerzaPro",
             },
             {
                 "FI_CODIGO": "C-3",
                 "FI_DESCRIPCION": "Cinta",
-                "FI_CATEGORIA": "Adhesivos",
+                "FI_CATEGORIA": "03",
                 "FI_MARCA": "OtraMarca",
             },
         ],
@@ -37,6 +37,10 @@ def datos_chat_dbisam(monkeypatch, tmp_path):
                 "FT_CODIGODEPOSITO": "01",
                 "FT_EXISTENCIA": 0.0,
             },
+        ],
+        "Scategoria.dat": [
+            {"FD_CODIGO": "02", "FD_DESCRIPCION": "Herramientas"},
+            {"FD_CODIGO": "03", "FD_DESCRIPCION": "Adhesivos"},
         ],
     }
 

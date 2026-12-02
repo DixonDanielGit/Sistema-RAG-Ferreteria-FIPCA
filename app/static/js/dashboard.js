@@ -8,6 +8,7 @@
   var numero = new Intl.NumberFormat("es-VE");
   var grafica = document.getElementById("dashboard-grafica");
   var graficaActividad = null;
+  var graficaExistenciasCategoria = null;
   var graficaContenedor = document.getElementById("dashboard-grafica-contenedor");
   var graficaEstado = document.getElementById("dashboard-grafica-estado");
   var graficaVacia = document.getElementById("dashboard-grafica-vacia");
@@ -315,27 +316,157 @@
       "Gráfico de existencias por producto"
     );
 
-    var cobertura = [
-      {
-        nombre: "Con fila de existencia",
-        valor: Number(resumen.productos_con_existencia),
+    mostrarExistenciasPorCategoria(resumen);
+  }
+
+  function mostrarExistenciasPorCategoria(resumen) {
+    var canvas = document.getElementById("dashboard-db-categorias-grafica");
+    var contenedor = document.getElementById(
+      "dashboard-db-categorias-contenedor"
+    );
+    var vacio = document.getElementById("dashboard-db-categorias-vacio");
+    var figura = canvas && canvas.closest("figure");
+    if (!canvas || !contenedor || !vacio || !figura) {
+      throw new Error(
+        "La vista de categorías está desactualizada. Recargue la página."
+      );
+    }
+
+    var tablaAnterior = figura.querySelector(".fipca-grafica-datos");
+    if (tablaAnterior) tablaAnterior.remove();
+    if (graficaExistenciasCategoria) {
+      window.FipcaGraficas.destruir(graficaExistenciasCategoria);
+      graficaExistenciasCategoria = null;
+    }
+
+    var categorias = resumen.existencias_por_categoria;
+    if (!Array.isArray(categorias)) {
+      throw new Error(
+        "No se recibieron las existencias agrupadas por categoría."
+      );
+    }
+    if (!categorias.length) {
+      contenedor.hidden = true;
+      vacio.hidden = false;
+      return;
+    }
+
+    var datos = categorias.map(function (categoria) {
+      var unidades = Number(categoria.unidades);
+      var referencias = Number(categoria.referencias);
+      if (
+        !categoria.nombre ||
+        !Number.isFinite(unidades) ||
+        !Number.isInteger(referencias) ||
+        referencias < 0
+      ) {
+        throw new Error(
+          "El desglose de existencias por categoría contiene datos inválidos."
+        );
+      }
+      return {
+        nombre: categoria.nombre,
+        unidades: unidades,
+        referencias: referencias,
+      };
+    });
+
+    var visibles = datos.slice(0, 7);
+    if (datos.length > 7) {
+      var otras = datos.slice(7).reduce(
+        function (acumulado, categoria) {
+          acumulado.unidades += categoria.unidades;
+          acumulado.referencias += categoria.referencias;
+          return acumulado;
+        },
+        { nombre: "Otras categorías", unidades: 0, referencias: 0 }
+      );
+      visibles.push(otras);
+    }
+
+    var etiquetas = visibles.map(function (categoria) {
+      return categoria.nombre;
+    });
+    var valores = visibles.map(function (categoria) {
+      return categoria.unidades;
+    });
+    var colores = visibles.map(function (_categoria, indice) {
+      return window.FipcaGraficas.color(indice);
+    });
+    contenedor.hidden = false;
+    vacio.hidden = true;
+    graficaExistenciasCategoria = window.FipcaGraficas.crear(canvas, {
+      type: "bar",
+      data: {
+        labels: etiquetas,
+        datasets: [
+          {
+            label: "Unidades registradas",
+            data: valores,
+            backgroundColor: colores,
+            borderRadius: 3,
+            maxBarThickness: 26,
+          },
+        ],
       },
-      {
-        nombre: "Sin fila de existencia",
-        valor: Number(resumen.productos_sin_fila_existencia),
+      options: {
+        indexAxis: "y",
+        responsive: true,
+        maintainAspectRatio: false,
+        interaction: { mode: "index", intersect: false },
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            callbacks: {
+              label: function (contexto) {
+                return (
+                  numeroExistencias.format(Number(contexto.raw)) +
+                  " unidades registradas"
+                );
+              },
+              afterLabel: function (contexto) {
+                return (
+                  numero.format(visibles[contexto.dataIndex].referencias) +
+                  " referencias con existencia"
+                );
+              },
+            },
+          },
+        },
+        scales: {
+          x: {
+            beginAtZero: true,
+            ticks: {
+              callback: function (valor) {
+                return numeroExistencias.format(Number(valor));
+              },
+            },
+          },
+          y: {
+            grid: { display: false },
+            ticks: {
+              callback: function (valor) {
+                var etiqueta = this.getLabelForValue(valor);
+                return etiqueta.length > 32
+                  ? etiqueta.slice(0, 29) + "…"
+                  : etiqueta;
+              },
+            },
+          },
+        },
       },
-    ];
-    var totalProductos = Number(resumen.productos_catalogo);
-    document.getElementById("dashboard-db-cobertura-centro").textContent =
-      numero.format(totalProductos);
-    dibujarGrafico(
-      document.getElementById("dashboard-db-cobertura-pastel"),
-      document.getElementById("dashboard-db-cobertura-leyenda"),
-      document.getElementById("dashboard-db-cobertura-vacio"),
-      cobertura,
-      totalProductos,
-      "productos",
-      "Gráfico de cobertura del registro"
+    });
+    window.FipcaGraficas.agregarTabla(
+      figura,
+      "Existencias registradas por categoría",
+      ["Categoría", "Unidades registradas", "Referencias con existencia"],
+      visibles.map(function (categoria) {
+        return [
+          categoria.nombre,
+          numeroExistencias.format(categoria.unidades),
+          numero.format(categoria.referencias),
+        ];
+      })
     );
   }
   async function cargarInventarioDBISAM() {
@@ -362,6 +493,7 @@
           ? mostrarFecha(resumen.fecha_actualizacion, true)
           : "No informada por la copia DBISAM";
       inventarioMetricas.hidden = false;
+      document.getElementById("dashboard-descarga-inventario").hidden = false;
       inventarioMetadatos.hidden = false;
       inventarioGraficas.hidden = false;
       inventarioEstado.hidden = true;
@@ -396,6 +528,36 @@
   }
 
   document.addEventListener("click", prepararNavegacionParaAyuda, true);
+  async function descargarReporteExcel(evento) {
+    var origen = evento.target instanceof Element ? evento.target : null;
+    var boton = origen
+      ? origen.closest("button[data-descarga-seccion]")
+      : null;
+    if (!boton || !raiz.contains(boton)) return;
+    var estado = boton.parentElement.querySelector("[data-descarga-estado]");
+    if (!estado) return;
+
+    var seccion = boton.dataset.descargaSeccion;
+    var parametros = new URLSearchParams({ seccion: seccion });
+    boton.disabled = true;
+    boton.setAttribute("aria-busy", "true");
+    estado.hidden = false;
+    estado.textContent = "Preparando el archivo Excel…";
+    try {
+      await window.Fipca.descargarXlsx(
+        "/api/v1/inventario/dashboard/xlsx?" + parametros.toString(),
+        "reporte-dashboard-" + seccion + ".xlsx"
+      );
+      estado.textContent = "Descarga iniciada.";
+    } catch (error) {
+      estado.textContent = "No se pudo descargar. " + error.message;
+    } finally {
+      boton.disabled = false;
+      boton.removeAttribute("aria-busy");
+    }
+  }
+
+  raiz.addEventListener("click", descargarReporteExcel);
   cargar();
   cargarInventarioDBISAM();
 })();

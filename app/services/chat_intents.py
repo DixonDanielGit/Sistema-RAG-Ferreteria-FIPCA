@@ -40,6 +40,7 @@ class DeteccionIntent:
     limite: int | None = None
     stock_minimo: float | None = None
     stock_maximo: float | None = None
+    productos: tuple[dict[str, Any], ...] = ()
 
 
 # Reglas deterministas para consultas de catálogo, existencias y ventas.
@@ -227,7 +228,7 @@ CATALOGO_INTENTS = (
             r"\b(cuantas?)\b.*\b(unidades)\b.*\b(vend\w*|ventas?)\b",
             r"(?=.*\b(vend\w*|ventas?|factur\w*|recaud\w*)\b)"
             r"(?=.*\b(hoy|ayer|anteayer|dia anterior|dia previo|semana|mes|"
-            r"ultimos|ultimo|dias|"
+            r"ano|anos|ultimos|ultimo|dias|"
             r"\d{1,2}\s+\d{1,2}\s+\d{4}|\d{4}\s+\d{1,2}\s+\d{1,2}|"
             r"enero|febrero|marzo|abril|mayo|junio|julio|agosto|"
             r"septiembre|octubre|noviembre|diciembre)\b).+",
@@ -558,6 +559,7 @@ def _menciona_periodo(consulta: str) -> bool:
     return _coincide(
         consulta,
         r"\b(hoy|ayer|anteayer|semana|mes|ultimos|ultimo|dias)\b",
+        r"\b(este ano|ano actual|ano en curso)\b",
         r"\b(dia anterior|dia previo)\b",
         r"\b\d{1,2}\s+\d{1,2}\s+\d{4}\b",
         r"\b\d{4}\s+\d{1,2}\s+\d{1,2}\b",
@@ -663,6 +665,27 @@ def _buscar_producto(
     return coincidencias[0] if len(coincidencias) == 1 else None
 
 
+def _buscar_productos_mencionados(
+    pregunta: str, productos: list[dict[str, Any]]
+) -> tuple[dict[str, Any], ...]:
+    consulta = normalizar(pregunta)
+    coincidencias = [
+        producto
+        for producto in productos
+        if _frase_en_consulta(normalizar(producto["codigo"]), consulta)
+        or _frase_en_consulta(normalizar(producto["nombre"]), consulta)
+    ]
+    return tuple(
+        sorted(
+            coincidencias,
+            key=lambda producto: (
+                producto["nombre"].casefold(),
+                producto["codigo"],
+            ),
+        )
+    )
+
+
 def _buscar_marca(pregunta: str, productos: list[dict[str, Any]]) -> str | None:
     consulta = normalizar(pregunta)
     marcas = {
@@ -722,6 +745,23 @@ def detectar(
             "productos_vendidos_periodo",
             terminos_corregidos=corregidos,
         )
+
+    if (
+        _menciona_periodo(consulta)
+        and _coincide(
+            consulta,
+            r"\b(cuantas?)\b.*\b(unidades)\b.*\b(vend\w*|ventas?)\b",
+        )
+    ):
+        productos_mencionados = _buscar_productos_mencionados(
+            pregunta, productos
+        )
+        if len(productos_mencionados) > 1:
+            return DeteccionIntent(
+                "productos_vendidos_periodo",
+                terminos_corregidos=corregidos,
+                productos=productos_mencionados,
+            )
 
     for clave in (
         "productos_stock_cercano_cero",

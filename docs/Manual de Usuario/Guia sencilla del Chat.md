@@ -34,7 +34,9 @@ Puedes preguntar, por ejemplo:
 - cuánto se vendió hoy o durante el mes actual;
 - cuántas ventas válidas hubo en esos períodos;
 - qué productos se vendieron más o menos;
-- cuántas unidades de un producto se vendieron hoy o durante el mes actual.
+- cuántas unidades de un producto se vendieron hoy, este mes o este año;
+- cuántas unidades se vendieron de varios productos específicos durante un
+  período.
 
 El número de **productos o referencias** no es lo mismo que el número de
 **unidades**. Si preguntas por generadores, el chat cuenta las referencias
@@ -48,6 +50,8 @@ registradas para ellas.
 - **“Total neto facturado”** proviene de las operaciones de venta válidas; no
   equivale al dinero cobrado.
 - El período de **“este mes”** va desde el primer día del mes hasta hoy.
+- El período de **“este año”** va desde el 1 de enero hasta hoy, según la hora
+  de Caracas.
 - Las ventas se cuentan cuando tienen detalle y están vigentes. Las operaciones
   tipo venta incluidas en la tabla de anulaciones se excluyen.
 - Las unidades por producto se calculan con el detalle de venta y la fecha de
@@ -117,6 +121,11 @@ este mes, el mes anterior, fechas concretas y ventanas de últimos N días que
 incluyen hoy. Los días y semanas se interpretan con la hora de Caracas. Si una
 consulta de ventas no indica período, se usa este mes hasta hoy y el chat lo
 señala.
+
+También puedes preguntar “¿Cuántas unidades se vendieron del código A-1 este
+año?” o “¿Cuántas unidades se vendieron de A-1 y B-2 este año?”. Para varios
+productos, el resumen muestra las unidades netas en conjunto y el Excel ofrece
+el detalle por producto, incluso cuando alguno no tuvo ventas en el período.
 
 El chat puede listar productos por categoría y marca, existencias entre un
 rango y productos con existencia cercana a cero. Este último filtro usa de 0 a

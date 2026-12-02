@@ -77,6 +77,50 @@ def test_resumen_dashboard_requiere_sesion():
     assert respuesta.status_code == 401
 
 
+def test_reporte_dashboard_descarga_excel_y_registra_la_exportacion(monkeypatch):
+    archivo = inventario.reportes_excel.ArchivoExcelReporte(
+        contenido=b"excel",
+        nombre="reporte-dashboard.xlsx",
+        filas=12,
+    )
+    eventos = []
+    monkeypatch.setattr(
+        inventario.reportes_excel,
+        "generar_excel_dashboard",
+        lambda seccion: archivo,
+    )
+    monkeypatch.setattr(
+        inventario,
+        "registrar_evento",
+        lambda *args, **kwargs: eventos.append((args, kwargs)),
+    )
+
+    respuesta = _cliente().get(
+        "/api/v1/inventario/dashboard/xlsx",
+        params={"seccion": "productos"},
+    )
+
+    assert respuesta.status_code == 200
+    assert respuesta.content == b"excel"
+    assert respuesta.headers["content-type"] == inventario.reportes_excel.TIPO_XLSX
+    assert respuesta.headers["content-disposition"] == (
+        'attachment; filename="reporte-dashboard.xlsx"'
+    )
+    assert eventos[0][1]["detalle"] == {
+        "seccion": "productos",
+        "filas": 12,
+    }
+
+
+def test_descarga_reporte_dashboard_requiere_sesion():
+    respuesta = _cliente(autenticado=False).get(
+        "/api/v1/inventario/dashboard/xlsx",
+        params={"seccion": "productos"},
+    )
+
+    assert respuesta.status_code == 401
+
+
 def test_dashboard_devuelve_resumen_de_la_copia_dbisam(monkeypatch):
     resumen = {
         "productos_catalogo": 3,
@@ -86,6 +130,10 @@ def test_dashboard_devuelve_resumen_de_la_copia_dbisam(monkeypatch):
         "unidades_positivas_registradas": 7.0,
         "productos_mayor_existencia": [
             {"nombre": "Martillo", "codigo": "A-1", "unidades": 7.0}
+        ],
+        "existencias_por_categoria": [
+            {"nombre": "Herramientas", "unidades": 7.0, "referencias": 1},
+            {"nombre": "Adhesivos", "unidades": 0.0, "referencias": 1},
         ],
         "deposito": "01",
         "fuente": "Copia DBISAM · solo lectura",

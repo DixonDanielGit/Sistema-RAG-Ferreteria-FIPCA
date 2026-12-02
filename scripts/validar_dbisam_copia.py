@@ -22,6 +22,10 @@ ESQUEMAS = {
         "FI_STATUS": (4, 0),
         "FI_MARCA": (1, 30),
     },
+    "Scategoria.dat": {
+        "FD_CODIGO": (1, 30),
+        "FD_DESCRIPCION": (1, 40),
+    },
     "SinvDep.dat": {
         "FT_CODIGOPRODUCTO": (1, 30),
         "FT_CODIGODEPOSITO": (6, 0),
@@ -153,6 +157,7 @@ def _validar_relaciones(
     tablas: dict[str, list[dict[str, Any]]],
 ) -> dict[str, Any]:
     catalogo = tablas["Sinventario.dat"]
+    categorias = tablas["Scategoria.dat"]
     existencias = tablas["SinvDep.dat"]
     depositos = tablas["Sdepositos.dat"]
     operaciones = tablas["SOperacionInv.dat"]
@@ -167,6 +172,38 @@ def _validar_relaciones(
     ):
         raise CopiaDBISAMInvalida(
             "Sinventario contiene claves vacías o duplicadas."
+        )
+
+    codigos_categoria = [
+        _texto(fila["FD_CODIGO"]) for fila in categorias
+    ]
+    claves_categoria = {codigo.casefold() for codigo in codigos_categoria}
+    if (
+        any(not codigo for codigo in codigos_categoria)
+        or len(claves_categoria) != len(codigos_categoria)
+    ):
+        raise CopiaDBISAMInvalida(
+            "Scategoria contiene códigos vacíos o duplicados."
+        )
+    descripciones_categoria = {
+        _texto(fila["FD_CODIGO"]).casefold(): _texto(fila["FD_DESCRIPCION"])
+        for fila in categorias
+    }
+    codigos_categoria_producto = [
+        _texto(fila["FI_CATEGORIA"]) for fila in catalogo
+    ]
+    productos_categoria_huerfana = sum(
+        bool(codigo) and codigo.casefold() not in claves_categoria
+        for codigo in codigos_categoria_producto
+    )
+    productos_categoria_sin_descripcion = sum(
+        bool(codigo)
+        and not descripciones_categoria.get(codigo.casefold())
+        for codigo in codigos_categoria_producto
+    )
+    if productos_categoria_huerfana or productos_categoria_sin_descripcion:
+        raise CopiaDBISAMInvalida(
+            "Sinventario referencia categorías sin descripción en Scategoria."
         )
 
     ids_deposito = [fila["FDP_CODIGO"] for fila in depositos]
@@ -299,6 +336,14 @@ def _validar_relaciones(
     status_detalles = Counter(fila["FDI_STATUS"] for fila in detalle_tipo_venta)
     return {
         "productos": len(catalogo),
+        "categorias": len(categorias),
+        "productos_sin_categoria": sum(
+            not codigo for codigo in codigos_categoria_producto
+        ),
+        "productos_con_categoria_huerfana": productos_categoria_huerfana,
+        "productos_con_categoria_sin_descripcion": (
+            productos_categoria_sin_descripcion
+        ),
         "depositos": len(claves_depositos),
         "existencias": len(existencias),
         "pares_producto_deposito_unicos": len(set(pares_stock)),

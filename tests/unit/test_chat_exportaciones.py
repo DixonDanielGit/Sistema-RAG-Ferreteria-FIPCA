@@ -198,6 +198,43 @@ def test_genera_xlsx_de_productos_vendidos_en_periodo(
     }
 
 
+def test_genera_xlsx_solo_con_productos_solicitados_y_unidades_cero(
+    monkeypatch, datos_chat_dbisam
+):
+    monkeypatch.setattr(
+        chat_dbisam,
+        "_fecha_actual_ventas",
+        lambda: date(2026, 4, 10),
+    )
+    monkeypatch.setattr(
+        estadisticas_ventas,
+        "obtener_estadisticas",
+        lambda *_args, **_kwargs: {
+            "productos": [
+                {"codigo": "A-1", "unidades_netas": 3.0},
+                {"codigo": "B-2", "unidades_netas": 0.0},
+                {"codigo": "C-3", "unidades_netas": 2.0},
+            ]
+        },
+    )
+
+    archivo = chat_exportaciones.generar_excel(
+        "¿Cuántas unidades se vendieron de estos productos A-1, B-2 este año?"
+    )
+    libro = load_workbook(BytesIO(archivo.contenido), data_only=False)
+    hoja = libro["Productos vendidos"]
+
+    assert archivo.intencion == "productos_vendidos_periodo"
+    assert archivo.desde == date(2026, 1, 1)
+    assert archivo.hasta == date(2026, 4, 10)
+    assert archivo.filas == 2
+    filas = {
+        hoja.cell(fila, 1).value: hoja.cell(fila, 5).value
+        for fila in range(6, hoja.max_row + 1)
+    }
+    assert filas == {"A-1": 3, "B-2": 0}
+
+
 def test_genera_xlsx_con_productos_vendidos_y_stock_bajo(monkeypatch):
     monkeypatch.setattr(
         chat_dbisam,

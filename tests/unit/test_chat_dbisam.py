@@ -19,7 +19,7 @@ def test_carga_catalogo_y_distingue_existencia_faltante(datos_chat_dbisam):
     assert por_codigo["C-3"]["stock"] == 0.0
 
 
-def test_resumen_dashboard_incluye_cobertura_y_limites_de_la_copia(
+def test_resumen_dashboard_incluye_existencias_por_categoria_y_limites_de_la_copia(
     datos_chat_dbisam,
 ):
     resumen = chat_dbisam.obtener_resumen_dashboard()
@@ -31,6 +31,10 @@ def test_resumen_dashboard_incluye_cobertura_y_limites_de_la_copia(
     assert resumen["unidades_positivas_registradas"] == 7.0
     assert resumen["productos_mayor_existencia"] == [
         {"nombre": "Martillo", "codigo": "A-1", "unidades": 7.0}
+    ]
+    assert resumen["existencias_por_categoria"] == [
+        {"nombre": "Herramientas", "unidades": 7.0, "referencias": 1},
+        {"nombre": "Adhesivos", "unidades": 0.0, "referencias": 1},
     ]
     assert resumen["deposito"] == "01"
     assert resumen["fuente"] == chat_dbisam.ETIQUETA_FUENTE
@@ -78,6 +82,39 @@ def test_resumen_dashboard_grafica_cinco_mayores_y_agrega_otros(monkeypatch):
         "codigo": None,
         "unidades": 30.0,
     }
+
+
+def test_existencias_por_categoria_excluye_filas_ausentes_y_conserva_negativos(
+    monkeypatch,
+):
+    productos = [
+        {"codigo": "P-1", "nombre": "A", "categoria": "Ferretería", "stock": 4.0},
+        {"codigo": "P-2", "nombre": "B", "categoria": "", "stock": 3.0},
+        {"codigo": "P-3", "nombre": "C", "categoria": "Ferretería", "stock": -2.0},
+        {"codigo": "P-4", "nombre": "D", "categoria": "Sin ventas", "stock": None},
+    ]
+    monkeypatch.setattr(
+        chat_dbisam,
+        "_cargar_datos",
+        lambda: {
+            "productos": productos,
+            "resumen": {
+                "productos_catalogo": 4,
+                "productos_con_existencia": 3,
+                "productos_sin_fila_existencia": 1,
+                "unidades_registradas": 5.0,
+            },
+            "deposito": "01",
+            "corte": "Tabla SinvDep",
+        },
+    )
+
+    resumen = chat_dbisam.obtener_resumen_dashboard()
+
+    assert resumen["existencias_por_categoria"] == [
+        {"nombre": "Sin categoría", "unidades": 3.0, "referencias": 1},
+        {"nombre": "Ferretería", "unidades": 2.0, "referencias": 2},
+    ]
 
 
 def test_consulta_producto_sin_fila_no_infiere_stock_cero(datos_chat_dbisam):
@@ -331,11 +368,12 @@ def test_falla_si_el_stock_repite_producto(monkeypatch, datos_chat_dbisam):
         {
             "FI_CODIGO": codigo,
             "FI_DESCRIPCION": codigo,
-            "FI_CATEGORIA": "Categoria",
+            "FI_CATEGORIA": "CAT-1",
             "FI_MARCA": "Marca",
         }
         for codigo in ("A-1", "B-2")
     ]
+    categorias = [{"FD_CODIGO": "CAT-1", "FD_DESCRIPCION": "Categoria"}]
     filas = [
         {
             "FT_CODIGOPRODUCTO": "A-1",
@@ -346,7 +384,11 @@ def test_falla_si_el_stock_repite_producto(monkeypatch, datos_chat_dbisam):
     ]
 
     def leer_tabla(ruta, _campos):
-        return catalogo if ruta.name == "Sinventario.dat" else filas
+        if ruta.name == "Sinventario.dat":
+            return catalogo
+        if ruta.name == "Scategoria.dat":
+            return categorias
+        return filas
 
     monkeypatch.setattr(chat_dbisam, "leer_tabla_dbisam", leer_tabla)
     chat_dbisam._cargar_datos.cache_clear()
@@ -365,11 +407,12 @@ def test_falla_si_la_copia_tiene_varios_depositos(monkeypatch, datos_chat_dbisam
         {
             "FI_CODIGO": codigo,
             "FI_DESCRIPCION": codigo,
-            "FI_CATEGORIA": "Categoria",
+            "FI_CATEGORIA": "CAT-1",
             "FI_MARCA": "Marca",
         }
         for codigo in ("A-1", "B-2")
     ]
+    categorias = [{"FD_CODIGO": "CAT-1", "FD_DESCRIPCION": "Categoria"}]
     filas = [
         {
             "FT_CODIGOPRODUCTO": codigo,
@@ -380,7 +423,11 @@ def test_falla_si_la_copia_tiene_varios_depositos(monkeypatch, datos_chat_dbisam
     ]
 
     def leer_tabla(ruta, _campos):
-        return catalogo if ruta.name == "Sinventario.dat" else filas
+        if ruta.name == "Sinventario.dat":
+            return catalogo
+        if ruta.name == "Scategoria.dat":
+            return categorias
+        return filas
 
     monkeypatch.setattr(chat_dbisam, "leer_tabla_dbisam", leer_tabla)
     chat_dbisam._cargar_datos.cache_clear()

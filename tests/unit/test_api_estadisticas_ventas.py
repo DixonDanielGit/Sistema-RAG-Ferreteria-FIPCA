@@ -41,6 +41,59 @@ def test_estadisticas_ventas_exigen_sesion():
     assert respuesta.status_code == 401
 
 
+def test_excel_estadisticas_ventas_exige_permiso():
+    respuesta = _cliente(permisos=[]).get(
+        "/api/v1/estadisticas-ventas/xlsx",
+        params={
+            "desde": "2026-04-01",
+            "hasta": "2026-04-30",
+            "seccion": "mas_vendidos",
+        },
+    )
+
+    assert respuesta.status_code == 403
+
+
+def test_excel_estadisticas_descarga_archivo_y_registra_rango(monkeypatch):
+    archivo = api_estadisticas_ventas.reportes_excel.ArchivoExcelReporte(
+        contenido=b"excel",
+        nombre="reporte-ventas_2026-04-01_2026-04-30.xlsx",
+        filas=18,
+    )
+    eventos = []
+    monkeypatch.setattr(
+        api_estadisticas_ventas.reportes_excel,
+        "generar_excel_estadisticas",
+        lambda desde, hasta, seccion: archivo,
+    )
+    monkeypatch.setattr(
+        api_estadisticas_ventas,
+        "registrar_evento",
+        lambda *args, **kwargs: eventos.append((args, kwargs)),
+    )
+
+    respuesta = _cliente(permisos=[PERMISO]).get(
+        "/api/v1/estadisticas-ventas/xlsx",
+        params={
+            "desde": "2026-04-01",
+            "hasta": "2026-04-30",
+            "seccion": "mas_vendidos",
+        },
+    )
+
+    assert respuesta.status_code == 200
+    assert respuesta.content == b"excel"
+    assert respuesta.headers["content-type"] == (
+        api_estadisticas_ventas.reportes_excel.TIPO_XLSX
+    )
+    assert eventos[0][1]["detalle"] == {
+        "desde": "2026-04-01",
+        "hasta": "2026-04-30",
+        "seccion": "mas_vendidos",
+        "filas": 18,
+    }
+
+
 def test_preferencia_inicial_exige_permiso():
     respuesta = _cliente(permisos=[]).get(
         "/api/v1/estadisticas-ventas/preferencia"

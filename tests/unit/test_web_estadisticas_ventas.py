@@ -69,6 +69,8 @@ def test_modulo_muestra_filtros_y_navegacion_con_permiso(monkeypatch):
     assert 'id="ventas-hasta"' in html
     assert 'id="ventas-preferencia-form"' in html
     assert 'id="ventas-preferencia-periodo"' in html
+    assert 'data-descarga-seccion="resumen"' in html
+    assert 'data-descarga-seccion="evolucion"' in html
     assert 'data-tour="estadisticas-ventas-configuracion"' in html
     assert 'href="/estadisticas-ventas"' in html
     assert 'id="ventas-mas-grafica"' in html

@@ -170,10 +170,26 @@ def _leer_datos() -> dict[str, Any]:
             RUTA_DBISAM / "SinvDep.dat",
             ("FT_CODIGOPRODUCTO", "FT_CODIGODEPOSITO", "FT_EXISTENCIA"),
         )
+        filas_categorias = leer_tabla_dbisam(
+            RUTA_DBISAM / "Scategoria.dat",
+            ("FD_CODIGO", "FD_DESCRIPCION"),
+        )
     except (OSError, ValueError) as exc:
         raise FuenteDBISAMNoDisponible(
             "No se pudo leer la copia DBISAM requerida por el chat."
         ) from exc
+
+    categorias_por_codigo: dict[str, str] = {}
+    for fila in filas_categorias:
+        codigo_categoria = _texto(fila["FD_CODIGO"])
+        clave_categoria = codigo_categoria.casefold()
+        if not codigo_categoria or clave_categoria in categorias_por_codigo:
+            raise FuenteDBISAMNoDisponible(
+                "Scategoria contiene códigos vacíos o duplicados."
+            )
+        categorias_por_codigo[clave_categoria] = _texto(
+            fila["FD_DESCRIPCION"]
+        )
 
     catalogo_por_codigo: dict[str, dict[str, Any]] = {}
     for fila in filas_catalogo:
@@ -183,10 +199,20 @@ def _leer_datos() -> dict[str, Any]:
                 "Sinventario contiene códigos de producto vacíos o duplicados."
             )
         nombre = _texto(fila["FI_DESCRIPCION"])
+        codigo_categoria = _texto(fila["FI_CATEGORIA"])
+        categoria = (
+            categorias_por_codigo.get(codigo_categoria.casefold(), "")
+            if codigo_categoria
+            else ""
+        )
+        if codigo_categoria and not categoria:
+            categoria = (
+                f"Categoría {codigo_categoria} (sin descripción)"
+            )
         catalogo_por_codigo[codigo] = {
             "codigo": codigo,
             "nombre": nombre or f"Producto {codigo}",
-            "categoria": _texto(fila["FI_CATEGORIA"]),
+            "categoria": categoria,
             "marca": _texto(fila["FI_MARCA"]),
             "stock": None,
         }
@@ -338,14 +364,39 @@ def obtener_resumen_dashboard() -> dict[str, Any]:
             }
         )
 
+    existencias_por_categoria: dict[str, dict[str, Any]] = {}
+    for producto in datos["productos"]:
+        if producto["stock"] is None:
+            continue
+        categoria = _texto(producto.get("categoria")) or "Sin categoría"
+        grupo = existencias_por_categoria.setdefault(
+            categoria,
+            {"nombre": categoria, "unidades": 0.0, "referencias": 0},
+        )
+        grupo["unidades"] += producto["stock"]
+        grupo["referencias"] += 1
+
     return {
         **datos["resumen"],
         "unidades_positivas_registradas": unidades_positivas,
         "productos_mayor_existencia": productos_grafico,
+        "existencias_por_categoria": sorted(
+            existencias_por_categoria.values(),
+            key=lambda grupo: (-grupo["unidades"], grupo["nombre"].casefold()),
+        ),
         "deposito": datos["deposito"],
         "fuente": ETIQUETA_FUENTE,
         "corte": datos["corte"],
         "fecha_actualizacion": None,
+    }
+
+
+def obtener_reporte_dashboard() -> dict[str, Any]:
+    """Devuelve el resumen y todas las filas de inventario para exportar."""
+    datos = _cargar_datos()
+    return {
+        "resumen": obtener_resumen_dashboard(),
+        "productos": datos["productos"],
     }
 
 
@@ -596,18 +647,27 @@ def obtener_productos_vendidos_periodo(
         desde, hasta, incluir_productos=True
     )
     unidades_por_codigo = {
-        producto["codigo"]: producto["unidades_netas"]
+        producto["codigo"].casefold(): producto["unidades_netas"]
         for producto in datos_ventas["productos"]
-        if producto["unidades_netas"] > 0
+    }
+    codigos_seleccionados = {
+        producto["codigo"].casefold() for producto in deteccion.productos
     }
     filtrar_stock = deteccion.clave == "productos_vendidos_stock_periodo"
     minimo = deteccion.stock_minimo if filtrar_stock else None
     maximo = deteccion.stock_maximo if filtrar_stock else None
     productos = []
     for producto in datos_inventario["productos"]:
-        unidades = unidades_por_codigo.get(producto["codigo"])
+        codigo = producto["codigo"].casefold()
+        if codigos_seleccionados and codigo not in codigos_seleccionados:
+            continue
+        unidades = unidades_por_codigo.get(codigo)
         existencia = producto["stock"]
         if unidades is None:
+            if not codigos_seleccionados:
+                continue
+            unidades = 0.0
+        if not codigos_seleccionados and unidades <= 0:
             continue
         if filtrar_stock and (
             existencia is None
@@ -663,6 +723,8 @@ def obtener_rango_periodo_ventas(
             else "ayer"
         )
         return fecha, fecha, periodo
+    if re.search(r"\b(este ano|ano actual|ano en curso)\b", consulta):
+        return date(hoy.year, 1, 1), hoy, "este año"
     if re.search(r"\b(esta semana|semana actual)\b", consulta):
         desde = hoy - timedelta(days=hoy.weekday())
         return desde, hoy, "esta semana"
@@ -702,7 +764,7 @@ def obtener_rango_periodo_ventas(
     ):
         raise ConsultaPeriodoInvalida(
             "No pude interpretar ese período. Indique ayer, una semana o mes "
-            "calendario, últimos N días o fechas concretas."
+            "calendario, el año actual, últimos N días o fechas concretas."
         )
 
     desde = hoy.replace(day=1)
@@ -1174,8 +1236,8 @@ def responder(pregunta: str) -> dict[str, Any]:
     if deteccion is None:
         texto = (
             "No reconocí esa consulta. Puedo consultar catálogo, existencias "
-            "registradas y ventas por períodos como ayer, semana, mes o fechas "
-            "concretas; también puedo preparar listados en Excel."
+            "registradas y ventas por períodos como ayer, semana, mes, año "
+            "actual o fechas concretas; también puedo preparar listados en Excel."
         )
         intencion = "no_reconocida"
         exportacion_disponible = False
@@ -1221,11 +1283,23 @@ def responder(pregunta: str) -> dict[str, Any]:
                 hasta = resultado["hasta"]
                 periodo = f"{desde.isoformat()} a {hasta.isoformat()}"
                 if productos:
-                    texto = (
-                        f"Encontré {len(productos)} "
-                        f"{_nombre_cantidad_productos(len(productos))} con ventas netas "
-                        f"positivas del {periodo}."
-                    )
+                    if deteccion.productos:
+                        unidades_netas = sum(
+                            producto["unidades_netas_vendidas"]
+                            for producto in productos
+                        )
+                        texto = (
+                            f"Los {len(productos)} productos seleccionados "
+                            f"registran en conjunto "
+                            f"{_unidades_netas_texto(unidades_netas)} del "
+                            f"{periodo}."
+                        )
+                    else:
+                        texto = (
+                            f"Encontré {len(productos)} "
+                            f"{_nombre_cantidad_productos(len(productos))} con ventas netas "
+                            f"positivas del {periodo}."
+                        )
                     if deteccion.clave == "productos_vendidos_stock_periodo":
                         texto += (
                             f" La existencia actual registrada está entre "

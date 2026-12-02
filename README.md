@@ -221,9 +221,16 @@ una cookie legible; no hay que copiar nada a mano.
 | `/search` | Buscador comercial con el panel de fuentes |
 
 El Dashboard presenta indicadores del catálogo, existencias de la copia DBISAM,
-cobertura del registro y actividad de cargas de los últimos 30 días. Sus gráficas
-usan Chart.js servido localmente e incluyen tooltips, leyendas operables y una
-tabla accesible con los datos. El chat ya no genera paneles estadísticos ni PDF:
+existencias registradas por categoría y actividad de cargas de los últimos 30
+días. El desglose por categoría usa cantidades registradas del depósito
+indicado. Los códigos de `Sinventario.FI_CATEGORIA` se traducen con la relación
+`Scategoria.FD_CODIGO` → `Scategoria.FD_DESCRIPCION`; las categorías vacías se
+agrupan como “Sin categoría” y los productos sin fila de existencia se
+excluyen. Las cantidades cero o negativas se conservan tal como están
+registradas. El validador también comprueba la relación de categorías sin
+exponer registros. Sus gráficas usan Chart.js servido localmente e incluyen
+leyendas, tooltips y una tabla accesible con los datos. El chat ya no genera
+paneles estadísticos ni PDF:
 responde brevemente y ofrece Excel para las consultas admitidas. Los informes de
 consultas agregadas incluyen un resumen, indicadores y datos de detalle; las
 consultas de lista incluyen sus filas completas cuando están disponibles.
@@ -242,6 +249,10 @@ módulo independiente de estadísticas de ventas conservan sus gráficas.
 El período corresponde a la semana completa anterior (lunes a domingo, hora de
 Caracas); el stock es el registro actual de DBISAM y se excluyen productos sin
 fila de existencia.
+Debajo de cada bloque estadístico del Dashboard y de estadísticas de ventas
+hay un botón «Descargas». Cada botón genera un XLSX con las filas y columnas
+de su propia estadística: indicadores, productos con existencia positiva,
+categorías, actividad diaria, resumen del período, evolución o ranking.
 Las consultas de ventas admiten hoy, ayer (también “día anterior”), anteayer,
 esta semana, la semana completa anterior, este mes, el mes anterior, fechas
 concretas y ventanas móviles de “últimos N días” que incluyen hoy, siempre con

@@ -342,6 +342,33 @@
     return datos;
   };
 
+  Fipca.descargarXlsx = async function (ruta, nombre) {
+    var tipoXlsx =
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+    var archivo = await Fipca.pedir(ruta, {
+      cabeceras: { Accept: tipoXlsx },
+      tipoRespuesta: "blob",
+    });
+    if (
+      !(archivo instanceof Blob) ||
+      !archivo.size ||
+      archivo.type !== tipoXlsx
+    ) {
+      throw new Error("El servidor no devolvió un archivo Excel válido.");
+    }
+
+    var url = URL.createObjectURL(archivo);
+    var enlace = document.createElement("a");
+    enlace.href = url;
+    enlace.download = nombre;
+    document.body.appendChild(enlace);
+    enlace.click();
+    enlace.remove();
+    window.setTimeout(function () {
+      URL.revokeObjectURL(url);
+    }, 1000);
+  };
+
   /**
    * Pide la contraseña actual para una operación sensible (step-up).
    * Devuelve la clave escrita o null si la persona cancela.

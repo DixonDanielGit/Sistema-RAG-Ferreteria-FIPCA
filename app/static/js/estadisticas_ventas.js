@@ -12,6 +12,9 @@ import { inicializarValidacionFormulario } from "/static/js/expresionesRegulares
   var desde = document.getElementById("ventas-desde");
   var hasta = document.getElementById("ventas-hasta");
   var aplicar = document.getElementById("ventas-aplicar");
+  var botonesDescargaExcel = Array.prototype.slice.call(
+    raiz.querySelectorAll("[data-descarga-seccion]")
+  );
   var estado = document.getElementById("ventas-estado");
   var vacio = document.getElementById("ventas-vacio");
   var detallesPreferencia = document.getElementById("ventas-preferencia");
@@ -41,6 +44,7 @@ import { inicializarValidacionFormulario } from "/static/js/expresionesRegulares
   var validadorPreferencia =
     inicializarValidacionFormulario(formularioPreferencia);
   var preferenciaActual = null;
+  var descargandoExcel = false;
   var contenedorGrafica = document.getElementById(
     "ventas-grafica-contenedor"
   );
@@ -196,6 +200,12 @@ import { inicializarValidacionFormulario } from "/static/js/expresionesRegulares
     window.FipcaGraficas.destruir(graficaMenosVendidos);
     graficaMasVendidos = null;
     graficaMenosVendidos = null;
+  }
+
+  function bloquearDescargas(bloquear) {
+    botonesDescargaExcel.forEach(function (boton) {
+      boton.disabled = bloquear;
+    });
   }
 
   function mostrarRankingPastel(
@@ -490,7 +500,13 @@ import { inicializarValidacionFormulario } from "/static/js/expresionesRegulares
 
   async function cargar(evento) {
     if (evento) evento.preventDefault();
-    if (cargandoEstadisticas || !validador.verificar()) return;
+    if (
+      cargandoEstadisticas ||
+      descargandoExcel ||
+      !validador.verificar()
+    ) {
+      return;
+    }
 
     cargandoEstadisticas = true;
     var alertaCargaAbierta = false;
@@ -499,6 +515,7 @@ import { inicializarValidacionFormulario } from "/static/js/expresionesRegulares
       limpiarGrafica();
       estado.textContent = "Consultando las ventas del período…";
       aplicar.disabled = true;
+      bloquearDescargas(true);
       alertaCargaAbierta = mostrarAlertaCarga();
       var parametros = new URLSearchParams({
         desde: desde.value,
@@ -519,7 +536,60 @@ import { inicializarValidacionFormulario } from "/static/js/expresionesRegulares
     } finally {
       if (alertaCargaAbierta) window.Swal.close();
       aplicar.disabled = false;
+      bloquearDescargas(false);
       cargandoEstadisticas = false;
+    }
+  }
+
+  async function descargarReporteExcel(evento) {
+    var origen = evento.target instanceof Element ? evento.target : null;
+    var boton = origen
+      ? origen.closest("button[data-descarga-seccion]")
+      : null;
+    if (!boton || !raiz.contains(boton)) return;
+    if (
+      cargandoEstadisticas ||
+      descargandoExcel ||
+      !validador.verificar()
+    ) {
+      return;
+    }
+
+    var estadoDescarga = boton.parentElement.querySelector(
+      "[data-descarga-estado]"
+    );
+    if (!estadoDescarga) return;
+    var seccion = boton.dataset.descargaSeccion;
+    descargandoExcel = true;
+    aplicar.disabled = true;
+    bloquearDescargas(true);
+    boton.setAttribute("aria-busy", "true");
+    estadoDescarga.hidden = false;
+    estadoDescarga.textContent = "Preparando el archivo Excel…";
+    var parametros = new URLSearchParams({
+      desde: desde.value,
+      hasta: hasta.value,
+      seccion: seccion,
+    });
+    try {
+      await window.Fipca.descargarXlsx(
+        "/api/v1/estadisticas-ventas/xlsx?" + parametros.toString(),
+        "reporte-ventas-" +
+          seccion +
+          "_" +
+          desde.value +
+          "_" +
+          hasta.value +
+          ".xlsx"
+      );
+      estadoDescarga.textContent = "Descarga iniciada.";
+    } catch (error) {
+      estadoDescarga.textContent = "No se pudo descargar. " + error.message;
+    } finally {
+      aplicar.disabled = false;
+      boton.removeAttribute("aria-busy");
+      bloquearDescargas(false);
+      descargandoExcel = false;
     }
   }
 
@@ -527,6 +597,7 @@ import { inicializarValidacionFormulario } from "/static/js/expresionesRegulares
     ajustarPeriodo(periodo.value);
   });
   formulario.addEventListener("submit", cargar);
+  raiz.addEventListener("click", descargarReporteExcel);
   periodoPreferencia.addEventListener("change", actualizarRangoPreferencia);
   formularioPreferencia.addEventListener("submit", guardarPreferencia);
   detallesPreferencia.addEventListener("toggle", function () {

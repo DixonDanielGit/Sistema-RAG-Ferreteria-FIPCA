@@ -105,6 +105,8 @@ def test_dashboard_con_sesion_renderiza_la_vista(monkeypatch):
     assert "Cargas recientes" not in html
     assert "Productos con mayor existencia" in html
     assert "Inventario del sistema externo" in html
+    assert 'data-descarga-seccion="catalogo"' in html
+    assert 'data-descarga-seccion="productos"' in html
     assert 'data-tour-start="dashboard"' in html
     assert "/static/vendor/chart.umd.min.js" in html
     assert "/static/js/graficas.js" in html

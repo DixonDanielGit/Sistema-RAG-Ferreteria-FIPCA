@@ -45,6 +45,15 @@
       <span class="dashboard__tarjeta-nota">Sin contar previsualizaciones</span>
     </article>
   </section>
+  <div class="reporte-descarga">
+    <button class="btn-fipca btn-fipca--fantasma"
+            data-descarga-seccion="catalogo" type="button"
+            aria-label="Descargar indicadores del catálogo en Excel">
+      Descargar
+    </button>
+    <p class="dashboard__estado reporte-descarga__estado"
+       data-descarga-estado role="status" aria-live="polite" hidden></p>
+  </div>
 
   <section class="cuenta-seccion dashboard__seccion"
            aria-labelledby="dashboard-db-title"
@@ -80,6 +89,15 @@
         <span class="dashboard__tarjeta-nota">No significa stock cero</span>
       </article>
     </section>
+    <div class="reporte-descarga" id="dashboard-descarga-inventario" hidden>
+      <button class="btn-fipca btn-fipca--fantasma"
+              data-descarga-seccion="inventario" type="button"
+              aria-label="Descargar indicadores del inventario en Excel">
+        Descargar
+      </button>
+      <p class="dashboard__estado reporte-descarga__estado"
+         data-descarga-estado role="status" aria-live="polite" hidden></p>
+    </div>
     <div class="dashboard__dbisam-metadatos" id="dashboard-db-metadatos" hidden>
       <p><strong>Fuente:</strong> <span id="dashboard-db-fuente"></span></p>
       <p><strong>Alcance:</strong> <span id="dashboard-db-corte"></span></p>
@@ -91,54 +109,78 @@
       </p>
     </div>
     <div class="dashboard__graficas-inventario" id="dashboard-db-graficas" hidden>
-      <figure class="dashboard__grafica-inventario"
-              aria-labelledby="dashboard-db-stock-titulo"
-              aria-describedby="dashboard-db-stock-descripcion"
-              data-tour="dashboard-db-pastel-stock">
-        <figcaption class="dashboard__grafica-cabecera">
-          <h3 id="dashboard-db-stock-titulo">Productos con mayor existencia</h3>
-          <p id="dashboard-db-stock-descripcion">
-            Participación sobre las unidades positivas registradas. El gráfico
-            incluye “Otros productos” cuando hay más de cinco referencias.
-            Se excluyen cantidades cero o negativas y productos sin fila.
-          </p>
-        </figcaption>
-        <div class="dashboard__grafica-contenido"
-             id="dashboard-db-stock-contenido">
-          <div class="dashboard__pastel" id="dashboard-db-stock-pastel"></div>
-          <ul class="dashboard__leyenda" id="dashboard-db-stock-leyenda"
-              aria-label="Leyenda de existencias por producto"></ul>
-        </div>
-        <p class="dashboard__vacio" id="dashboard-db-stock-vacio" hidden>
-          No hay existencias positivas para graficar.
-        </p>
-      </figure>
-
-      <figure class="dashboard__grafica-inventario"
-              aria-labelledby="dashboard-db-cobertura-titulo"
-              aria-describedby="dashboard-db-cobertura-descripcion"
-              data-tour="dashboard-db-cobertura">
-        <figcaption class="dashboard__grafica-cabecera">
-          <h3 id="dashboard-db-cobertura-titulo">Cobertura del registro</h3>
-          <p id="dashboard-db-cobertura-descripcion">
-            Productos con fila de existencia frente a productos sin fila.
-            La ausencia de una fila no significa cero unidades.
-          </p>
-        </figcaption>
-        <div class="dashboard__grafica-contenido"
-             id="dashboard-db-cobertura-contenido">
-          <div class="dashboard__pastel dashboard__pastel--dona"
-               id="dashboard-db-cobertura-pastel">
-            <span class="dashboard__pastel-centro"
-                  id="dashboard-db-cobertura-centro"></span>
+      <div class="dashboard__bloque-estadistica">
+        <figure class="dashboard__grafica-inventario"
+                aria-labelledby="dashboard-db-stock-titulo"
+                aria-describedby="dashboard-db-stock-descripcion"
+                data-tour="dashboard-db-pastel-stock">
+          <figcaption class="dashboard__grafica-cabecera">
+            <h3 id="dashboard-db-stock-titulo">Productos con mayor existencia</h3>
+            <p id="dashboard-db-stock-descripcion">
+              Participación sobre las unidades positivas registradas. El gráfico
+              incluye “Otros productos” cuando hay más de cinco referencias.
+              Se excluyen cantidades cero o negativas y productos sin fila.
+            </p>
+          </figcaption>
+          <div class="dashboard__grafica-contenido"
+               id="dashboard-db-stock-contenido">
+            <div class="dashboard__pastel" id="dashboard-db-stock-pastel"></div>
+            <ul class="dashboard__leyenda" id="dashboard-db-stock-leyenda"
+                aria-label="Leyenda de existencias por producto"></ul>
           </div>
-          <ul class="dashboard__leyenda" id="dashboard-db-cobertura-leyenda"
-              aria-label="Leyenda de cobertura del registro"></ul>
+          <p class="dashboard__vacio" id="dashboard-db-stock-vacio" hidden>
+            No hay existencias positivas para graficar.
+          </p>
+        </figure>
+        <div class="reporte-descarga">
+          <button class="btn-fipca btn-fipca--fantasma"
+                  data-descarga-seccion="productos" type="button"
+                  aria-label="Descargar productos con existencia en Excel">
+            Descargar
+          </button>
+          <p class="dashboard__estado reporte-descarga__estado"
+             data-descarga-estado role="status" aria-live="polite" hidden></p>
         </div>
-        <p class="dashboard__vacio" id="dashboard-db-cobertura-vacio" hidden>
-          No hay productos para mostrar la cobertura.
-        </p>
-      </figure>
+      </div>
+
+      <div class="dashboard__bloque-estadistica">
+        <figure class="dashboard__grafica-inventario"
+                aria-labelledby="dashboard-db-categorias-titulo"
+                aria-describedby="dashboard-db-categorias-descripcion"
+                data-tour="dashboard-db-categorias">
+          <figcaption class="dashboard__grafica-cabecera">
+            <h3 id="dashboard-db-categorias-titulo">
+              Existencias registradas por categoría
+            </h3>
+            <p id="dashboard-db-categorias-descripcion">
+              Suma las cantidades registradas en el depósito indicado. Agrupa
+              hasta siete categorías y reúne las demás en “Otras”. Las categorías
+              vacías aparecen como “Sin categoría”; productos sin fila no se
+              cuentan como cero. Se conservan las cantidades cero o negativas tal
+              como están registradas. Los nombres aparecen junto a cada barra.
+            </p>
+          </figcaption>
+          <div class="dashboard__barras-categoria"
+               id="dashboard-db-categorias-contenedor">
+            <canvas id="dashboard-db-categorias-grafica" role="img"
+                    aria-label="Unidades registradas por categoría">
+              Consulte el desglose de categorías en la tabla accesible.
+            </canvas>
+          </div>
+          <p class="dashboard__vacio" id="dashboard-db-categorias-vacio" hidden>
+            No hay existencias registradas para agrupar por categoría.
+          </p>
+        </figure>
+        <div class="reporte-descarga">
+          <button class="btn-fipca btn-fipca--fantasma"
+                  data-descarga-seccion="categorias" type="button"
+                  aria-label="Descargar existencias por categoría en Excel">
+            Descargar
+          </button>
+          <p class="dashboard__estado reporte-descarga__estado"
+             data-descarga-estado role="status" aria-live="polite" hidden></p>
+        </div>
+      </div>
     </div>
   </section>
 
@@ -162,6 +204,15 @@
     <p class="dashboard__vacio" id="dashboard-grafica-vacia" hidden>
       No hay cargas de catálogos en este periodo.
     </p>
+    <div class="reporte-descarga">
+      <button class="btn-fipca btn-fipca--fantasma"
+              data-descarga-seccion="actividad" type="button"
+              aria-label="Descargar actividad de cargas en Excel">
+        Descargar
+      </button>
+      <p class="dashboard__estado reporte-descarga__estado"
+         data-descarga-estado role="status" aria-live="polite" hidden></p>
+    </div>
   </section>
 
 </div>
@@ -170,5 +221,5 @@
 {% block scripts %}
 <script src="/static/vendor/chart.umd.min.js" defer></script>
 <script src="/static/js/graficas.js?v={{ version }}" defer></script>
-<script src="/static/js/dashboard.js?v={{ version }}" defer></script>
+<script src="/static/js/dashboard.js?v={{ version }}&amp;rev=dashboard-reporte-excel-2" defer></script>
 {% endblock %}

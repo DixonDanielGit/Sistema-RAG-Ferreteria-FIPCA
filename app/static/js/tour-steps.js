@@ -105,7 +105,7 @@
         element: '[data-tour="dashboard-acciones"]',
         popover: {
           title: "Acciones y ayuda",
-          description: "Busque o cargue catálogos según sus permisos. Este botón vuelve a iniciar esta guía.",
+          description: "Busque o cargue catálogos según sus permisos. El botón de ayuda vuelve a iniciar esta guía.",
         },
       },
       {
@@ -119,7 +119,7 @@
         element: '[data-tour="dashboard-inventario"]',
         popover: {
           title: "Inventario externo",
-          description: "Muestra referencias, unidades registradas y cobertura de existencias de la copia DBISAM. Una fila faltante no equivale a stock cero; la copia no informa una fecha de sincronización verificable.",
+          description: "Muestra referencias, unidades registradas y su distribución por categoría en el depósito indicado. Debajo de cada estadística puede descargar sus datos en Excel. Una fila faltante no equivale a stock cero.",
         },
       },
       {
@@ -130,10 +130,10 @@
         },
       },
       {
-        element: '[data-tour="dashboard-db-cobertura"]',
+        element: '[data-tour="dashboard-db-categorias"]',
         popover: {
-          title: "Cobertura del registro",
-          description: "La dona compara referencias con una fila de existencia contra las que no la tienen. La ausencia de fila no significa stock cero.",
+          title: "Existencias registradas por categoría",
+          description: "Las barras suman las cantidades registradas de los productos por categoría, incluidas las cantidades cero o negativas. Las referencias sin categoría se agrupan como “Sin categoría”; productos sin fila de existencia se excluyen.",
         },
       },
       {
@@ -156,7 +156,7 @@
         element: '[data-tour="estadisticas-ventas-intro"]',
         popover: {
           title: "Estadísticas de ventas",
-          description: "Consulte las ventas registradas en la copia DBISAM sin mezclar estos indicadores con los del chatbot.",
+          description: "Consulte las ventas de la copia DBISAM. Debajo de cada estadística encontrará un botón «Descargas» con los datos correspondientes en Excel.",
         },
       },
       {

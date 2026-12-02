@@ -5,13 +5,21 @@ from __future__ import annotations
 from datetime import date
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import (
+    APIRouter,
+    Depends,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+)
 
 from app.api.deps import requiere_permiso
+from app.core.logging import registrar_evento
 from app.models import preferencia_estadisticas_ventas
 from app.schemas.estadisticas_ventas_schema import RespuestaEstadisticasVentas
 from app.schemas.preferencias_ventas_schema import PreferenciaPeriodoVentas
-from app.services import chat_dbisam, estadisticas_ventas
+from app.services import chat_dbisam, estadisticas_ventas, reportes_excel
 
 router = APIRouter(tags=["Estadísticas de ventas"])
 PERMISO_ESTADISTICAS_VENTAS = "estadisticas:ventas:consultar"
@@ -72,3 +80,49 @@ def consultar_estadisticas_ventas(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.get(
+    "/estadisticas-ventas/xlsx",
+    summary="Descargar las estadísticas del período en Excel",
+)
+def descargar_estadisticas_ventas(
+    request: Request,
+    desde: date = Query(..., description="Fecha inicial inclusiva"),
+    hasta: date = Query(..., description="Fecha final inclusiva"),
+    seccion: reportes_excel.TipoReporteVentas = Query(
+        ..., description="Sección estadística que se exportará"
+    ),
+    usuario: dict[str, Any] = Depends(
+        requiere_permiso(PERMISO_ESTADISTICAS_VENTAS)
+    ),
+) -> Response:
+    try:
+        archivo = reportes_excel.generar_excel_estadisticas(
+            desde,
+            hasta,
+            seccion,
+        )
+    except chat_dbisam.FuenteDBISAMNoDisponible as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    registrar_evento(
+        request,
+        "descargo el reporte Excel de estadísticas de ventas",
+        id_usuario=usuario["id"],
+        detalle={
+            "desde": desde.isoformat(),
+            "hasta": hasta.isoformat(),
+            "seccion": seccion,
+            "filas": archivo.filas,
+        },
+    )
+    return Response(
+        content=archivo.contenido,
+        media_type=reportes_excel.TIPO_XLSX,
+        headers={
+            "Content-Disposition": f'attachment; filename="{archivo.nombre}"'
+        },
+    )

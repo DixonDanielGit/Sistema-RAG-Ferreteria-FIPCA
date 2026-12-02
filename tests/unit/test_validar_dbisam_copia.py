@@ -10,6 +10,7 @@ from scripts import validar_dbisam_copia
 def tablas_copia(monkeypatch, tmp_path):
     nombres = (
         "Sinventario.dat",
+        "Scategoria.dat",
         "SinvDep.dat",
         "Sdepositos.dat",
         "SFixed.dat",
@@ -25,7 +26,14 @@ def tablas_copia(monkeypatch, tmp_path):
 
     filas = {
         "Sinventario.dat": [
-            {"FI_CODIGO": "P-1", "FI_DESCRIPCION": "Producto"}
+            {
+                "FI_CODIGO": "P-1",
+                "FI_DESCRIPCION": "Producto",
+                "FI_CATEGORIA": "02",
+            }
+        ],
+        "Scategoria.dat": [
+            {"FD_CODIGO": "02", "FD_DESCRIPCION": "Categoría"}
         ],
         "SinvDep.dat": [
             {
@@ -109,6 +117,9 @@ def test_valida_relaciones_sin_exponer_registros(tablas_copia):
 
     relaciones = resumen["relaciones"]
     assert relaciones["pares_producto_deposito_unicos"] == 1
+    assert relaciones["categorias"] == 1
+    assert relaciones["productos_con_categoria_huerfana"] == 0
+    assert relaciones["productos_con_categoria_sin_descripcion"] == 0
     assert relaciones["productos_huerfanos_en_existencias"] == 0
     assert relaciones["detalles_vigentes_sin_cabecera"] == 0
     assert relaciones["detalles_tipo_11_sin_cabecera"] == 1
@@ -124,6 +135,17 @@ def test_rechaza_pares_producto_deposito_duplicados(tablas_copia):
     with pytest.raises(
         validar_dbisam_copia.CopiaDBISAMInvalida,
         match="claves repetidas",
+    ):
+        validar_dbisam_copia.validar_directorio(directorio)
+
+
+def test_rechaza_categoria_de_producto_sin_maestro(tablas_copia):
+    directorio, filas = tablas_copia
+    filas["Sinventario.dat"][0]["FI_CATEGORIA"] = "99"
+
+    with pytest.raises(
+        validar_dbisam_copia.CopiaDBISAMInvalida,
+        match="categorías sin descripción",
     ):
         validar_dbisam_copia.validar_directorio(directorio)
 
