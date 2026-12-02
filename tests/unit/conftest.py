@@ -10,16 +10,19 @@ def datos_chat_dbisam(monkeypatch, tmp_path):
             {
                 "FI_CODIGO": "A-1",
                 "FI_DESCRIPCION": "Martillo",
+                "FI_CATEGORIA": "Herramientas",
                 "FI_MARCA": "FuerzaPro",
             },
             {
                 "FI_CODIGO": "B-2",
                 "FI_DESCRIPCION": "Taladro",
+                "FI_CATEGORIA": "Herramientas",
                 "FI_MARCA": "FuerzaPro",
             },
             {
                 "FI_CODIGO": "C-3",
                 "FI_DESCRIPCION": "Cinta",
+                "FI_CATEGORIA": "Adhesivos",
                 "FI_MARCA": "OtraMarca",
             },
         ],

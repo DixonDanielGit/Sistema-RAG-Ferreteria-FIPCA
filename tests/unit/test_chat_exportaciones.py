@@ -1,0 +1,309 @@
+from datetime import date
+from io import BytesIO
+
+import pytest
+from openpyxl import load_workbook
+
+from app.services import chat_dbisam, chat_exportaciones, estadisticas_ventas
+
+
+def test_genera_xlsx_con_todo_el_catalogo_y_distingue_fila_faltante(
+    monkeypatch,
+):
+    monkeypatch.setattr(
+        chat_dbisam,
+        "intencion_exportacion_excel",
+        lambda _pregunta: "listar_productos",
+    )
+    monkeypatch.setattr(
+        chat_dbisam,
+        "obtener_catalogo_actual",
+        lambda: {
+            "productos": [
+                {
+                    "codigo": "P-1",
+                    "nombre": '=HYPERLINK("https://example.invalid")',
+                    "categoria": "Herramientas",
+                    "marca": "Marca",
+                    "stock": 0.0,
+                },
+                {
+                    "codigo": "P-2",
+                    "nombre": "Producto sin fila",
+                    "categoria": "Otra categoría",
+                    "marca": "",
+                    "stock": None,
+                },
+            ]
+        },
+    )
+
+    archivo = chat_exportaciones.generar_excel(
+        "Dame una lista de todos los productos del inventario"
+    )
+    libro = load_workbook(BytesIO(archivo.contenido), data_only=False)
+    hoja = libro["Catálogo"]
+
+    assert archivo.nombre.startswith("catalogo-inventario_")
+    assert archivo.filas == 2
+    assert archivo.intencion == "listar_productos"
+    assert hoja["B1"].value == "2 productos"
+    assert hoja["A4"].value == "Código"
+    assert hoja["A5"].value == "P-1"
+    assert hoja["B5"].data_type == "s"
+    assert hoja["D5"].value == 0
+    assert hoja["E5"].value == "Registrada"
+    assert hoja["F5"].value == "Herramientas"
+    assert hoja["D6"].value is None
+    assert hoja["E6"].value == "Sin fila"
+    assert hoja.freeze_panes == "A5"
+    assert hoja.auto_filter.ref == "A4:F6"
+
+
+def test_genera_xlsx_filtrado_por_stock_y_excluye_filas_ausentes(
+    datos_chat_dbisam,
+):
+    archivo = chat_exportaciones.generar_excel(
+        "¿Qué productos tienen existencia cercana a cero?"
+    )
+    libro = load_workbook(BytesIO(archivo.contenido), data_only=False)
+    hoja = libro["Catálogo filtrado"]
+    codigos = {
+        hoja.cell(fila, 1).value
+        for fila in range(5, hoja.max_row + 1)
+    }
+
+    assert archivo.intencion == "productos_stock_cercano_cero"
+    assert archivo.filas == 2
+    assert codigos == {"A-1", "C-3"}
+    assert hoja["F6"].value == "Registrada"
+
+
+def test_genera_xlsx_con_todos_los_productos_del_ranking_solicitado(
+    datos_chat_dbisam,
+):
+    datos_chat_dbisam["productos"] = [
+        {
+            "codigo": f"P-{indice:02}",
+            "nombre": f"Producto {indice:02}",
+            "marca": "",
+            "stock": float(indice),
+        }
+        for indice in range(12)
+    ] + [
+        {
+            "codigo": "P-SIN-FILA",
+            "nombre": "Producto sin fila",
+            "marca": "",
+            "stock": None,
+        }
+    ]
+
+    archivo = chat_exportaciones.generar_excel(
+        "Lista los 10 produtos con menos stock"
+    )
+    libro = load_workbook(BytesIO(archivo.contenido), data_only=False)
+    hoja = libro["Menos existencias"]
+    nombres = [
+        hoja.cell(fila, 3).value
+        for fila in range(2, hoja.max_row + 1)
+    ]
+
+    assert archivo.intencion == "producto_menos_stock"
+    assert archivo.filas == 10
+    assert hoja.max_row == 11
+    assert hoja["A1"].value == "Posición"
+    assert hoja["F1"].value == "Cantidad (unidades)"
+    assert len(nombres) == 10
+    assert nombres[0] == "Producto 00"
+    assert nombres[-1] == "Producto 09"
+    assert [
+        hoja.cell(fila, 6).value
+        for fila in range(2, hoja.max_row + 1)
+    ] == [float(indice) for indice in range(10)]
+    assert hoja["F2"].number_format == "0.##########"
+
+
+def test_genera_solo_filas_reales_si_hay_menos_productos_que_el_limite(
+    datos_chat_dbisam,
+):
+    datos_chat_dbisam["productos"] = [
+        {
+            "codigo": "P-1",
+            "nombre": "Producto 1",
+            "marca": "",
+            "stock": 0.0,
+        },
+        {
+            "codigo": "P-2",
+            "nombre": "Producto 2",
+            "marca": "",
+            "stock": 3.0,
+        },
+        {
+            "codigo": "P-SIN-FILA",
+            "nombre": "Producto sin fila",
+            "marca": "",
+            "stock": None,
+        },
+    ]
+
+    archivo = chat_exportaciones.generar_excel(
+        "Lista los 10 produtos con menos stock"
+    )
+    libro = load_workbook(BytesIO(archivo.contenido), data_only=False)
+    hoja = libro["Menos existencias"]
+    nombres = [hoja.cell(fila, 3).value for fila in range(2, hoja.max_row + 1)]
+
+    assert archivo.filas == 2
+    assert hoja.max_row == 3
+    assert nombres == ["Producto 1", "Producto 2"]
+
+
+def test_genera_xlsx_de_productos_vendidos_en_periodo(
+    monkeypatch, datos_chat_dbisam
+):
+    monkeypatch.setattr(
+        chat_dbisam,
+        "_fecha_actual_ventas",
+        lambda: date(2026, 4, 10),
+    )
+    monkeypatch.setattr(
+        estadisticas_ventas,
+        "obtener_estadisticas",
+        lambda *_args, **_kwargs: {
+            "productos": [
+                {"codigo": "A-1", "unidades_netas": 3.0},
+                {"codigo": "B-2", "unidades_netas": 0.0},
+                {"codigo": "C-3", "unidades_netas": 2.0},
+            ]
+        },
+    )
+
+    archivo = chat_exportaciones.generar_excel(
+        "Lista los productos vendidos ayer"
+    )
+    libro = load_workbook(BytesIO(archivo.contenido), data_only=False)
+    hoja = libro["Productos vendidos"]
+
+    assert archivo.intencion == "productos_vendidos_periodo"
+    assert archivo.desde == date(2026, 4, 9)
+    assert archivo.hasta == date(2026, 4, 9)
+    assert archivo.filas == 2
+    assert hoja["A1"].value == "Período de ventas"
+    assert hoja["A5"].value == "Código"
+    assert {hoja.cell(fila, 1).value for fila in range(6, hoja.max_row + 1)} == {
+        "A-1",
+        "C-3",
+    }
+
+
+def test_genera_xlsx_con_productos_vendidos_y_stock_bajo(monkeypatch):
+    monkeypatch.setattr(
+        chat_dbisam,
+        "intencion_exportacion_excel",
+        lambda _pregunta: chat_dbisam.INTENT_EXPORTACION_VENTAS_STOCK_BAJO,
+    )
+    monkeypatch.setattr(
+        chat_dbisam,
+        "obtener_productos_vendidos_stock_bajo_semana_anterior",
+        lambda: {
+            "desde": date(2026, 4, 6),
+            "hasta": date(2026, 4, 12),
+            "productos": [
+                {
+                    "codigo": "P-1",
+                    "nombre": '=HYPERLINK("https://example.invalid")',
+                    "existencia_actual": 0.0,
+                    "unidades_netas_vendidas": 3.0,
+                }
+            ],
+        },
+    )
+
+    archivo = chat_exportaciones.generar_excel("pregunta de exportación")
+    libro = load_workbook(BytesIO(archivo.contenido), data_only=False)
+    hoja = libro["Ventas y stock bajo"]
+
+    assert archivo.nombre.endswith("2026-04-06_2026-04-12.xlsx")
+    assert archivo.filas == 1
+    assert archivo.intencion == chat_dbisam.INTENT_EXPORTACION_VENTAS_STOCK_BAJO
+    assert hoja["B1"].value == "2026-04-06 a 2026-04-12"
+    assert hoja["A4"].value == "Código"
+    assert hoja["A5"].value == "P-1"
+    assert hoja["B5"].value.startswith("=HYPERLINK")
+    assert hoja["B5"].data_type == "s"
+    assert hoja["C5"].value == 0
+    assert hoja["D5"].value == 3
+    assert hoja.freeze_panes == "A5"
+    assert hoja.auto_filter.ref == "A4:D5"
+
+
+def test_genera_xlsx_con_resumen_y_datos_para_intent_agregado(monkeypatch):
+    informe = {
+        "pregunta": "=1+1",
+        "intencion": "stock_total",
+        "titulo": "Existencias registradas",
+        "descripcion": "Resumen de inventario.",
+        "lectura": "Se registran 12 unidades.",
+        "fuente": "Copia DBISAM",
+        "corte": "SinvDep",
+        "indicadores": [
+            {
+                "etiqueta": "Unidades registradas",
+                "valor": "12",
+                "descripcion": "Suma de existencias.",
+            }
+        ],
+        "detalle_titulo": "Productos considerados",
+        "detalles": [
+            {
+                "nombre": "=HYPERLINK",
+                "valor": "12 unidades",
+                "descripcion": "Código P-1.",
+            }
+        ],
+        "grafico": {
+            "titulo": "Existencias por producto",
+            "descripcion": "Cantidad registrada.",
+            "valores": [
+                {
+                    "etiqueta": "=HYPERLINK",
+                    "valor": 12.0,
+                    "valor_secundario": None,
+                    "acumulado": 1.0,
+                }
+            ],
+        },
+    }
+    monkeypatch.setattr(
+        chat_dbisam,
+        "intencion_exportacion_excel",
+        lambda _pregunta: "stock_total",
+    )
+    monkeypatch.setattr(
+        chat_exportaciones.chat_estadisticas,
+        "generar_estadisticas",
+        lambda _pregunta: informe,
+    )
+
+    archivo = chat_exportaciones.generar_excel("¿Cuánto stock total hay?")
+    libro = load_workbook(BytesIO(archivo.contenido), data_only=False)
+
+    assert archivo.intencion == "stock_total"
+    assert archivo.filas == 1
+    assert {"Resumen", "Detalle", "Datos"} <= set(libro.sheetnames)
+    assert libro["Resumen"]["B2"].value == "=1+1"
+    assert libro["Resumen"]["B2"].data_type == "s"
+    assert libro["Detalle"]["A3"].data_type == "s"
+    assert libro["Datos"]["A5"].data_type == "s"
+    assert libro["Datos"]["B5"].value == 12
+
+
+def test_no_genera_exportacion_para_consultas_no_admitidas(monkeypatch):
+    monkeypatch.setattr(
+        chat_dbisam, "intencion_exportacion_excel", lambda _pregunta: None
+    )
+
+    with pytest.raises(ValueError, match="no tiene una exportación Excel"):
+        chat_exportaciones.generar_excel("¿Qué día es hoy?")

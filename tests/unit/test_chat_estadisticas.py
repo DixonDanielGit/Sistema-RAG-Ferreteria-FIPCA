@@ -64,6 +64,27 @@ def test_estadisticas_de_producto_no_inventan_minimos_ni_ventas(
     assert informe["grafico"]["tipo"] == "barras"
 
 
+def test_ranking_de_existencias_respeta_el_limite_pedido(datos_chat_dbisam):
+    datos_chat_dbisam["productos"] = [
+        {
+            "codigo": f"P-{indice:02}",
+            "nombre": f"Producto {indice:02}",
+            "marca": "",
+            "stock": float(indice),
+        }
+        for indice in range(12)
+    ]
+
+    informe = chat_estadisticas.generar_estadisticas(
+        "Lista los 10 produtos con menos stock"
+    )
+
+    assert informe["intencion"] == "producto_menos_stock"
+    assert len(informe["detalles"]) == 10
+    assert informe["detalles"][0]["nombre"] == "Producto 00"
+    assert informe["detalles"][-1]["nombre"] == "Producto 09"
+
+
 @pytest.mark.parametrize(
     "pregunta",
     [
@@ -83,6 +104,7 @@ def test_no_genera_estadisticas_con_datos_no_validados(
     ("pregunta", "intencion"),
     [
         ("¿Cuánto se vendió hoy?", "ventas_hoy"),
+        ("¿Cuánto se vendió ayer?", "ventas_periodo"),
         ("¿Cuántas ventas hubo hoy?", "transacciones_hoy"),
         ("¿Cuánto se vendió este mes?", "ventas_mes"),
         ("¿Cuántas ventas hubo este mes?", "transacciones_mes"),
@@ -96,12 +118,20 @@ def test_no_genera_estadisticas_con_datos_no_validados(
             "productos_mas_vendidos",
         ),
         (
+            "Top 10 productos más vendidos en los últimos 7 días",
+            "productos_mas_vendidos",
+        ),
+        (
             "¿Cuántas unidades se vendieron hoy del A-1?",
             "ventas_producto_hoy",
         ),
         (
             "¿Cuántas unidades se vendieron del A-1 este mes?",
             "ventas_producto_mes",
+        ),
+        (
+            "¿Cuántas unidades se vendieron del A-1 ayer?",
+            "ventas_producto_periodo",
         ),
     ],
 )
@@ -149,8 +179,10 @@ def test_genera_estadisticas_de_ventas_con_esquema_valido(
     if intencion in {
         "ventas_hoy",
         "ventas_mes",
+        "ventas_periodo",
         "transacciones_hoy",
         "transacciones_mes",
+        "transacciones_periodo",
     }:
         assert any(
             indicador["etiqueta"] == "Total neto facturado"

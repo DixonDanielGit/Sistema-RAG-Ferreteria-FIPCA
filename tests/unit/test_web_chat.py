@@ -1,4 +1,5 @@
 import re
+from pathlib import Path
 
 from starlette.requests import Request
 
@@ -192,3 +193,18 @@ def test_chat_redirige_al_perfil_si_el_cambio_de_clave_es_obligatorio(
 
     assert respuesta.status_code == 303
     assert respuesta.headers["location"] == "/configuracion?seccion=seguridad"
+
+
+def test_chat_js_solo_ofrece_excel_en_respuestas_exportables():
+    raiz = Path(__file__).resolve().parents[2]
+    script = (raiz / "app" / "static" / "js" / "chat.js").read_text(
+        encoding="utf-8"
+    )
+
+    assert 'mensaje.exportacion_disponible && preguntaAsociada' in script
+    assert '"/api/v1/chat/exportaciones/xlsx"' in script
+    assert 'boton.textContent = "Descargar Excel"' in script
+    assert 'enlace.download = "reporte-chat.xlsx"' in script
+    assert 'mensaje.estadisticas_disponibles && preguntaAsociada' not in script
+    assert "/api/v1/chat/estadisticas" not in script
+    assert "Generar estadísticas" not in script

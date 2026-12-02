@@ -1,7 +1,6 @@
 (function () {
   "use strict";
 
-  var LIMITE_DETALLES_ESTADISTICAS_CHAT = 10;
   var compositor = document.getElementById("compositor-chat");
   var entrada = document.getElementById("entrada-chat");
   var botonEnviar = document.getElementById("boton-enviar-chat");
@@ -65,7 +64,6 @@
   var seleccionandoMensajes = false;
   var mensajesSeleccionados = Object.create(null);
   var temporizadoresCopiar = new WeakMap();
-  var siguientePanelEstadisticas = 0;
   var conversacionesHistorial = [];
   var seleccionadasSesiones = Object.create(null);
 
@@ -225,6 +223,12 @@
       .replace(/[\u0300-\u036f]/g, "");
   }
 
+  var formatoHoraMensaje = new Intl.DateTimeFormat("es-VE", {
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+  });
+
   function claveFechaLocal(fecha) {
     return [
       fecha.getFullYear(),
@@ -263,6 +267,26 @@
       month: "2-digit",
       year: "numeric",
     });
+  }
+
+  function crearSeparadorFecha(clave) {
+    var separador = document.createElement("p");
+    separador.className = "chat__separador-dia";
+    var etiqueta = document.createElement("span");
+    etiqueta.textContent = etiquetaFechaSesion(clave);
+    separador.appendChild(etiqueta);
+    return separador;
+  }
+
+  function limpiarSeparadoresFecha() {
+    chatMensajes
+      .querySelectorAll(".chat__separador-dia")
+      .forEach(function (separador) {
+        var siguiente = separador.nextElementSibling;
+        if (!siguiente || !siguiente.classList.contains("chat__mensaje")) {
+          separador.remove();
+        }
+      });
   }
 
   function agregarMensajeLista(texto) {
@@ -679,7 +703,7 @@
     botonSugerencias.setAttribute("aria-expanded", abiertas ? "true" : "false");
   }
 
-  function establecerEstadoEstadisticas(elemento, texto, esError) {
+  function establecerEstadoExportacion(elemento, texto, esError) {
     elemento.textContent = texto;
     elemento.hidden = !texto;
     elemento.setAttribute("role", esError ? "alert" : "status");
@@ -1057,225 +1081,80 @@
     );
     return figura;
   }
-  async function descargarEstadisticas(pregunta, boton, estadoDescarga) {
+  async function descargarExportacionExcel(pregunta, boton, estadoDescarga) {
     boton.disabled = true;
-    boton.textContent = "Preparando PDF…";
-    establecerEstadoEstadisticas(
+    boton.textContent = "Preparando Excel…";
+    establecerEstadoExportacion(
       estadoDescarga,
-      "Generando el informe PDF…",
+      "Generando el archivo Excel…",
       false
     );
 
     try {
-      var archivo = await Fipca.pedir("/api/v1/chat/estadisticas/pdf", {
-        metodo: "POST",
-        cuerpo: { pregunta: pregunta },
-        cabeceras: { Accept: "application/pdf" },
-        tipoRespuesta: "blob",
-      });
+      var archivo = await Fipca.pedir(
+        "/api/v1/chat/exportaciones/xlsx",
+        {
+          metodo: "POST",
+          cuerpo: { pregunta: pregunta },
+          cabeceras: {
+            Accept:
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+          },
+          tipoRespuesta: "blob",
+        }
+      );
       if (
         !(archivo instanceof Blob) ||
         !archivo.size ||
-        archivo.type !== "application/pdf"
+        archivo.type !==
+          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
       ) {
-        throw new Error("El servidor no devolvió un archivo PDF válido.");
+        throw new Error("El servidor no devolvió un archivo Excel válido.");
       }
 
       var url = URL.createObjectURL(archivo);
       var enlace = document.createElement("a");
       enlace.href = url;
-      enlace.download = "estadisticas-chat.pdf";
+      enlace.download = "reporte-chat.xlsx";
       document.body.appendChild(enlace);
       enlace.click();
       enlace.remove();
       window.setTimeout(function () {
         URL.revokeObjectURL(url);
       }, 1000);
-      establecerEstadoEstadisticas(
+      establecerEstadoExportacion(
         estadoDescarga,
         "Descarga iniciada.",
         false
       );
     } catch (error) {
-      establecerEstadoEstadisticas(
+      establecerEstadoExportacion(
         estadoDescarga,
-        "No se pudo descargar el PDF. " +
+        "No se pudo descargar el Excel. " +
           (error.message || "Intente de nuevo."),
         true
       );
     } finally {
       boton.disabled = false;
-      boton.textContent = "Descargar PDF";
+      boton.textContent = "Descargar Excel";
     }
   }
 
-  function agregarControlDescargaEstadisticas(panel, pregunta) {
+  function agregarControlExportacion(contenido, pregunta) {
     var estadoDescarga = document.createElement("p");
-    estadoDescarga.className = "chat__estadisticas-estado";
+    estadoDescarga.className = "chat__exportacion-estado";
     estadoDescarga.hidden = true;
-    panel.appendChild(estadoDescarga);
+    contenido.appendChild(estadoDescarga);
 
-    var botonPdf = document.createElement("button");
-    botonPdf.type = "button";
-    botonPdf.className =
-      "btn-fipca btn-fipca--fantasma chat__estadisticas-descarga";
-    botonPdf.textContent = "Descargar PDF";
-    botonPdf.addEventListener("click", function () {
-      descargarEstadisticas(pregunta, botonPdf, estadoDescarga);
-    });
-    panel.appendChild(botonPdf);
-  }
-
-  function crearAvisoEstadisticasExtensas(informe, pregunta) {
-    var panel = document.createElement("section");
-    siguientePanelEstadisticas += 1;
-    panel.id = "chat-estadisticas-" + siguientePanelEstadisticas;
-    panel.className = "chat__estadisticas-panel mb-3";
-    panel.setAttribute("aria-label", "Estadísticas: " + informe.titulo);
-
-    var titulo = document.createElement("h3");
-    titulo.className = "chat__estadisticas-titulo";
-    titulo.textContent = informe.titulo;
-    panel.appendChild(titulo);
-
-    var aviso = document.createElement("p");
-    aviso.className = "chat__estadisticas-descripcion";
-    aviso.textContent =
-      "El resultado incluye " +
-      informe.detalles.length +
-      " productos y es demasiado extenso para mostrarlo en el chat. " +
-      "Descargue el informe PDF para consultar el gráfico y la leyenda " +
-      "de productos destacados.";
-    panel.appendChild(aviso);
-
-    agregarControlDescargaEstadisticas(panel, pregunta);
-    return panel;
-  }
-
-  function crearPanelEstadisticas(informe, pregunta) {
-    var panel = document.createElement("section");
-    siguientePanelEstadisticas += 1;
-    panel.id = "chat-estadisticas-" + siguientePanelEstadisticas;
-    panel.className = "chat__estadisticas-panel mb-3";
-    panel.setAttribute("aria-label", "Estadísticas: " + informe.titulo);
-
-    var titulo = document.createElement("h3");
-    titulo.className = "chat__estadisticas-titulo";
-    titulo.textContent = informe.titulo;
-    panel.appendChild(titulo);
-
-    var descripcion = document.createElement("p");
-    descripcion.className = "chat__estadisticas-descripcion";
-    descripcion.textContent = informe.descripcion;
-    panel.appendChild(descripcion);
-
-    var consulta = document.createElement("p");
-    consulta.className = "chat__estadisticas-consulta";
-    consulta.textContent = "Pregunta analizada: " + pregunta;
-    panel.appendChild(consulta);
-
-    var indicadores = document.createElement("dl");
-    indicadores.className = "chat__estadisticas-indicadores";
-    (informe.indicadores || []).forEach(function (indicador) {
-      var elemento = document.createElement("div");
-      var etiqueta = document.createElement("dt");
-      etiqueta.textContent = indicador.etiqueta;
-      var valor = document.createElement("dd");
-      valor.textContent = indicador.valor;
-      var detalle = document.createElement("p");
-      detalle.textContent = indicador.descripcion;
-      elemento.appendChild(etiqueta);
-      elemento.appendChild(valor);
-      elemento.appendChild(detalle);
-      indicadores.appendChild(elemento);
-    });
-    panel.appendChild(indicadores);
-
-    var lectura = document.createElement("p");
-    lectura.className = "chat__estadisticas-lectura";
-    var etiquetaLectura = document.createElement("strong");
-    etiquetaLectura.textContent = "Cómo leerlo: ";
-    lectura.appendChild(etiquetaLectura);
-    lectura.appendChild(document.createTextNode(informe.lectura));
-    panel.appendChild(lectura);
-
-    var grafico = crearGrafico(informe);
-    if (grafico) panel.appendChild(grafico);
-
-    var fuente = document.createElement("p");
-    fuente.className = "chat__estadisticas-fuente";
-    fuente.textContent =
-      "Fuente: " +
-      informe.fuente +
-      " · Corte: " +
-      informe.corte +
-      ".";
-    panel.appendChild(fuente);
-
-    agregarControlDescargaEstadisticas(panel, pregunta);
-
-    return panel;
-  }
-
-  function agregarControlEstadisticas(contenido, pregunta) {
     var boton = document.createElement("button");
     boton.type = "button";
     boton.className =
-      "btn-fipca btn-fipca--fantasma chat__estadisticas-accion";
-    boton.textContent = "Generar estadísticas";
-    boton.setAttribute("aria-expanded", "false");
-
-    var estadoOperacion = document.createElement("p");
-    estadoOperacion.className = "chat__estadisticas-estado";
-    estadoOperacion.hidden = true;
-
-    var panel = null;
-    boton.addEventListener("click", async function () {
-      if (panel) {
-        panel.hidden = !panel.hidden;
-        boton.textContent = panel.hidden
-          ? "Generar estadísticas"
-          : "Ocultar estadísticas";
-        boton.setAttribute("aria-expanded", String(!panel.hidden));
-        return;
-      }
-
-      boton.disabled = true;
-      boton.textContent = "Calculando estadísticas…";
-      establecerEstadoEstadisticas(
-        estadoOperacion,
-        "Calculando indicadores…",
-        false
-      );
-      try {
-        var informe = await Fipca.pedir("/api/v1/chat/estadisticas", {
-          metodo: "POST",
-          cuerpo: { pregunta: pregunta },
-        });
-        panel =
-          informe.detalles.length > LIMITE_DETALLES_ESTADISTICAS_CHAT
-            ? crearAvisoEstadisticasExtensas(informe, pregunta)
-            : crearPanelEstadisticas(informe, pregunta);
-        boton.setAttribute("aria-controls", panel.id);
-        contenido.appendChild(panel);
-        establecerEstadoEstadisticas(estadoOperacion, "", false);
-        boton.textContent = "Ocultar estadísticas";
-        boton.setAttribute("aria-expanded", "true");
-      } catch (error) {
-        establecerEstadoEstadisticas(
-          estadoOperacion,
-          "No se pudieron generar las estadísticas. " +
-            (error.message || "Intente de nuevo."),
-          true
-        );
-        boton.textContent = "Generar estadísticas";
-      } finally {
-        boton.disabled = false;
-      }
+      "btn-fipca btn-fipca--fantasma chat__exportacion-accion";
+    boton.textContent = "Descargar Excel";
+    boton.addEventListener("click", function () {
+      descargarExportacionExcel(pregunta, boton, estadoDescarga);
     });
-
     contenido.appendChild(boton);
-    contenido.appendChild(estadoOperacion);
   }
 
   function crearIconoAccion(tipo) {
@@ -1461,6 +1340,7 @@
         { metodo: "DELETE" }
       );
       articulo.remove();
+      limpiarSeparadoresFecha();
       actualizarAccionesMensajes();
       actualizarBotonIrAbajo();
       if (!chatMensajes.querySelector(".chat__mensaje")) {
@@ -1562,6 +1442,7 @@
               articulo.remove();
             }
           });
+        limpiarSeparadoresFecha();
         actualizarBotonIrAbajo();
         establecerModoSeleccionMensajes(false);
         if (!chatMensajes.querySelector(".chat__mensaje")) {
@@ -1700,9 +1581,18 @@
 
   function renderizarMensaje(mensaje, preguntaAsociada, fuenteRespuesta) {
     var esUsuario = mensaje.rol === "usuario";
+    var claveDia = claveFechaSesion(mensaje.creado_en);
+    var ultimoMensaje = chatMensajes.querySelector(
+      ".chat__mensaje:last-of-type"
+    );
+    var separadorDia =
+      ultimoMensaje && ultimoMensaje.dataset.fecha === claveDia
+        ? null
+        : crearSeparadorFecha(claveDia);
     var articulo = document.createElement("article");
     articulo.className =
       "chat__mensaje" + (esUsuario ? " chat__mensaje--usuario" : "");
+    articulo.dataset.fecha = claveDia;
 
     var avatar = document.createElement("span");
     avatar.className = "chat__avatar";
@@ -1719,6 +1609,20 @@
         fuenteRespuesta || "Fuente no registrada en el historial";
       burbuja.appendChild(fuente);
     }
+    var fechaCreacion = new Date(mensaje.creado_en);
+    var horaMensaje = document.createElement("time");
+    horaMensaje.className = "chat__mensaje-hora";
+    horaMensaje.textContent = isNaN(fechaCreacion.getTime())
+      ? "Hora no disponible"
+      : formatoHoraMensaje.format(fechaCreacion);
+    horaMensaje.setAttribute(
+      "aria-label",
+      "Enviado a las " + horaMensaje.textContent
+    );
+    if (!isNaN(fechaCreacion.getTime())) {
+      horaMensaje.dateTime = fechaCreacion.toISOString();
+    }
+    burbuja.appendChild(horaMensaje);
 
     var contenido = document.createElement("div");
     contenido.className = "chat__mensaje-contenido";
@@ -1811,12 +1715,13 @@
       filaMensaje.classList.add("chat__mensaje-fila--sin-acciones");
     }
     contenido.appendChild(filaMensaje);
-    if (!esUsuario && mensaje.estadisticas_disponibles && preguntaAsociada) {
-      agregarControlEstadisticas(contenido, preguntaAsociada);
+    if (!esUsuario && mensaje.exportacion_disponible && preguntaAsociada) {
+      agregarControlExportacion(contenido, preguntaAsociada);
     }
 
     articulo.appendChild(avatar);
     articulo.appendChild(contenido);
+    if (separadorDia) chatMensajes.appendChild(separadorDia);
     chatMensajes.appendChild(articulo);
     mostrarConversacion();
   }

@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import math
-from datetime import date, datetime
+import re
+from datetime import date, datetime, timedelta
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -14,6 +15,7 @@ from app.services.chat_intents import (
     detectar,
     normalizar,
     productos_por_categoria,
+    productos_por_descripcion,
 )
 from app.services.dbisam_lector import leer_tabla_dbisam
 
@@ -24,6 +26,7 @@ _INTENTS_CON_ESTADISTICAS = frozenset(
     {
         "stock_producto",
         "stock_total",
+        "stock_categoria",
         "stock_marca",
         "producto_mas_stock",
         "producto_menos_stock",
@@ -33,6 +36,9 @@ _INTENTS_CON_ESTADISTICAS = frozenset(
 )
 _INTENTS_VENTAS = frozenset(
     {
+        "ventas_periodo",
+        "transacciones_periodo",
+        "ventas_producto_periodo",
         "ventas_hoy",
         "transacciones_hoy",
         "ventas_mes",
@@ -44,6 +50,61 @@ _INTENTS_VENTAS = frozenset(
         "ventas_producto_mes",
     }
 )
+INTENT_EXPORTACION_VENTAS_STOCK_BAJO = (
+    "productos_vendidos_stock_bajo_semana_anterior"
+)
+INTENTS_EXPORTACION_CATALOGO_FILTRADO = frozenset(
+    {
+        "stock_agotado",
+        "productos_stock_cercano_cero",
+        "productos_stock_rango",
+        "productos_categoria",
+        "productos_marca",
+    }
+)
+INTENTS_EXPORTACION_VENTAS_LISTA = frozenset(
+    {
+        "productos_vendidos_periodo",
+        "productos_vendidos_stock_periodo",
+    }
+)
+
+_MESES = {
+    "enero": 1,
+    "febrero": 2,
+    "marzo": 3,
+    "abril": 4,
+    "mayo": 5,
+    "junio": 6,
+    "julio": 7,
+    "agosto": 8,
+    "septiembre": 9,
+    "octubre": 10,
+    "noviembre": 11,
+    "diciembre": 12,
+}
+_NUMEROS_DIAS = {
+    "uno": 1,
+    "una": 1,
+    "dos": 2,
+    "tres": 3,
+    "cuatro": 4,
+    "cinco": 5,
+    "seis": 6,
+    "siete": 7,
+    "ocho": 8,
+    "nueve": 9,
+    "diez": 10,
+    "quince": 15,
+    "veinte": 20,
+    "treinta": 30,
+    "sesenta": 60,
+    "noventa": 90,
+}
+
+
+class ConsultaPeriodoInvalida(ValueError):
+    """La frase temporal no se puede convertir en un rango de fechas válido."""
 
 
 class FuenteDBISAMNoDisponible(RuntimeError):
@@ -88,7 +149,7 @@ def _sin_fila_texto(cantidad: int) -> str:
 
 
 
-def _cargar_datos() -> dict[str, Any]:
+def _leer_datos() -> dict[str, Any]:
     if not RUTA_DBISAM.is_dir():
         raise FuenteDBISAMNoDisponible(
             "No está montada la copia DBISAM. Configure DBISAM_DATA_PATH y "
@@ -98,7 +159,12 @@ def _cargar_datos() -> dict[str, Any]:
     try:
         filas_catalogo = leer_tabla_dbisam(
             RUTA_DBISAM / "Sinventario.dat",
-            ("FI_CODIGO", "FI_DESCRIPCION", "FI_MARCA"),
+            (
+                "FI_CODIGO",
+                "FI_DESCRIPCION",
+                "FI_CATEGORIA",
+                "FI_MARCA",
+            ),
         )
         filas_existencias = leer_tabla_dbisam(
             RUTA_DBISAM / "SinvDep.dat",
@@ -120,6 +186,7 @@ def _cargar_datos() -> dict[str, Any]:
         catalogo_por_codigo[codigo] = {
             "codigo": codigo,
             "nombre": nombre or f"Producto {codigo}",
+            "categoria": _texto(fila["FI_CATEGORIA"]),
             "marca": _texto(fila["FI_MARCA"]),
             "stock": None,
         }
@@ -178,6 +245,62 @@ def _cargar_datos() -> dict[str, Any]:
     }
 
 
+@lru_cache(maxsize=1)
+def _cargar_datos() -> dict[str, Any]:
+    return _leer_datos()
+
+
+def obtener_catalogo_actual() -> dict[str, Any]:
+    """Lee el catálogo y las existencias actuales de la copia DBISAM."""
+    return _leer_datos()
+
+
+def obtener_productos_catalogo_filtrados(
+    deteccion: DeteccionIntent,
+) -> list[dict[str, Any]]:
+    productos = _cargar_datos()["productos"]
+    if deteccion.clave == "productos_categoria":
+        if not deteccion.categoria:
+            raise ValueError("Indique una categoría para filtrar el catálogo.")
+        productos = productos_por_categoria(deteccion.categoria, productos)
+    if deteccion.clave == "productos_marca":
+        if not deteccion.marca:
+            raise ValueError("Indique una marca para filtrar el catálogo.")
+        productos = [
+            producto
+            for producto in productos
+            if producto["marca"].casefold() == deteccion.marca.casefold()
+        ]
+    if deteccion.clave in {
+        "stock_agotado",
+        "productos_stock_cercano_cero",
+        "productos_stock_rango",
+    }:
+        minimo = deteccion.stock_minimo
+        maximo = deteccion.stock_maximo
+        if minimo is None or maximo is None:
+            raise ValueError("Indique un rango de existencia válido.")
+        if minimo > maximo:
+            raise ValueError(
+                "La existencia mínima no puede superar a la máxima."
+            )
+        productos = [
+            producto
+            for producto in productos
+            if producto["stock"] is not None
+            and minimo <= producto["stock"] <= maximo
+        ]
+    return productos
+
+
+def _rango_stock_valido(deteccion: DeteccionIntent) -> bool:
+    return (
+        deteccion.stock_minimo is not None
+        and deteccion.stock_maximo is not None
+        and deteccion.stock_minimo <= deteccion.stock_maximo
+    )
+
+
 def obtener_resumen_dashboard() -> dict[str, Any]:
     datos = _cargar_datos()
     productos_positivos = sorted(
@@ -233,11 +356,288 @@ def _productos_con_existencia(productos: list[dict[str, Any]]) -> list[dict[str,
 def _productos_generadores(
     productos: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
-    return productos_por_categoria("generador", productos)
+    return productos_por_descripcion("generador", productos)
 
 
 def _fecha_actual_ventas() -> date:
     return datetime.now(ZONA_HORARIA_VENTAS).date()
+
+
+def rango_semana_completa_anterior(hoy: date | None = None) -> tuple[date, date]:
+    """Devuelve el lunes y domingo de la semana calendario anterior."""
+    hoy = hoy or _fecha_actual_ventas()
+    lunes_actual = hoy - timedelta(days=hoy.weekday())
+    hasta = lunes_actual - timedelta(days=1)
+    desde = hasta - timedelta(days=6)
+    return desde, hasta
+
+
+def _fecha_desde_partes(
+    dia: str,
+    mes: str,
+    anio: str | None,
+    hoy: date,
+) -> date:
+    numero_mes = _MESES[mes]
+    return date(int(anio or hoy.year), numero_mes, int(dia))
+
+
+def _fechas_explicitas(pregunta: str, hoy: date) -> tuple[date, date] | None:
+    coincidencias = list(
+        re.finditer(r"(?<!\d)(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?!\d)", pregunta)
+    )
+    orden = "ymd"
+    if not coincidencias:
+        coincidencias = list(
+            re.finditer(r"(?<!\d)(\d{1,2})[-/](\d{1,2})[-/](\d{4})(?!\d)", pregunta)
+        )
+        orden = "dmy"
+    if coincidencias:
+        try:
+            fechas = []
+            for coincidencia in coincidencias:
+                primero, segundo, tercero = coincidencia.groups()
+                partes = (
+                    (primero, segundo, tercero)
+                    if orden == "ymd"
+                    else (tercero, segundo, primero)
+                )
+                fechas.append(date(*(int(parte) for parte in partes)))
+        except ValueError as exc:
+            raise ConsultaPeriodoInvalida(
+                "La fecha indicada no es válida; use día/mes/año."
+            ) from exc
+        if len(fechas) == 1:
+            return fechas[0], fechas[0]
+        return fechas[0], fechas[1]
+
+    consulta = normalizar(pregunta)
+    meses = "|".join(_MESES)
+    rango = re.search(
+        rf"\b(?:del|desde el)?\s*(\d{{1,2}})\s+al\s+(\d{{1,2}})\s+"
+        rf"de\s+({meses})(?:\s+de\s+(\d{{4}}))?\b",
+        consulta,
+    )
+    if rango:
+        try:
+            inicio = _fecha_desde_partes(rango.group(1), rango.group(3), rango.group(4), hoy)
+            fin = _fecha_desde_partes(rango.group(2), rango.group(3), rango.group(4), hoy)
+        except ValueError as exc:
+            raise ConsultaPeriodoInvalida(
+                "El rango indicado contiene una fecha no válida."
+            ) from exc
+        return inicio, fin
+
+    exactas = list(re.finditer(
+        rf"\b(?:el\s+)?(\d{{1,2}})\s+de\s+({meses})(?:\s+de\s+(\d{{4}}))?\b",
+        consulta,
+    ))
+    if exactas:
+        try:
+            fechas = [
+                _fecha_desde_partes(
+                    exacta.group(1), exacta.group(2), exacta.group(3), hoy
+                )
+                for exacta in exactas
+            ]
+        except ValueError as exc:
+            raise ConsultaPeriodoInvalida(
+                "La fecha indicada no es válida."
+            ) from exc
+        if len(fechas) == 1:
+            return fechas[0], fechas[0]
+        return fechas[0], fechas[1]
+    return None
+
+
+def _limite_dias(pregunta: str) -> int:
+    from app.services import estadisticas_ventas
+
+    consulta = normalizar(pregunta)
+    coincidencia = re.search(
+        r"\bultimos?\s+(\d+|uno|una|dos|tres|cuatro|cinco|seis|"
+        r"siete|ocho|nueve|diez|quince|veinte|treinta|sesenta|noventa)"
+        r"\s+dias?\b",
+        consulta,
+    )
+    if coincidencia is None:
+        raise ConsultaPeriodoInvalida(
+            "Indique cuántos días desea consultar, por ejemplo: últimos 7 días."
+        )
+    texto = coincidencia.group(1)
+    cantidad = int(texto) if texto.isdigit() else _NUMEROS_DIAS[texto]
+    if not 1 <= cantidad <= estadisticas_ventas.MAX_DIAS_RANGO:
+        raise ConsultaPeriodoInvalida(
+            "El rango de consulta debe estar entre 1 y "
+            f"{estadisticas_ventas.MAX_DIAS_RANGO} días."
+        )
+    return cantidad
+
+
+def exportacion_disponible(pregunta: str) -> bool:
+    return intencion_exportacion_excel(pregunta) is not None
+
+
+def intencion_exportacion_excel(pregunta: str) -> str | None:
+    productos = _cargar_datos()["productos"]
+    deteccion = detectar(pregunta, productos)
+    if deteccion is None:
+        return None
+    if deteccion.clave in _INTENTS_VENTAS:
+        if deteccion.limite is not None and not 1 <= deteccion.limite <= 100:
+            return None
+        try:
+            obtener_rango_periodo_ventas(deteccion, pregunta)
+        except ConsultaPeriodoInvalida:
+            return None
+        if deteccion.clave == "ventas_producto_periodo" and not deteccion.producto:
+            return None
+        return deteccion.clave
+    if deteccion.clave in INTENTS_EXPORTACION_VENTAS_LISTA:
+        if (
+            deteccion.clave == "productos_vendidos_stock_periodo"
+            and not _rango_stock_valido(deteccion)
+        ):
+            return None
+        try:
+            obtener_rango_periodo_ventas(deteccion, pregunta)
+        except ConsultaPeriodoInvalida:
+            return None
+        return deteccion.clave
+    if (
+        deteccion.clave == INTENT_EXPORTACION_VENTAS_STOCK_BAJO
+        or deteccion.clave == "listar_productos"
+        or (
+            deteccion.clave in INTENTS_EXPORTACION_CATALOGO_FILTRADO
+            and (
+                deteccion.clave != "productos_marca"
+                or deteccion.marca is not None
+            )
+            and (
+                deteccion.clave != "productos_categoria"
+                or deteccion.categoria is not None
+            )
+            and (
+                deteccion.clave
+                not in {
+                    "productos_stock_cercano_cero",
+                    "productos_stock_rango",
+                    "stock_agotado",
+                }
+                or _rango_stock_valido(deteccion)
+            )
+        )
+        or deteccion.clave in INTENTS_EXPORTACION_VENTAS_LISTA
+        or permite_estadisticas(deteccion)
+    ):
+        return deteccion.clave
+    return None
+
+
+def obtener_productos_vendidos_stock_bajo_semana_anterior(
+    hoy: date | None = None,
+) -> dict[str, Any]:
+    """Cruza ventas netas de la semana completa anterior con stock actual."""
+    from app.services import estadisticas_ventas
+
+    desde, hasta = rango_semana_completa_anterior(hoy)
+    datos_inventario = _leer_datos()
+    datos_ventas = estadisticas_ventas.obtener_estadisticas(
+        desde, hasta, incluir_productos=True
+    )
+    unidades_por_codigo = {
+        producto["codigo"]: producto["unidades_netas"]
+        for producto in datos_ventas["productos"]
+        if producto["unidades_netas"] > 0
+    }
+
+    productos = []
+    for producto in datos_inventario["productos"]:
+        existencia = producto["stock"]
+        unidades_vendidas = unidades_por_codigo.get(producto["codigo"])
+        if (
+            existencia is None
+            or not 0 <= existencia <= 15
+            or unidades_vendidas is None
+        ):
+            continue
+        productos.append(
+            {
+                "codigo": producto["codigo"],
+                "nombre": producto["nombre"],
+                "existencia_actual": existencia,
+                "unidades_netas_vendidas": unidades_vendidas,
+            }
+        )
+
+    productos.sort(
+        key=lambda producto: (
+            producto["nombre"].casefold(),
+            producto["codigo"],
+        )
+    )
+    return {
+        "desde": desde,
+        "hasta": hasta,
+        "deposito": datos_inventario["deposito"],
+        "productos": productos,
+    }
+
+
+def obtener_productos_vendidos_periodo(
+    deteccion: DeteccionIntent,
+    pregunta: str,
+) -> dict[str, Any]:
+    from app.services import estadisticas_ventas
+
+    desde, hasta, _periodo = obtener_rango_periodo_ventas(deteccion, pregunta)
+    datos_inventario = _leer_datos()
+    datos_ventas = estadisticas_ventas.obtener_estadisticas(
+        desde, hasta, incluir_productos=True
+    )
+    unidades_por_codigo = {
+        producto["codigo"]: producto["unidades_netas"]
+        for producto in datos_ventas["productos"]
+        if producto["unidades_netas"] > 0
+    }
+    filtrar_stock = deteccion.clave == "productos_vendidos_stock_periodo"
+    minimo = deteccion.stock_minimo if filtrar_stock else None
+    maximo = deteccion.stock_maximo if filtrar_stock else None
+    productos = []
+    for producto in datos_inventario["productos"]:
+        unidades = unidades_por_codigo.get(producto["codigo"])
+        existencia = producto["stock"]
+        if unidades is None:
+            continue
+        if filtrar_stock and (
+            existencia is None
+            or minimo is None
+            or maximo is None
+            or not minimo <= existencia <= maximo
+        ):
+            continue
+        productos.append(
+            {
+                "codigo": producto["codigo"],
+                "nombre": producto["nombre"],
+                "categoria": producto["categoria"],
+                "marca": producto["marca"],
+                "existencia_actual": existencia,
+                "unidades_netas_vendidas": unidades,
+            }
+        )
+    productos.sort(
+        key=lambda producto: (
+            producto["nombre"].casefold(),
+            producto["codigo"],
+        )
+    )
+    return {
+        "desde": desde,
+        "hasta": hasta,
+        "deposito": datos_inventario["deposito"],
+        "productos": productos,
+    }
 
 
 def obtener_rango_periodo_ventas(
@@ -250,8 +650,61 @@ def obtener_rango_periodo_ventas(
         "ventas_hoy",
         "transacciones_hoy",
         "ventas_producto_hoy",
-    } or "hoy" in consulta or "dia de hoy" in consulta:
+    } or re.search(r"\b(hoy|dia de hoy)\b", consulta):
         return hoy, hoy, "hoy"
+    if "anteayer" in consulta:
+        fecha = hoy - timedelta(days=2)
+        return fecha, fecha, "anteayer"
+    if re.search(r"\b(ayer|dia anterior|dia previo)\b", consulta):
+        fecha = hoy - timedelta(days=1)
+        periodo = (
+            "el día anterior"
+            if re.search(r"\b(dia anterior|dia previo)\b", consulta)
+            else "ayer"
+        )
+        return fecha, fecha, periodo
+    if re.search(r"\b(esta semana|semana actual)\b", consulta):
+        desde = hoy - timedelta(days=hoy.weekday())
+        return desde, hoy, "esta semana"
+    if re.search(r"\b(semana pasada|semana anterior|ultima semana)\b", consulta):
+        desde, hasta = rango_semana_completa_anterior(hoy)
+        return desde, hasta, "la semana completa anterior"
+    if re.search(r"\b(mes pasado|mes anterior|mes previo)\b", consulta):
+        ultimo_dia = hoy.replace(day=1) - timedelta(days=1)
+        desde = ultimo_dia.replace(day=1)
+        return desde, ultimo_dia, "el mes pasado"
+    if re.search(r"\b(este mes|mes actual|mensual)\b", consulta):
+        return hoy.replace(day=1), hoy, "este mes"
+    if re.search(r"\bultimos?\b", consulta):
+        cantidad = _limite_dias(pregunta)
+        desde = hoy - timedelta(days=cantidad - 1)
+        return desde, hoy, f"los últimos {cantidad} días"
+
+    fechas = _fechas_explicitas(pregunta, hoy)
+    if fechas is not None:
+        from app.services import estadisticas_ventas
+
+        desde, hasta = fechas
+        try:
+            estadisticas_ventas.validar_rango(desde, hasta)
+        except ValueError as exc:
+            raise ConsultaPeriodoInvalida(str(exc)) from exc
+        if desde == hasta:
+            periodo = f"el {desde.isoformat()}"
+        else:
+            periodo = f"del {desde.isoformat()} al {hasta.isoformat()}"
+        return desde, hasta, periodo
+
+    if re.search(
+        r"\b(semana|mes|ano|anos|trimestre|pasado|pasada|anterior|"
+        r"desde|hasta|entre|hace)\b",
+        consulta,
+    ):
+        raise ConsultaPeriodoInvalida(
+            "No pude interpretar ese período. Indique ayer, una semana o mes "
+            "calendario, últimos N días o fechas concretas."
+        )
+
     desde = hoy.replace(day=1)
     return desde, hoy, "este mes"
 
@@ -284,20 +737,36 @@ def _responder_ventas(
         f"{hasta.isoformat()} (fecha FDI_FECHAOPERACION)"
     )
 
-    if clave in {"ventas_hoy", "ventas_mes"}:
+    if clave in {"ventas_hoy", "ventas_mes", "ventas_periodo"}:
         texto = (
             f"Durante {periodo} se registraron "
             f"{_formatear_monto(resumen['total_neto'])} de total neto facturado "
             f"en {_ventas_validas_texto(resumen['ventas_validas'])} con detalle. "
-            "Este importe no equivale al dinero cobrado."
+            f"Se contabilizaron {_unidades_netas_texto(resumen['unidades_netas'])}. "
+            "El importe no equivale al dinero cobrado."
         )
-    elif clave in {"transacciones_hoy", "transacciones_mes"}:
+    elif clave in {
+        "transacciones_hoy",
+        "transacciones_mes",
+        "transacciones_periodo",
+    }:
         texto = (
             f"Durante {periodo} se registraron "
             f"{_ventas_validas_texto(resumen['ventas_validas'])} con detalle."
         )
     elif clave in {"producto_mas_vendido", "productos_mas_vendidos"}:
-        productos = datos["mas_vendidos"]
+        productos = [
+            producto
+            for producto in datos.get("productos", datos["mas_vendidos"])
+            if producto["unidades_netas"] > 0
+        ]
+        productos.sort(
+            key=lambda producto: (
+                -producto["unidades_netas"],
+                producto["nombre"].casefold(),
+                producto["codigo"],
+            )
+        )
         if not productos:
             return (
                 f"No hay productos con unidades netas positivas para comparar "
@@ -312,17 +781,34 @@ def _responder_ventas(
                 f"{_unidades_netas_texto(producto['unidades_netas'])}."
             )
         else:
+            limite = deteccion.limite if deteccion.limite is not None else 5
+            if not 1 <= limite <= 100:
+                raise ConsultaPeriodoInvalida(
+                    "Los rankings del chat admiten un límite entre 1 y 100."
+                )
+            productos = productos[:limite]
             lineas = [
                 f"{indice}. {producto['nombre']} ({producto['codigo']}): "
                 f"{_unidades_texto(producto['unidades_netas'])}"
                 for indice, producto in enumerate(productos, start=1)
             ]
             texto = (
-                f"Hasta cinco productos con más unidades netas durante "
+                f"Los {len(productos)} productos con más unidades netas durante "
                 f"{periodo}:\n" + "\n".join(lineas)
             )
     elif clave == "producto_menos_vendido":
-        productos = datos["menos_vendidos"]
+        productos = [
+            producto
+            for producto in datos.get("productos", datos["menos_vendidos"])
+            if producto["unidades_netas"] > 0
+        ]
+        productos.sort(
+            key=lambda producto: (
+                producto["unidades_netas"],
+                producto["nombre"].casefold(),
+                producto["codigo"],
+            )
+        )
         if not productos:
             return (
                 f"No hay productos con unidades netas positivas para comparar "
@@ -351,7 +837,7 @@ def _responder_ventas(
                 f"{_unidades_netas_texto(resumen['unidades_netas'])} en "
                 f"{cantidad_productos} "
                 f"{_nombre_cantidad_productos(cantidad_productos)} con ventas "
-                "netas positivas."
+                "netas positivas. Puedes descargar el detalle en Excel."
             )
         else:
             codigo = deteccion.producto["codigo"]
@@ -386,7 +872,11 @@ def permite_estadisticas(deteccion: DeteccionIntent | None) -> bool:
     if deteccion is None:
         return False
     if es_intent_ventas(deteccion):
-        if deteccion.clave in {"ventas_producto_hoy", "ventas_producto_mes"}:
+        if deteccion.clave in {
+            "ventas_producto_hoy",
+            "ventas_producto_mes",
+            "ventas_producto_periodo",
+        }:
             return deteccion.producto is not None
         return True
     if deteccion.clave not in _INTENTS_CON_ESTADISTICAS:
@@ -404,6 +894,8 @@ def permite_estadisticas(deteccion: DeteccionIntent | None) -> bool:
             )
         )
     if deteccion.clave in {"producto_mas_stock", "producto_menos_stock"}:
+        if deteccion.limite is not None and not 1 <= deteccion.limite <= 100:
+            return False
         return any(
             producto["stock"] is not None for producto in datos["productos"]
         )
@@ -423,13 +915,6 @@ def _responder_intent(
     resumen = datos["resumen"]
     clave = deteccion.clave
 
-    if clave == "stock_agotado":
-        return (
-            "No puedo confirmar qué productos están agotados: una ausencia de "
-            "fila en SinvDep no significa stock cero y el estado de agotado aún "
-            "no está validado."
-        )
-
     if clave == "stock_bajo":
         return (
             "La consulta de stock bajo todavía no está disponible porque los "
@@ -442,18 +927,19 @@ def _responder_intent(
             return "Indique el nombre o código del producto para consultar existencias."
         if producto["stock"] is None:
             return (
-                f"No hay una fila de existencia en SinvDep para {producto['nombre']} "
+                f"No hay existencias registradas para {producto['nombre']} "
                 f"({producto['codigo']}); esto no confirma que tenga cero unidades."
             )
         return (
             f"{producto['nombre']} ({producto['codigo']}) tiene "
-            f"{_cantidad(producto['stock'])} unidades registradas en SinvDep."
+            f"{_cantidad(producto['stock'])} unidades registradas."
         )
 
     if clave == "stock_total":
         return (
-            f"SinvDep registra {_cantidad(resumen['unidades_registradas'])} "
-            f"unidades para {resumen['productos_con_existencia']} productos. "
+            f"Las existencias registradas suman "
+            f"{_cantidad(resumen['unidades_registradas'])} unidades para "
+            f"{resumen['productos_con_existencia']} productos. "
             f"{_sin_fila_texto(resumen['productos_sin_fila_existencia'])}"
         )
 
@@ -463,7 +949,7 @@ def _responder_intent(
         seleccion = productos_por_categoria(deteccion.categoria, productos)
         if not seleccion:
             return (
-                f"No encontré productos cuya descripción coincida con "
+                f"No encontré productos cuya categoría registrada coincida con "
                 f"“{deteccion.categoria}” en el catálogo."
             )
         con_existencia_categoria = _productos_con_existencia(seleccion)
@@ -471,9 +957,9 @@ def _responder_intent(
             producto["stock"] for producto in con_existencia_categoria
         )
         respuesta = (
-            f"SinvDep registra {_cantidad(unidades_registradas)} unidades para "
+            f"Se registran {_cantidad(unidades_registradas)} unidades para "
             f"{len(con_existencia_categoria)} de {len(seleccion)} productos "
-            f"que coinciden con “{deteccion.categoria}”."
+            f"de la categoría “{deteccion.categoria}”."
         )
         sin_fila = len(seleccion) - len(con_existencia_categoria)
         if sin_fila:
@@ -491,7 +977,7 @@ def _responder_intent(
                 key=str.casefold,
             )
             if not marcas:
-                return "No hay marcas con existencias registradas en SinvDep."
+                return "No hay marcas con existencias registradas."
             return "Indique una marca con existencias registradas: " + ", ".join(
                 marcas
             ) + "."
@@ -505,32 +991,131 @@ def _responder_intent(
         total = sum(producto["stock"] for producto in seleccion)
         return (
             f"La marca {deteccion.marca} tiene {_cantidad(total)} unidades "
-            f"registradas entre {len(seleccion)} productos en SinvDep."
+            f"registradas entre {len(seleccion)} productos."
         )
 
     if clave in {"producto_mas_stock", "producto_menos_stock"}:
         if not con_existencia:
-            return "SinvDep no tiene filas de existencia para comparar."
-        ordenar = max if clave == "producto_mas_stock" else min
-        producto = ordenar(con_existencia, key=lambda item: item["stock"])
-        direccion = "mayor" if clave == "producto_mas_stock" else "menor"
+            return "No hay existencias registradas para comparar."
+        es_mayor = clave == "producto_mas_stock"
+        if deteccion.limite is None:
+            ordenar = max if es_mayor else min
+            producto = ordenar(con_existencia, key=lambda item: item["stock"])
+            direccion = "mayor" if es_mayor else "menor"
+            return (
+                f"{producto['nombre']} ({producto['codigo']}) tiene la "
+                f"{direccion} existencia registrada: "
+                f"{_cantidad(producto['stock'])} unidades entre "
+                f"{len(con_existencia)} productos."
+            )
+        if not 1 <= deteccion.limite <= 100:
+            return "Los listados de existencias admiten un límite entre 1 y 100."
+        productos_ordenados = sorted(
+            con_existencia,
+            key=lambda item: (
+                -item["stock"] if es_mayor else item["stock"],
+                item["nombre"].casefold(),
+                item["codigo"],
+            ),
+        )[: deteccion.limite]
+        comparativo = "más" if es_mayor else "menos"
+        if deteccion.limite > 5:
+            cantidad = len(productos_ordenados)
+            resumen = (
+                f"Encontré {cantidad} "
+                f"{_nombre_cantidad_productos(cantidad)} con "
+                f"{comparativo} existencias registradas"
+            )
+            if cantidad < deteccion.limite:
+                resumen += f"; solicitaste {deteccion.limite}"
+            return (
+                f"{resumen}. La lista es extensa para mostrarla aquí; "
+                "descarga el Excel para ver los resultados."
+            )
+        if deteccion.limite == 1:
+            encabezado = (
+                "El producto con la "
+                f"{'mayor' if es_mayor else 'menor'} "
+                "existencia registrada:"
+            )
+        elif len(productos_ordenados) < deteccion.limite:
+            encabezado = (
+                f"Encontré {len(productos_ordenados)} productos con "
+                f"{comparativo} existencias registradas; solicitaste "
+                f"{deteccion.limite}:"
+            )
+        else:
+            encabezado = (
+                f"Los {len(productos_ordenados)} productos con "
+                f"{comparativo} existencias registradas:"
+            )
+        lineas = [
+            f"{indice}. {producto['nombre']} ({producto['codigo']}): "
+            f"{_cantidad(producto['stock'])} unidades"
+            for indice, producto in enumerate(productos_ordenados, start=1)
+        ]
         return (
-            f"{producto['nombre']} ({producto['codigo']}) tiene el {direccion} "
-            f"registro de existencia: {_cantidad(producto['stock'])} unidades "
-            f"entre {len(con_existencia)} productos con fila en SinvDep."
+            encabezado
+            + "\n"
+            + "\n".join(lineas)
+            + "\nSolo se consideran productos con existencia registrada."
         )
 
     if clave == "listar_productos":
         return (
             f"El catálogo contiene {resumen['productos_catalogo']} productos. "
-            "Para evitar una lista demasiado extensa, indique el nombre o código "
-            "del producto que desea consultar."
+            "Puedes descargar el listado completo en Excel."
         )
+
+    if clave in INTENTS_EXPORTACION_CATALOGO_FILTRADO:
+        if clave == "productos_categoria" and not deteccion.categoria:
+            return "Indique la categoría que desea consultar."
+        if clave == "productos_marca" and not deteccion.marca:
+            return "Indique una marca del catálogo para preparar el listado."
+        if clave in {
+            "productos_stock_cercano_cero",
+            "productos_stock_rango",
+            "stock_agotado",
+        } and not _rango_stock_valido(deteccion):
+            return (
+                "No pude interpretar el rango de existencia; indique dos "
+                "límites válidos."
+            )
+        seleccion = obtener_productos_catalogo_filtrados(deteccion)
+        if clave == "productos_categoria":
+            filtro = f"de la categoría “{deteccion.categoria}”"
+        elif clave == "productos_marca":
+            filtro = f"de la marca “{deteccion.marca}”"
+        elif deteccion.stock_minimo == deteccion.stock_maximo:
+            filtro = f"con existencia registrada de {_cantidad(deteccion.stock_minimo)}"
+        else:
+            filtro = (
+                f"con existencia registrada entre "
+                f"{_cantidad(deteccion.stock_minimo)} y "
+                f"{_cantidad(deteccion.stock_maximo)} unidades"
+            )
+        if not seleccion:
+            return f"No encontré productos {filtro} en el catálogo."
+        respuesta = (
+            f"Encontré {len(seleccion)} "
+            f"{_nombre_cantidad_productos(len(seleccion))} {filtro}. "
+            "Puedes descargar el listado en Excel."
+        )
+        if clave in {
+            "stock_agotado",
+            "productos_stock_cercano_cero",
+            "productos_stock_rango",
+        }:
+            respuesta += (
+                " Solo se consideran existencias registradas; una fila ausente "
+                "no se toma como cero."
+            )
+        return respuesta
 
     if clave == "cantidad_productos":
         return (
-            f"Sinventario contiene {resumen['productos_catalogo']} productos. "
-            f"SinvDep tiene filas de existencia para "
+            f"El catálogo contiene {resumen['productos_catalogo']} productos. "
+            f"Hay existencias registradas para "
             f"{resumen['productos_con_existencia']} de ellos."
         )
 
@@ -549,24 +1134,36 @@ def _responder_intent(
         respuesta = (
             f"El catálogo contiene {len(generadores)} referencias distintas "
             "de generador. "
-            f"SinvDep registra {_cantidad(unidades_registradas)} unidades para "
+            f"Las existencias registradas suman "
+            f"{_cantidad(unidades_registradas)} unidades para "
             f"{len(con_existencia_generadores)} de ellas."
         )
         if sin_fila:
             respuesta += f" {_sin_fila_texto(sin_fila)}"
         else:
-            respuesta += " Todas tienen fila de existencia en SinvDep."
+            respuesta += " Todas tienen existencias registradas."
         return respuesta
 
     if clave == "resumen_inventario":
         return (
             f"El catálogo tiene {resumen['productos_catalogo']} productos. "
-            f"SinvDep registra {_cantidad(resumen['unidades_registradas'])} "
+            f"Las existencias registradas suman "
+            f"{_cantidad(resumen['unidades_registradas'])} "
             f"unidades en {resumen['productos_con_existencia']} productos; "
             f"{_sin_fila_texto(resumen['productos_sin_fila_existencia'])}"
         )
 
     raise ValueError(f"No hay respuesta configurada para el intent: {clave}")
+
+
+def _datos_consultados(intencion: str) -> str:
+    if intencion in _INTENTS_VENTAS or intencion in INTENTS_EXPORTACION_VENTAS_LISTA:
+        if intencion == "productos_vendidos_stock_periodo":
+            return "ventas del período y existencias actuales"
+        return "ventas del período consultado"
+    if intencion == INTENT_EXPORTACION_VENTAS_STOCK_BAJO:
+        return "ventas del período y existencias actuales"
+    return "catálogo de productos y existencias actuales"
 
 
 def responder(pregunta: str) -> dict[str, Any]:
@@ -576,33 +1173,119 @@ def responder(pregunta: str) -> dict[str, Any]:
     fuente = ETIQUETA_FUENTE
     if deteccion is None:
         texto = (
-            "No reconocí esa consulta. Puedo informar el catálogo, las "
-            "existencias registradas en SinvDep y algunas consultas de ventas "
-            "del día o del mes. Los mínimos y productos agotados aún no están "
-            "disponibles."
+            "No reconocí esa consulta. Puedo consultar catálogo, existencias "
+            "registradas y ventas por períodos como ayer, semana, mes o fechas "
+            "concretas; también puedo preparar listados en Excel."
         )
         intencion = "no_reconocida"
-        corte = datos["corte"]
+        exportacion_disponible = False
     elif es_intent_ventas(deteccion):
-        texto, corte = _responder_ventas(deteccion, pregunta)
         intencion = deteccion.clave
+        try:
+            texto, _corte = _responder_ventas(deteccion, pregunta)
+        except ConsultaPeriodoInvalida as exc:
+            texto = str(exc)
+            exportacion_disponible = False
+        else:
+            exportacion_disponible = intencion_exportacion_excel(pregunta) is not None
+    elif deteccion.clave in INTENTS_EXPORTACION_VENTAS_LISTA:
+        intencion = deteccion.clave
+        if (
+            deteccion.clave == "productos_vendidos_stock_periodo"
+            and not _rango_stock_valido(deteccion)
+        ):
+            texto = (
+                "La copia no tiene un mínimo de stock bajo validado; indique "
+                "un rango de existencia para filtrar."
+                if re.search(
+                    r"\b(poco stock|stock bajo|bajo stock|existencias bajas)\b",
+                    normalizar(pregunta),
+                )
+                else (
+                    "No pude interpretar el rango de existencia; indique dos "
+                    "límites válidos."
+                )
+            )
+            exportacion_disponible = False
+        else:
+            try:
+                resultado = obtener_productos_vendidos_periodo(
+                    deteccion, pregunta
+                )
+            except ConsultaPeriodoInvalida as exc:
+                texto = str(exc)
+                exportacion_disponible = False
+            else:
+                productos = resultado["productos"]
+                desde = resultado["desde"]
+                hasta = resultado["hasta"]
+                periodo = f"{desde.isoformat()} a {hasta.isoformat()}"
+                if productos:
+                    texto = (
+                        f"Encontré {len(productos)} "
+                        f"{_nombre_cantidad_productos(len(productos))} con ventas netas "
+                        f"positivas del {periodo}."
+                    )
+                    if deteccion.clave == "productos_vendidos_stock_periodo":
+                        texto += (
+                            f" La existencia actual registrada está entre "
+                            f"{_cantidad(deteccion.stock_minimo or 0)} y "
+                            f"{_cantidad(deteccion.stock_maximo or 0)} unidades."
+                        )
+                    texto += " Puedes descargar el listado en Excel."
+                else:
+                    texto = (
+                        f"No encontré productos con ventas netas positivas del "
+                        f"{periodo}"
+                    )
+                    if deteccion.clave == "productos_vendidos_stock_periodo":
+                        texto += (
+                            " con existencia actual dentro del rango solicitado"
+                        )
+                    texto += "."
+                if deteccion.clave == "productos_vendidos_stock_periodo":
+                    texto += (
+                        " Se excluyen productos sin fila de existencia; el stock "
+                        "es actual."
+                    )
+                exportacion_disponible = True
+    elif deteccion and deteccion.clave == INTENT_EXPORTACION_VENTAS_STOCK_BAJO:
+        datos_lista = obtener_productos_vendidos_stock_bajo_semana_anterior()
+        cantidad = len(datos_lista["productos"])
+        periodo = (
+            f"{datos_lista['desde'].isoformat()} al "
+            f"{datos_lista['hasta'].isoformat()}"
+        )
+        if cantidad:
+            texto = (
+                f"Encontré {cantidad} {_nombre_cantidad_productos(cantidad)} "
+                f"vendidos del {periodo} con "
+                "existencia actual entre 0 y 15 unidades."
+            )
+        else:
+            texto = (
+                f"No encontré productos vendidos del {periodo} con existencia "
+                "actual entre 0 y 15 unidades."
+            )
+        texto += (
+            " Se excluyen productos sin fila de existencia; el inventario "
+            "corresponde a la copia actual."
+        )
+        intencion = deteccion.clave
+        exportacion_disponible = True
     else:
         texto = _responder_intent(deteccion, datos)
         intencion = deteccion.clave
-        corte = datos["corte"]
-
-    if deteccion and deteccion.terminos_corregidos:
-        correcciones = ", ".join(
-            f"“{original}” → “{corregida}”"
-            for original, corregida in deteccion.terminos_corregidos
-        )
-        texto = f"Interpreté {correcciones}.\n\n{texto}"
+        exportacion_disponible = intencion_exportacion_excel(pregunta) is not None
 
     return {
         "intencion": intencion,
-        "respuesta": f"{texto}\n\nCorte: {corte}.",
+        "respuesta": (
+            f"{texto}\n\nDatos consultados: {_datos_consultados(intencion)}."
+        ),
         "fuente": fuente,
-        "estadisticas_disponibles": permite_estadisticas(deteccion),
+        "estadisticas_disponibles": False,
+        "exportacion_disponible": exportacion_disponible,
     }
 
 
@@ -621,18 +1304,18 @@ def preguntas_sugeridas() -> list[dict[str, Any]]:
                 "Dame un resumen del inventario",
                 "¿Cuál es el estado del inventario?",
                 "¿Cuánto stock total está registrado?",
-                "¿Cuántas unidades hay en inventario?",
+                "¿Qué productos tienen existencia cercana a cero?",
             ],
         },
         {
             "nombre": "Ventas",
             "preguntas": [
-                "¿Cuánto se vendió hoy?",
-                "¿Cuántas ventas hubo hoy?",
+                "¿Cuánto se vendió ayer?",
+                "¿Cuántas facturas hubo ayer?",
                 "¿Cuánto se vendió este mes?",
                 "¿Cuántas ventas hubo este mes?",
-                "¿Cuál fue el producto más vendido hoy?",
-                "¿Cuál fue el producto menos vendido este mes?",
+                "Top 10 productos más vendidos en los últimos 7 días",
+                "Lista los productos vendidos la semana pasada",
             ],
         },
         {
@@ -641,7 +1324,7 @@ def preguntas_sugeridas() -> list[dict[str, Any]]:
                 f"¿Cuánto stock queda del {producto['codigo']}?",
                 f"¿Qué existencias tiene {producto['nombre']}?",
                 f"¿Cuántas unidades se vendieron hoy del {producto['codigo']}?",
-                f"¿Cuánto vendimos del {producto['codigo']} hoy?",
+                f"¿Cuántas unidades se vendieron del {producto['codigo']} ayer?",
                 f"¿Cuántas unidades se vendieron del {producto['codigo']} este mes?",
                 f"¿Cuánto se vendió de {producto['nombre']} este mes?",
             ],

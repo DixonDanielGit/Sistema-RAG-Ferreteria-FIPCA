@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 
 from app.api.deps import usuario_actual
 from app.api.v1 import chat as chat_api
+from app.services import chat_exportaciones
 
 
 def _cliente():
@@ -28,7 +29,8 @@ def test_consulta_dbisam_responde_y_persiste_los_dos_mensajes(monkeypatch):
             "intencion": "stock_total",
             "respuesta": "SinvDep registra 7 unidades.",
             "fuente": chat_api.chat_dbisam.ETIQUETA_FUENTE,
-            "estadisticas_disponibles": True,
+            "estadisticas_disponibles": False,
+            "exportacion_disponible": True,
         },
     )
 
@@ -67,7 +69,8 @@ def test_consulta_dbisam_responde_y_persiste_los_dos_mensajes(monkeypatch):
 
     assert respuesta.status_code == 200
     assert respuesta.json()["intencion"] == "stock_total"
-    assert respuesta.json()["estadisticas_disponibles"] is True
+    assert respuesta.json()["estadisticas_disponibles"] is False
+    assert respuesta.json()["exportacion_disponible"] is True
     assert respuesta.json()["fuente"] == chat_api.chat_dbisam.ETIQUETA_FUENTE
     assert [mensaje["rol"] for mensaje in respuesta.json()["mensajes"]] == [
         "usuario",
@@ -300,20 +303,13 @@ def test_vaciar_mensajes_rechaza_ids_no_positivos():
     assert respuesta.status_code == 400
 
 
-def test_estadisticas_usa_existencias_dbisam(datos_chat_dbisam):
+def test_chat_ya_no_expone_endpoints_de_estadisticas():
     respuesta = _cliente().post(
         "/api/v1/chat/estadisticas",
         json={"pregunta": "¿Cuánto stock total está registrado?"},
     )
 
-    assert respuesta.status_code == 200
-    assert respuesta.json()["intencion"] == "stock_total"
-    assert respuesta.json()["fuente"] == chat_api.chat_dbisam.ETIQUETA_FUENTE
-    assert respuesta.json()["grafico"]["tipo"] == "barras"
-    assert any(
-        indicador["etiqueta"] == "Unidades registradas"
-        for indicador in respuesta.json()["indicadores"]
-    )
+    assert respuesta.status_code == 404
 
 
 def test_chat_sin_copia_dbisam_responde_503(monkeypatch):
@@ -334,46 +330,143 @@ def test_chat_sin_copia_dbisam_responde_503(monkeypatch):
     assert "No está montada la copia DBISAM" in respuesta.json()["detail"]
 
 
-def test_estadisticas_sin_copia_dbisam_responde_503(monkeypatch):
-    def fuente_ausente(_pregunta):
-        raise chat_api.chat_dbisam.FuenteDBISAMNoDisponible(
-            "No está montada la copia DBISAM."
-        )
-
-    monkeypatch.setattr(
-        chat_api.chat_estadisticas,
-        "generar_estadisticas",
-        fuente_ausente,
-    )
-    respuesta = _cliente().post(
-        "/api/v1/chat/estadisticas",
-        json={"pregunta": "¿Cuánto stock total está registrado?"},
-    )
-
-    assert respuesta.status_code == 503
-    assert "No está montada la copia DBISAM" in respuesta.json()["detail"]
-
-
-def test_estadisticas_pdf_descarga_un_archivo_pdf(monkeypatch):
-    monkeypatch.setattr(
-        chat_api.chat_estadisticas,
-        "generar_estadisticas",
-        lambda _pregunta: {"intencion": "ventas_hoy"},
-    )
-    monkeypatch.setattr(
-        chat_api.chat_estadisticas,
-        "generar_pdf",
-        lambda _informe: b"%PDF-1.7 ejemplo",
-    )
-
+def test_chat_ya_no_expone_descarga_pdf_de_estadisticas():
     respuesta = _cliente().post(
         "/api/v1/chat/estadisticas/pdf",
         json={"pregunta": "¿Cuánto se vendió hoy?"},
     )
 
+    assert respuesta.status_code == 404
+
+
+def test_descarga_xlsx_usa_usuario_autenticado_y_audita(monkeypatch):
+    momento = datetime(2026, 11, 25, tzinfo=timezone.utc)
+    auditoria = {}
+    monkeypatch.setattr(
+        chat_api.chat_exportaciones,
+        "generar_excel",
+        lambda _pregunta: chat_exportaciones.ArchivoExcelChat(
+            contenido=b"xlsx-content",
+            nombre="reporte-chat-stock_total-2026-11-25.xlsx",
+            desde=None,
+            hasta=None,
+            filas=2,
+            intencion="stock_total",
+        ),
+    )
+    monkeypatch.setattr(
+        chat_api,
+        "registrar_evento",
+        lambda _request, accion, *, id_usuario, detalle: auditoria.update(
+            accion=accion,
+            id_usuario=id_usuario,
+            detalle=detalle,
+        ),
+    )
+
+    respuesta = _cliente().post(
+        "/api/v1/chat/exportaciones/xlsx",
+        json={
+            "pregunta": "¿Cuánto stock total está registrado?"
+        },
+    )
+
     assert respuesta.status_code == 200
-    assert respuesta.headers["content-type"] == "application/pdf"
-    assert 'filename="estadisticas-chat.pdf"' in respuesta.headers[
-        "content-disposition"
-    ]
-    assert respuesta.content.startswith(b"%PDF-")
+    assert respuesta.headers["content-type"] == chat_exportaciones.TIPO_XLSX
+    assert "reporte-chat-stock_total-2026-11-25.xlsx" in (
+        respuesta.headers["content-disposition"]
+    )
+    assert respuesta.content == b"xlsx-content"
+    assert auditoria["id_usuario"] == 17
+    assert auditoria["detalle"]["intencion"] == "stock_total"
+    assert auditoria["detalle"]["filas"] == 2
+
+
+def test_consulta_lista_exportable_no_muestra_estadisticas(monkeypatch):
+    momento = datetime(2026, 11, 25, tzinfo=timezone.utc)
+    monkeypatch.setattr(chat_api.chat_model, "obtener", lambda *_args: {})
+    monkeypatch.setattr(
+        chat_api.chat_dbisam,
+        "responder",
+        lambda _pregunta: {
+            "intencion": "productos_vendidos_stock_bajo_semana_anterior",
+            "respuesta": "Encontré 2 productos.",
+            "fuente": chat_api.chat_dbisam.ETIQUETA_FUENTE,
+            "estadisticas_disponibles": False,
+            "exportacion_disponible": True,
+        },
+    )
+    monkeypatch.setattr(
+        chat_api.chat_model,
+        "guardar_interaccion",
+        lambda _usuario, _conversacion, pregunta, respuesta: [
+            {
+                "id_mensaje": 10,
+                "rol": "usuario",
+                "contenido": pregunta,
+                "creado_en": momento,
+            },
+            {
+                "id_mensaje": 11,
+                "rol": "asistente",
+                "contenido": respuesta,
+                "creado_en": momento,
+            },
+        ],
+    )
+    monkeypatch.setattr(chat_api, "registrar_evento", lambda *_args, **_kwargs: None)
+
+    respuesta = _cliente().post(
+        "/api/v1/chat/conversaciones/8/consultar",
+        json={
+            "pregunta": (
+                "Lista los productos vendidos la semana pasada con stock "
+                "entre 0 y 15"
+            )
+        },
+    )
+
+    assert respuesta.status_code == 200
+    assert respuesta.json()["estadisticas_disponibles"] is False
+    assert respuesta.json()["exportacion_disponible"] is True
+    assert respuesta.json()["mensajes"][1]["exportacion_disponible"] is True
+
+
+def test_conversacion_restaurada_recupera_marcador_de_exportacion(monkeypatch):
+    momento = datetime(2026, 11, 25, tzinfo=timezone.utc)
+    monkeypatch.setattr(
+        chat_api.chat_model,
+        "obtener",
+        lambda *_args: {
+            "id_conversacion": 8,
+            "titulo": "Ventas",
+            "creada_en": momento,
+            "actualizada_en": momento,
+            "mensajes": [
+                {
+                    "id_mensaje": 10,
+                    "rol": "usuario",
+                    "contenido": (
+                        "Lista los productos vendidos la semana pasada con "
+                        "stock entre 0 y 15"
+                    ),
+                    "creado_en": momento,
+                },
+                {
+                    "id_mensaje": 11,
+                    "rol": "asistente",
+                    "contenido": "Encontré 2 productos.",
+                    "creado_en": momento,
+                },
+            ],
+        },
+    )
+    monkeypatch.setattr(
+        chat_api.chat_dbisam, "exportacion_disponible", lambda _pregunta: True
+    )
+    monkeypatch.setattr(chat_api, "registrar_evento", lambda *_args, **_kwargs: None)
+
+    respuesta = _cliente().get("/api/v1/chat/conversaciones/8")
+
+    assert respuesta.status_code == 200
+    assert respuesta.json()["mensajes"][1]["exportacion_disponible"] is True

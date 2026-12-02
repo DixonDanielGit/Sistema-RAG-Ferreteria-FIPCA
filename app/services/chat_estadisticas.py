@@ -163,8 +163,10 @@ def _reporte_ventas_dbisam(
     if clave in {
         "ventas_hoy",
         "ventas_mes",
+        "ventas_periodo",
         "transacciones_hoy",
         "transacciones_mes",
+        "transacciones_periodo",
     }:
         promedio = resumen["promedio_neto"]
         detalles = [
@@ -206,7 +208,11 @@ def _reporte_ventas_dbisam(
                 "Suma de cantidades del detalle de venta.",
             ),
         ]
-        es_conteo = clave in {"transacciones_hoy", "transacciones_mes"}
+        es_conteo = clave in {
+            "transacciones_hoy",
+            "transacciones_mes",
+            "transacciones_periodo",
+        }
         titulo = (
             f"Ventas válidas {periodo}"
             if es_conteo
@@ -246,12 +252,37 @@ def _reporte_ventas_dbisam(
         "producto_menos_vendido",
         "productos_mas_vendidos",
     }:
-        productos_ranking = (
-            datos_ventas["menos_vendidos"]
-            if clave == "producto_menos_vendido"
-            else datos_ventas["mas_vendidos"]
+        productos_con_ventas = [
+            producto
+            for producto in productos
+            if producto["unidades_netas"] > 0
+        ]
+        productos_ranking = sorted(
+            productos_con_ventas,
+            key=lambda producto: (
+                producto["unidades_netas"]
+                if clave == "producto_menos_vendido"
+                else -producto["unidades_netas"],
+                producto["nombre"].casefold(),
+                producto["codigo"],
+            ),
         )
         maximo = clave != "producto_menos_vendido"
+        if clave == "producto_mas_vendido":
+            productos_ranking = productos_ranking[:1]
+        elif clave == "productos_mas_vendidos":
+            limite = (
+                deteccion.limite
+                if deteccion.limite is not None
+                else 5
+            )
+            if not 1 <= limite <= 100:
+                raise ValueError(
+                    "Los rankings del chat admiten un límite entre 1 y 100."
+                )
+            productos_ranking = productos_ranking[:limite]
+        else:
+            productos_ranking = productos_ranking[:1]
         encabezado = "más" if maximo else "menos"
         if not productos_ranking:
             return _reporte(
@@ -291,12 +322,7 @@ def _reporte_ventas_dbisam(
             productos_ranking = productos_ranking[:1]
         producto_destacado = productos_ranking[0]
         total_disponible_ranking = sum(
-            producto["unidades_netas"]
-            for producto in datos_ventas[
-                "menos_vendidos"
-                if clave == "producto_menos_vendido"
-                else "mas_vendidos"
-            ]
+            producto["unidades_netas"] for producto in productos_ranking
         )
         indicadores = [
             _indicador(
@@ -320,10 +346,10 @@ def _reporte_ventas_dbisam(
                 ),
             ),
             _indicador(
-                "Unidades de los cinco primeros",
+                "Unidades del ranking",
                 f"{total_disponible_ranking:g}",
                 (
-                    f"Suma de los cinco productos con mayor venta {periodo}."
+                    f"Suma de los productos incluidos en el ranking {periodo}."
                     if clave == "productos_mas_vendidos"
                     else f"Suma de las unidades netas de la selección {periodo}."
                 ),
@@ -332,7 +358,7 @@ def _reporte_ventas_dbisam(
         titulo = (
             f"Producto {encabezado} vendido {periodo}"
             if clave != "productos_mas_vendidos"
-            else f"Cinco productos más vendidos {periodo}"
+            else f"Productos más vendidos {periodo}"
         )
         return _reporte(
             pregunta,
@@ -379,7 +405,11 @@ def _reporte_ventas_dbisam(
             raise ValueError(
                 "El producto no aparece en el catálogo de ventas de DBISAM."
             )
-    elif clave not in {"ventas_producto_hoy", "ventas_producto_mes"}:
+    elif clave not in {
+        "ventas_producto_hoy",
+        "ventas_producto_mes",
+        "ventas_producto_periodo",
+    }:
         raise ValueError("No hay estadísticas disponibles para esta pregunta.")
 
     productos_seleccionados = sorted(
@@ -969,7 +999,12 @@ def _reporte_ventas(
         if clave == "ventas_producto_hoy"
         else "unidades_vendidas_mes"
     )
-    periodo = "hoy" if clave == "ventas_producto_hoy" else "este mes"
+    if clave == "ventas_producto_hoy":
+        periodo = "hoy"
+    else:
+        periodo = chat_dbisam.obtener_rango_periodo_ventas(
+            deteccion, pregunta
+        )[2]
     total_unidades = sum(producto[campo] for producto in productos)
     producto = deteccion.producto
     if producto is not None:
@@ -1118,31 +1153,68 @@ def _reporte_dbisam(
     elif clave in {"producto_mas_stock", "producto_menos_stock"}:
         if not con_existencia:
             raise ValueError("SinvDep no contiene existencias para comparar.")
-        ordenar = max if clave == "producto_mas_stock" else min
-        producto = ordenar(con_existencia, key=lambda item: item["stock"])
-        productos_detalle = [producto]
-        titulo = (
-            "Mayor existencia registrada"
-            if clave == "producto_mas_stock"
-            else "Menor existencia registrada"
-        )
-        lectura = (
-            f"{producto['nombre']} ({producto['codigo']}) tiene "
-            f"{producto['stock']:g} unidades registradas, entre "
-            f"{len(con_existencia)} productos con fila en SinvDep."
-        )
-        indicadores = [
-            _indicador(
-                "Producto",
-                producto["nombre"],
-                f"Código {producto['codigo']}.",
+        ascendente = clave == "producto_menos_stock"
+        ordenados = sorted(
+            con_existencia,
+            key=lambda item: (
+                item["stock"] if ascendente else -item["stock"],
+                item["nombre"].casefold(),
+                item["codigo"],
             ),
-            _indicador(
-                "Existencia registrada",
-                f"{producto['stock']:g} unidades",
-                "Cantidad leída de SinvDep.",
-            ),
-        ]
+        )
+        if deteccion.limite is not None:
+            if not 1 <= deteccion.limite <= 100:
+                raise ValueError(
+                    "Los listados de existencias admiten un límite entre 1 y 100."
+                )
+            productos_detalle = ordenados[: deteccion.limite]
+            titulo = (
+                "Productos con menos existencias"
+                if ascendente
+                else "Productos con más existencias"
+            )
+            lectura = (
+                f"Se incluyen {len(productos_detalle)} productos ordenados "
+                f"de {'menor a mayor' if ascendente else 'mayor a menor'} "
+                "existencia registrada."
+            )
+            indicadores = [
+                _indicador(
+                    "Productos incluidos",
+                    str(len(productos_detalle)),
+                    "Resultados del límite solicitado.",
+                ),
+                _indicador(
+                    "Productos comparados",
+                    str(len(con_existencia)),
+                    "Productos con existencia registrada considerados.",
+                ),
+            ]
+        else:
+            producto = ordenados[0]
+            productos_detalle = [producto]
+            titulo = (
+                "Mayor existencia registrada"
+                if not ascendente
+                else "Menor existencia registrada"
+            )
+            lectura = (
+                f"{producto['nombre']} ({producto['codigo']}) tiene "
+                f"{producto['stock']:g} unidades registradas, entre "
+                f"{len(con_existencia)} productos con fila en SinvDep."
+            )
+            indicadores = [
+                _indicador(
+                    "Producto",
+                    producto["nombre"],
+                    f"Código {producto['codigo']}.",
+                ),
+                _indicador(
+                    "Existencia registrada",
+                    f"{producto['stock']:g} unidades",
+                    "Cantidad leída de SinvDep.",
+                ),
+            ]
     elif clave == "stock_total":
         total = resumen["unidades_registradas"]
         productos_detalle = sorted(
@@ -1223,12 +1295,19 @@ def _reporte_dbisam(
     else:
         raise ValueError("No hay estadísticas disponibles para esta pregunta.")
 
+    puntos_grafico = (
+        [
+            {"etiqueta": producto["nombre"], "valor": producto["stock"]}
+            for producto in productos_detalle
+        ]
+        if clave in {"producto_mas_stock", "producto_menos_stock"}
+        else _puntos_grafico(productos_detalle, "stock")
+    )
     grafico = _grafico(
         "barras",
         "Existencias registradas por producto",
-        "Muestra solo productos con fila en SinvDep; para el total se presentan "
-        "los diez mayores registros.",
-        _puntos_grafico(productos_detalle, "stock"),
+        "Compara las existencias registradas de los productos incluidos.",
+        puntos_grafico,
     )
     return _reporte(
         pregunta,

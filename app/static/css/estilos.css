@@ -1742,6 +1742,33 @@ body.cuerpo-buscador main {
   gap: var(--esp-5);
 }
 
+.chat__separador-dia {
+  display: flex;
+  align-items: center;
+  gap: var(--esp-3);
+  margin: calc(var(--esp-2) - var(--esp-5)) 0;
+  color: var(--texto-suave);
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.chat__separador-dia::before,
+.chat__separador-dia::after {
+  flex: 1 1 0;
+  min-width: var(--esp-3);
+  height: 1px;
+  background: var(--borde);
+  content: "";
+}
+
+.chat__separador-dia span {
+  padding: var(--esp-1) var(--esp-2);
+  border: 1px solid var(--borde);
+  border-radius: var(--radio-sm);
+  background: var(--superficie-alt);
+  white-space: nowrap;
+}
+
 /* Sin mensajes, el estado vacio se centra en el alto disponible; con
    conversacion, el hilo empieza arriba y crece hacia abajo. */
 .chat__ancho:has(> .chat__vacio:not([hidden])) {
@@ -1885,7 +1912,8 @@ body.cuerpo-buscador main {
 
 .chat--seleccionando-mensajes .chat__mensaje-acciones,
 .chat--seleccionando-mensajes .chat__estadisticas-accion,
-.chat--seleccionando-mensajes .chat__estadisticas-descarga {
+.chat--seleccionando-mensajes .chat__estadisticas-descarga,
+.chat--seleccionando-mensajes .chat__exportacion-accion {
   display: none;
 }
 
@@ -1948,16 +1976,43 @@ body.cuerpo-buscador main {
   cursor: wait;
 }
 
+.chat__mensaje-hora {
+  display: block;
+  margin-top: var(--esp-1);
+  color: var(--texto-suave);
+  font-size: 0.7rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+  text-align: end;
+}
+
+.chat__mensaje--usuario .chat__mensaje-hora {
+  color: var(--azul-texto);
+}
+
 .chat__nota {
   margin-top: var(--esp-2);
   font-size: 0.76rem;
   color: var(--texto-suave);
 }
 
-.chat__estadisticas-accion,
-.chat__estadisticas-descarga {
+.chat__exportacion-accion {
   min-height: 44px;
   margin-top: var(--esp-2);
+}
+
+.chat__exportacion-estado {
+  margin: var(--esp-2) 0 0;
+  font-size: 0.8rem;
+  line-height: 1.45;
+}
+
+.chat__exportacion-estado[hidden] {
+  display: none;
+}
+
+.chat__exportacion-estado.fipca-campo__error {
+  color: var(--error-texto);
 }
 
 .chat__estadisticas-panel {
@@ -1971,7 +2026,7 @@ body.cuerpo-buscador main {
 .chat__estadisticas-titulo {
   margin: 0 0 var(--esp-2);
   color: var(--texto);
-  font-size: 1rem;
+  font-size: 16px;
   font-weight: 700;
 }
 
@@ -2244,6 +2299,8 @@ body.cuerpo-buscador main {
 /* Indicador de consulta: un giro continuo y una frase que dice que esta
    pasando, en lugar de tres puntos palpitando sin informacion. */
 .chat__escribiendo {
+  position: relative;
+  z-index: 21;
   display: inline-flex;
   gap: var(--esp-2);
   align-items: center;
@@ -8035,7 +8092,7 @@ div.datatable-contenedor .dt-paging .dt-paging-button.disabled:active {
 .ventas__indicador dd {
   margin: var(--esp-2) 0 0;
   color: var(--texto);
-  font-size: clamp(1.05rem, 2vw, 1.4rem);
+  font-size: 1rem;
   font-variant-numeric: tabular-nums;
   font-weight: 700;
   overflow-wrap: anywhere;

@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from app.api.deps import usuario_actual
 from app.core.logging import registrar_evento
 from app.models import chat as chat_model
-from app.services import chat_dbisam, chat_estadisticas
+from app.services import chat_dbisam, chat_exportaciones
 from app.schemas.chat_schema import (
     ConsultaChat,
     Conversacion,
@@ -16,7 +16,6 @@ from app.schemas.chat_schema import (
     DetalleConversacion,
     EliminarConversaciones,
     EliminarMensajesSeleccionados,
-    RespuestaEstadisticas,
     Mensaje,
     RespuestaConversaciones,
     RespuestaConsultaChat,
@@ -25,54 +24,34 @@ from app.schemas.chat_schema import (
 router = APIRouter(prefix="/chat", tags=["Conversaciones"])
 
 
-@router.post(
-    "/estadisticas",
-    response_model=RespuestaEstadisticas,
-)
-def generar_estadisticas(
-    datos: ConsultaChat,
-    request: Request,
-    usuario: dict[str, Any] = Depends(usuario_actual),
-) -> RespuestaEstadisticas:
-    try:
-        informe = chat_estadisticas.generar_estadisticas(datos.pregunta)
-    except chat_dbisam.FuenteDBISAMNoDisponible as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    registrar_evento(
-        request,
-        "genero estadisticas de una respuesta del chat",
-        id_usuario=usuario["id"],
-        detalle={"intencion": informe["intencion"]},
-    )
-    return RespuestaEstadisticas(**informe)
-
-
-@router.post("/estadisticas/pdf")
-def descargar_estadisticas_pdf(
+@router.post("/exportaciones/xlsx")
+def descargar_exportacion_excel(
     datos: ConsultaChat,
     request: Request,
     usuario: dict[str, Any] = Depends(usuario_actual),
 ) -> Response:
     try:
-        informe = chat_estadisticas.generar_estadisticas(datos.pregunta)
-        contenido = chat_estadisticas.generar_pdf(informe)
+        archivo = chat_exportaciones.generar_excel(datos.pregunta)
     except chat_dbisam.FuenteDBISAMNoDisponible as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     registrar_evento(
         request,
-        "descargo estadisticas PDF del chat",
+        "descargo un informe Excel desde el chat",
         id_usuario=usuario["id"],
-        detalle={"intencion": informe["intencion"]},
+        detalle={
+            "intencion": archivo.intencion,
+            "filas": archivo.filas,
+        },
     )
     return Response(
-        content=contenido,
-        media_type="application/pdf",
+        content=archivo.contenido,
+        media_type=chat_exportaciones.TIPO_XLSX,
         headers={
-            "Content-Disposition": 'attachment; filename="estadisticas-chat.pdf"'
+            "Content-Disposition": (
+                f'attachment; filename="{archivo.nombre}"'
+            )
         },
     )
 
@@ -155,13 +134,13 @@ def obtener_conversacion(
             pregunta_pendiente = mensaje["contenido"]
         elif mensaje["rol"] == "asistente":
             try:
-                mensaje["estadisticas_disponibles"] = (
-                    chat_dbisam.estadisticas_disponibles(
+                mensaje["exportacion_disponible"] = (
+                    chat_dbisam.exportacion_disponible(
                         pregunta_pendiente or ""
                     )
                 )
             except chat_dbisam.FuenteDBISAMNoDisponible:
-                mensaje["estadisticas_disponibles"] = False
+                mensaje["exportacion_disponible"] = False
             pregunta_pendiente = None
     registrar_evento(
         request,
@@ -319,12 +298,13 @@ def consultar_chat(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     if mensajes is None:
         raise HTTPException(status_code=404, detail="Conversacion no encontrada")
-    estadisticas_disponibles = bool(
-        resultado.get("estadisticas_disponibles", False)
+    exportacion_disponible = bool(
+        resultado.get("exportacion_disponible", False)
     )
     for mensaje in mensajes:
         if mensaje["rol"] == "asistente":
-            mensaje["estadisticas_disponibles"] = estadisticas_disponibles
+            mensaje["estadisticas_disponibles"] = False
+            mensaje["exportacion_disponible"] = exportacion_disponible
 
     registrar_evento(
         request,

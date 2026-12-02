@@ -37,14 +37,51 @@ class DeteccionIntent:
     marca: str | None = None
     terminos_corregidos: tuple[tuple[str, str], ...] = ()
     categoria: str | None = None
+    limite: int | None = None
+    stock_minimo: float | None = None
+    stock_maximo: float | None = None
 
 
-# 21 intents cubren consultas de existencias, ventas y resumen del catalogo.
-# Cada patron acepta varias variantes habituales de redaccion.
+# Reglas deterministas para consultas de catálogo, existencias y ventas.
 CATALOGO_INTENTS = (
+    Intent(
+        "productos_vendidos_stock_periodo",
+        (
+            r"(?=.*\b(productos?|articulos?)\b)"
+            r"(?=.*\b(vend\w*|ventas?)\b)"
+            r"(?=.*\b(stock|existencias?|inventario)\b)"
+            r"(?=.*\b(ayer|anteayer|hoy|semana|mes|ultimos|ultimo|dias|"
+            r"\d{1,2}\s+\d{1,2}\s+\d{4}|enero|febrero|marzo|abril|"
+            r"mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)\b).+",
+        ),
+    ),
     Intent(
         "stock_agotado",
         (r"\b(sin stock|agotad[oa]s?|stock cero|no tienen stock)\b",),
+    ),
+    Intent(
+        "productos_stock_cercano_cero",
+        (
+            r"\b(productos?|articulos?)\b.*\b(stock|existencias?|inventario)\b.*"
+            r"\b(cercan[oa]s? a (0|cero)|cerca de (0|cero))\b",
+            r"\b(stock|existencias?|inventario)\b.*"
+            r"\b(cercan[oa]s? a (0|cero)|cerca de (0|cero))\b",
+        ),
+    ),
+    Intent(
+        "productos_stock_rango",
+        (
+            r"\b(productos?|articulos?)\b.*\b(stock|existencias?|inventario)\b.*"
+            r"\b(entre|de)\b.*\b(\d+|cero|uno|una|dos|tres|cuatro|cinco|"
+            r"seis|siete|ocho|nueve|diez|quince)\b.*\b(y|a)\b.*"
+            r"\b(\d+|cero|uno|una|dos|tres|cuatro|cinco|seis|siete|"
+            r"ocho|nueve|diez|quince)\b",
+            r"\b(stock|existencias?|inventario)\b.*\b(entre|de)\b.*"
+            r"\b(\d+|cero|uno|una|dos|tres|cuatro|cinco|seis|siete|"
+            r"ocho|nueve|diez|quince)\b.*\b(y|a)\b.*"
+            r"\b(\d+|cero|uno|una|dos|tres|cuatro|cinco|seis|siete|"
+            r"ocho|nueve|diez|quince)\b",
+        ),
     ),
     Intent(
         "stock_bajo",
@@ -104,6 +141,52 @@ CATALOGO_INTENTS = (
         ),
     ),
     Intent(
+        "productos_vendidos_stock_bajo_semana_anterior",
+        (
+            r"\b(productos?|articulos?)\b.*\b(vend\w*|ventas?)\b.*"
+            r"\b(semana pasada|semana anterior|ultima semana)\b.*"
+            r"\b(stock|existencias?|inventario)\b.*\b(0|cero)\b.*"
+            r"\b(15|quince)\b",
+            r"\b(semana pasada|semana anterior|ultima semana)\b.*"
+            r"\b(productos?|articulos?)\b.*\b(vend\w*|ventas?)\b.*"
+            r"\b(stock|existencias?|inventario)\b.*\b(0|cero)\b.*"
+            r"\b(15|quince)\b",
+            r"\b(productos?|articulos?)\b.*\b(vend\w*|ventas?)\b.*"
+            r"\b(semana pasada|semana anterior|ultima semana)\b.*"
+            r"\b(stock|existencias?|inventario)\b.*"
+            r"\b(cercan[oa]s? a (0|cero)|cerca de (0|cero))\b",
+            r"\b(semana pasada|semana anterior|ultima semana)\b.*"
+            r"\b(productos?|articulos?)\b.*\b(vend\w*|ventas?)\b.*"
+            r"\b(stock|existencias?|inventario)\b.*"
+            r"\b(cercan[oa]s? a (0|cero)|cerca de (0|cero))\b",
+        ),
+    ),
+    Intent(
+        "productos_vendidos_periodo",
+        (
+            r"\b(lista|listar|muestrame|dame)\b.*\b(productos?|articulos?)\b.*"
+            r"\b(vend\w*|ventas?)\b",
+            r"\b(que|cuales)\b.*\b(productos?|articulos?)\b.*"
+            r"\b(vend\w*|ventas?)\b",
+        ),
+    ),
+    Intent(
+        "productos_categoria",
+        (
+            r"\b(lista|listar|muestrame|dame|que|cuales)\b.*"
+            r"\b(productos?|articulos?)\b.*\b(categoria)\b",
+            r"\b(productos?|articulos?)\b.*\b(categoria)\b",
+        ),
+    ),
+    Intent(
+        "productos_marca",
+        (
+            r"\b(lista|listar|muestrame|dame|que|cuales)\b.*"
+            r"\b(productos?|articulos?)\b.*\b(marca|fabricante)\b",
+            r"\b(productos?|articulos?)\b.*\b(marca|fabricante)\b",
+        ),
+    ),
+    Intent(
         "producto_mas_vendido",
         (
             r"\b(mas vendidos?|mas se vendio|mas ventas|vend\w* mas|mayor venta)\b",
@@ -137,10 +220,37 @@ CATALOGO_INTENTS = (
         ),
     ),
     Intent(
+        "ventas_periodo",
+        (
+            r"\b(cuanto|total|importe)\b.*\b(vend\w*|ventas?|factur\w*|recaud\w*)\b",
+            r"\b(vend\w*|ventas?|factur\w*|recaud\w*)\b.*\b(cuanto|total|importe)\b",
+            r"\b(cuantas?)\b.*\b(unidades)\b.*\b(vend\w*|ventas?)\b",
+            r"(?=.*\b(vend\w*|ventas?|factur\w*|recaud\w*)\b)"
+            r"(?=.*\b(hoy|ayer|anteayer|dia anterior|dia previo|semana|mes|"
+            r"ultimos|ultimo|dias|"
+            r"\d{1,2}\s+\d{1,2}\s+\d{4}|\d{4}\s+\d{1,2}\s+\d{1,2}|"
+            r"enero|febrero|marzo|abril|mayo|junio|julio|agosto|"
+            r"septiembre|octubre|noviembre|diciembre)\b).+",
+        ),
+    ),
+    Intent(
+        "transacciones_periodo",
+        (
+            r"\b(cuantas|numero de|cantidad de)\b.*"
+            r"\b(ventas|transacciones|facturas)\b",
+            r"\b(ventas|transacciones|facturas)\b.*"
+            r"\b(cuantas|numero|cantidad)\b",
+        ),
+    ),
+    Intent(
         "ventas_mes",
         (
-            r"\b(este mes|del mes|mensual|mes actual)\b.*\b(ventas?|vend\w*|recaud\w*|factur\w*|total)\b",
-            r"\b(ventas?|vend\w*|recaud\w*|factur\w*|total)\b.*\b(este mes|del mes|mensual|mes actual)\b",
+            r"\b(este mes|del mes(?: pasado| anterior| previo)?|mensual|"
+            r"mes actual|mes pasado|mes anterior|mes previo)\b.*"
+            r"\b(ventas?|vend\w*|recaud\w*|factur\w*|total)\b",
+            r"\b(ventas?|vend\w*|recaud\w*|factur\w*|total)\b.*"
+            r"\b(este mes|del mes(?: pasado| anterior| previo)?|mensual|"
+            r"mes actual|mes pasado|mes anterior|mes previo)\b",
         ),
     ),
     Intent(
@@ -200,6 +310,8 @@ _PALABRAS_IGNORADAS_CATEGORIA = frozenset(
         "registradas",
         "disponible",
         "disponibles",
+        "de",
+        "dia",
         "total",
         "producto",
         "productos",
@@ -228,10 +340,17 @@ PALABRAS_CLAVE = frozenset(
         "bajo",
         "cantidad",
         "catalogo",
+        "categoria",
         "cuantas",
         "cuantos",
+        "cercano",
+        "cercana",
+        "cero",
         "disponibles",
+        "dia",
+        "entre",
         "estado",
+        "existencia",
         "existencias",
         "fabricante",
         "facturado",
@@ -241,11 +360,20 @@ PALABRAS_CLAVE = frozenset(
         "hay",
         "hoy",
         "inventario",
+        "ayer",
+        "anteayer",
         "lista",
         "listar",
         "marca",
         "mas",
         "mes",
+        "semana",
+        "pasada",
+        "anterior",
+        "previo",
+        "ultimo",
+        "ultimos",
+        "dias",
         "menos",
         "mensual",
         "mostrar",
@@ -262,6 +390,7 @@ PALABRAS_CLAVE = frozenset(
         "unidades",
         "venta",
         "ventas",
+        "vendio",
         "vendida",
         "vendidas",
         "vendido",
@@ -280,14 +409,20 @@ def extraer_categoria_stock(pregunta: str) -> str | None:
     if re.search(r"\b(marca|fabricante)\b", consulta):
         return None
     coincidencia = re.search(
-        r"\b(stock|existencias|unidades)\b.*\b(de|del|para)\s+(.+)$",
+        r"\b(categoria)\b(?:\s+(?:de|del))?\s+(.+)$",
         consulta,
     )
     if coincidencia is None:
+        coincidencia = re.search(
+            r"\b(stock|existencias|unidades)\b.*\b(de|del|para)\s+(.+)$",
+            consulta,
+        )
+    if coincidencia is None:
         return None
+    texto = coincidencia.group(coincidencia.lastindex or 1)
     palabras = [
         palabra
-        for palabra in coincidencia.group(3).split()
+        for palabra in texto.split()
         if palabra not in _PALABRAS_IGNORADAS_CATEGORIA
         and len(palabra) >= 2
         and palabra.isalpha()
@@ -331,11 +466,104 @@ def productos_por_categoria(
                 formas_termino.intersection(
                     _formas_termino_categoria(palabra)
                 )
-                for palabra in normalizar(producto["nombre"]).split()
+                for palabra in normalizar(
+                    producto.get("categoria", "")
+                ).split()
             )
             for formas_termino in formas_categoria
         )
     ]
+
+
+def productos_por_descripcion(
+    termino: str, productos: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    formas_termino = _formas_termino_categoria(normalizar(termino))
+    return [
+        producto
+        for producto in productos
+        if any(
+            formas_termino.intersection(_formas_termino_categoria(palabra))
+            for palabra in normalizar(producto["nombre"]).split()
+        )
+    ]
+
+
+_NUMEROS_LIMITE = {
+    "cero": 0,
+    "uno": 1,
+    "una": 1,
+    "dos": 2,
+    "tres": 3,
+    "cuatro": 4,
+    "cinco": 5,
+    "seis": 6,
+    "siete": 7,
+    "ocho": 8,
+    "nueve": 9,
+    "diez": 10,
+    "quince": 15,
+    "veinte": 20,
+    "treinta": 30,
+    "cincuenta": 50,
+    "cien": 100,
+}
+
+
+def _extraer_limite(pregunta: str) -> int | None:
+    consulta = normalizar(pregunta)
+    numeros_en_texto = "|".join(
+        sorted(_NUMEROS_LIMITE, key=len, reverse=True)
+    )
+    limite = rf"(?:\d+|{numeros_en_texto})"
+    patrones = (
+        rf"\btop\s+(?:de\s+)?({limite})\b",
+        rf"\b(?:los|las)\s+({limite})\s+"
+        r"(?:productos?|produtos?|articulos?|items?)\b",
+        rf"\b({limite})\s+(?:productos?|produtos?|articulos?|items?)\b",
+    )
+    valor = None
+    for patron in patrones:
+        coincidencia = re.search(patron, consulta)
+        if coincidencia is not None:
+            valor = coincidencia.group(1)
+            break
+    if valor is None:
+        return None
+    return int(valor) if valor.isdigit() else _NUMEROS_LIMITE[valor]
+
+
+def _extraer_rango_stock(pregunta: str) -> tuple[float | None, float | None]:
+    consulta = normalizar(pregunta)
+    coincidencia = re.search(
+        r"\b(?:entre|de)\s+(-?\d+(?:\.\d+)?|cero|uno|una|dos|tres|"
+        r"cuatro|cinco|seis|siete|ocho|nueve|diez|quince)\s+(?:y|a)\s+"
+        r"(-?\d+(?:\.\d+)?|cero|uno|una|dos|tres|cuatro|cinco|seis|"
+        r"siete|ocho|nueve|diez|quince)\b",
+        consulta,
+    )
+    if coincidencia is None:
+        return None, None
+
+    def convertir(valor: str) -> float:
+        return float(
+            valor if valor.lstrip("-").replace(".", "", 1).isdigit()
+            else _NUMEROS_LIMITE[valor]
+        )
+
+    return convertir(coincidencia.group(1)), convertir(coincidencia.group(2))
+
+
+def _menciona_periodo(consulta: str) -> bool:
+    return _coincide(
+        consulta,
+        r"\b(hoy|ayer|anteayer|semana|mes|ultimos|ultimo|dias)\b",
+        r"\b(dia anterior|dia previo)\b",
+        r"\b\d{1,2}\s+\d{1,2}\s+\d{4}\b",
+        r"\b\d{4}\s+\d{1,2}\s+\d{1,2}\b",
+        r"\b(enero|febrero|marzo|abril|mayo|junio|julio|agosto|"
+        r"septiembre|octubre|noviembre|diciembre)\b",
+    )
 
 
 def _una_edicion(texto: str, palabra: str) -> bool:
@@ -453,6 +681,99 @@ def detectar(
 ) -> DeteccionIntent | None:
     """Devuelve el intent y las entidades que coinciden con el catalogo local."""
     consulta, corregidos = _normalizar_con_tolerancia(pregunta)
+    clave = "productos_vendidos_stock_bajo_semana_anterior"
+    if _coincide(consulta, *PATRONES_POR_INTENT[clave]):
+        return DeteccionIntent(
+            clave,
+            terminos_corregidos=corregidos,
+            stock_minimo=0.0,
+            stock_maximo=15.0,
+        )
+
+    if (
+        _coincide(
+            consulta,
+            r"\b(productos?|articulos?|lista|listar|muestrame|dame|que|cuales)\b",
+        )
+        and _coincide(consulta, r"\b(vend\w*|ventas?)\b")
+        and _coincide(consulta, r"\b(stock|existencias?|inventario)\b")
+        and _menciona_periodo(consulta)
+    ):
+        minimo, maximo = _extraer_rango_stock(pregunta)
+        if minimo is None or maximo is None:
+            if _coincide(
+                consulta,
+                r"\b(cercan[oa]s? a (0|cero)|cerca de (0|cero))\b",
+            ):
+                minimo, maximo = 0.0, 15.0
+        return DeteccionIntent(
+            "productos_vendidos_stock_periodo",
+            terminos_corregidos=corregidos,
+            stock_minimo=minimo,
+            stock_maximo=maximo,
+        )
+
+    if (
+        _menciona_periodo(consulta)
+        and _coincide(consulta, r"\b(que|cuales)\b.*\b(vend\w*)\b")
+        and not _coincide(consulta, r"\b(mas|menos)\b")
+    ):
+        return DeteccionIntent(
+            "productos_vendidos_periodo",
+            terminos_corregidos=corregidos,
+        )
+
+    for clave in (
+        "productos_stock_cercano_cero",
+        "productos_stock_rango",
+        "stock_agotado",
+        "productos_categoria",
+        "productos_marca",
+        "productos_vendidos_periodo",
+    ):
+        if _coincide(consulta, *PATRONES_POR_INTENT[clave]):
+            if clave == "productos_stock_cercano_cero":
+                minimo, maximo = 0.0, 15.0
+                return DeteccionIntent(
+                    clave,
+                    terminos_corregidos=corregidos,
+                    stock_minimo=minimo,
+                    stock_maximo=maximo,
+                )
+            if clave == "productos_stock_rango":
+                minimo, maximo = _extraer_rango_stock(pregunta)
+                return DeteccionIntent(
+                    clave,
+                    terminos_corregidos=corregidos,
+                    stock_minimo=minimo,
+                    stock_maximo=maximo,
+                )
+            if clave == "stock_agotado":
+                return DeteccionIntent(
+                    "stock_agotado",
+                    terminos_corregidos=corregidos,
+                    stock_minimo=0.0,
+                    stock_maximo=0.0,
+                )
+            if clave == "productos_categoria":
+                categoria = extraer_categoria_stock(pregunta)
+                return DeteccionIntent(
+                    "productos_categoria",
+                    terminos_corregidos=corregidos,
+                    categoria=categoria,
+                )
+            if clave == "productos_marca":
+                return DeteccionIntent(
+                    "productos_marca",
+                    marca=_buscar_marca(pregunta, productos),
+                    terminos_corregidos=corregidos,
+                )
+            return DeteccionIntent(
+                clave,
+                terminos_corregidos=corregidos,
+                limite=_extraer_limite(pregunta),
+            )
+
     intents_generales = (
         "stock_agotado",
         "stock_bajo",
@@ -466,7 +787,16 @@ def detectar(
     )
     for clave in intents_generales:
         if _coincide(consulta, *PATRONES_POR_INTENT[clave]):
-            return DeteccionIntent(clave, terminos_corregidos=corregidos)
+            limite = (
+                _extraer_limite(pregunta)
+                if clave in {"producto_mas_stock", "producto_menos_stock"}
+                else None
+            )
+            return DeteccionIntent(
+                clave,
+                terminos_corregidos=corregidos,
+                limite=limite,
+            )
 
     categoria = extraer_categoria_stock(consulta)
     codigo_explicito = any(
@@ -511,7 +841,10 @@ def detectar(
             )
         if _coincide(consulta, r"\b(unidades|vend\w*|ventas?)\b"):
             return DeteccionIntent(
-                "ventas_producto_mes", producto, marca, corregidos
+                "ventas_producto_periodo",
+                producto,
+                marca,
+                corregidos,
             )
         if _coincide(
             consulta, r"\b(stock|existencias|disponibles|quedan|queda|hay)\b"
@@ -539,6 +872,18 @@ def detectar(
     for intent in CATALOGO_INTENTS:
         if intent.clave == "stock_categoria":
             continue
+        if intent.clave in {"ventas_periodo", "transacciones_periodo"} and (
+            _coincide(consulta, r"\b(hoy|dia de hoy|mes|mensual)\b")
+        ):
+            continue
         if _coincide(consulta, *intent.patrones):
+            if intent.clave == "productos_mas_vendidos":
+                return DeteccionIntent(
+                    intent.clave,
+                    producto,
+                    marca,
+                    corregidos,
+                    limite=_extraer_limite(pregunta),
+                )
             return DeteccionIntent(intent.clave, producto, marca, corregidos)
     return None

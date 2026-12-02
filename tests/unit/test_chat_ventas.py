@@ -54,12 +54,17 @@ def test_responde_ventas_de_hoy_con_total_neto_y_periodo_validado(
     assert "3 ventas válidas" in respuesta["respuesta"]
     assert "no equivale al dinero cobrado" in respuesta["respuesta"]
     assert "2026-04-10 a 2026-04-10" in respuesta["respuesta"]
+    assert "Datos consultados: ventas del período consultado." in respuesta[
+        "respuesta"
+    ]
+    assert "FDI_FECHAOPERACION" not in respuesta["respuesta"]
     assert llamada == {
         "desde": date(2026, 4, 10),
         "hasta": date(2026, 4, 10),
         "incluir_productos": True,
     }
-    assert respuesta["estadisticas_disponibles"] is True
+    assert respuesta["estadisticas_disponibles"] is False
+    assert respuesta["exportacion_disponible"] is True
 
 
 def test_responde_cantidad_de_ventas_del_dia(monkeypatch, datos_chat_dbisam):
@@ -73,7 +78,23 @@ def test_responde_cantidad_de_ventas_del_dia(monkeypatch, datos_chat_dbisam):
     assert llamada["hasta"] == date(2026, 4, 10)
 
 
-def test_indica_correcciones_en_consultas_de_ventas(
+def test_responde_ventas_de_ayer_con_fecha_local_y_total_neto(
+    monkeypatch, datos_chat_dbisam
+):
+    llamada = _preparar_consulta(monkeypatch, _datos_ventas())
+
+    respuesta = chat_dbisam.responder("¿Cuánto se vendió ayer?")
+
+    assert respuesta["intencion"] == "ventas_periodo"
+    assert "durante ayer" in respuesta["respuesta"]
+    assert "Bs. 1.234,50 de total neto facturado" in respuesta["respuesta"]
+    assert "12 unidades netas" in respuesta["respuesta"]
+    assert "no equivale al dinero cobrado" in respuesta["respuesta"]
+    assert llamada["desde"] == date(2026, 4, 9)
+    assert llamada["hasta"] == date(2026, 4, 9)
+
+
+def test_tolera_errores_en_consultas_de_ventas_sin_mencionarlos(
     monkeypatch, datos_chat_dbisam
 ):
     _preparar_consulta(monkeypatch, _datos_ventas())
@@ -81,8 +102,97 @@ def test_indica_correcciones_en_consultas_de_ventas(
     respuesta = chat_dbisam.responder("¿Cuánto vnetas hoy?")
 
     assert respuesta["intencion"] == "ventas_hoy"
-    assert "Interpreté" in respuesta["respuesta"]
+    assert "Interpreté" not in respuesta["respuesta"]
     assert "Bs. 1.234,50" in respuesta["respuesta"]
+
+
+@pytest.mark.parametrize(
+    ("pregunta", "desde", "hasta", "etiqueta"),
+    [
+        ("¿Qué se vendió anteayer?", date(2026, 4, 8), date(2026, 4, 8), "anteayer"),
+        (
+            "Ventas del día anterior",
+            date(2026, 4, 9),
+            date(2026, 4, 9),
+            "el día anterior",
+        ),
+        ("Ventas esta semana", date(2026, 4, 6), date(2026, 4, 10), "esta semana"),
+        (
+            "Ventas la semana pasada",
+            date(2026, 3, 30),
+            date(2026, 4, 5),
+            "la semana completa anterior",
+        ),
+        ("Ventas el mes pasado", date(2026, 3, 1), date(2026, 3, 31), "el mes pasado"),
+        (
+            "Ventas de los últimos 7 días",
+            date(2026, 4, 4),
+            date(2026, 4, 10),
+            "los últimos 7 días",
+        ),
+        (
+            "Ventas del 1 al 15 de mayo",
+            date(2026, 5, 1),
+            date(2026, 5, 15),
+            "del 2026-05-01 al 2026-05-15",
+        ),
+        (
+            "Ventas del 2026-04-01 al 2026-04-05",
+            date(2026, 4, 1),
+            date(2026, 4, 5),
+            "del 2026-04-01 al 2026-04-05",
+        ),
+    ],
+)
+def test_resuelve_periodos_temporales_y_limites_inclusivos(
+    monkeypatch, datos_chat_dbisam, pregunta, desde, hasta, etiqueta
+):
+    monkeypatch.setattr(
+        chat_dbisam,
+        "_fecha_actual_ventas",
+        lambda: date(2026, 4, 10),
+    )
+    deteccion = chat_dbisam.detectar(
+        pregunta, datos_chat_dbisam["productos"]
+    )
+
+    assert deteccion is not None
+    assert chat_dbisam.obtener_rango_periodo_ventas(
+        deteccion, pregunta
+    ) == (desde, hasta, etiqueta)
+
+
+def test_pregunta_de_ventas_sin_periodo_conserva_mes_actual(
+    monkeypatch, datos_chat_dbisam
+):
+    monkeypatch.setattr(
+        chat_dbisam,
+        "_fecha_actual_ventas",
+        lambda: date(2026, 4, 10),
+    )
+    deteccion = chat_dbisam.detectar(
+        "Top 10 productos más vendidos",
+        datos_chat_dbisam["productos"],
+    )
+
+    assert deteccion is not None
+    assert chat_dbisam.obtener_rango_periodo_ventas(
+        deteccion, "Top 10 productos más vendidos"
+    ) == (date(2026, 4, 1), date(2026, 4, 10), "este mes")
+
+
+def test_periodo_no_interpretado_se_explica_y_no_ofrece_excel(
+    monkeypatch, datos_chat_dbisam
+):
+    _preparar_consulta(monkeypatch, _datos_ventas())
+
+    respuesta = chat_dbisam.responder(
+        "Top 10 productos más vendidos el trimestre pasado"
+    )
+
+    assert respuesta["intencion"] == "productos_mas_vendidos"
+    assert "No pude interpretar ese período" in respuesta["respuesta"]
+    assert respuesta["exportacion_disponible"] is False
 
 
 def test_responde_unidades_del_producto_en_el_mes_actual(
@@ -133,11 +243,39 @@ def test_responde_rankings_de_ventas_del_periodo_pedido(
     assert llamada["hasta"] == date(2026, 4, 10)
 
 
+def test_ranking_respeta_el_limite_pedido(monkeypatch, datos_chat_dbisam):
+    _preparar_consulta(monkeypatch, _datos_ventas())
+
+    respuesta = chat_dbisam.responder(
+        "Top 2 productos más vendidos este mes"
+    )
+
+    assert "Los 2 productos con más unidades netas" in respuesta["respuesta"]
+    assert "1. Martillo (A-1): 8 unidades" in respuesta["respuesta"]
+    assert "2. Taladro (B-2): 3 unidades" in respuesta["respuesta"]
+    assert "3. Cinta" not in respuesta["respuesta"]
+
+
+@pytest.mark.parametrize("limite", [0, 101])
+def test_ranking_fuera_del_limite_se_explica_y_no_ofrece_excel(
+    monkeypatch, datos_chat_dbisam, limite
+):
+    _preparar_consulta(monkeypatch, _datos_ventas())
+
+    respuesta = chat_dbisam.responder(
+        f"Top {limite} productos más vendidos este mes"
+    )
+
+    assert "entre 1 y 100" in respuesta["respuesta"]
+    assert respuesta["exportacion_disponible"] is False
+
+
 def test_consulta_de_ventas_no_inventa_si_no_hay_productos_vendidos(
     monkeypatch, datos_chat_dbisam
 ):
     datos = _datos_ventas()
     datos["mas_vendidos"] = []
+    datos["productos"] = []
     _preparar_consulta(monkeypatch, datos)
 
     respuesta = chat_dbisam.responder(
@@ -148,3 +286,191 @@ def test_consulta_de_ventas_no_inventa_si_no_hay_productos_vendidos(
     assert "No hay productos con unidades netas positivas" in respuesta[
         "respuesta"
     ]
+
+
+@pytest.mark.parametrize(
+    ("hoy", "desde", "hasta"),
+    [
+        (date(2026, 4, 13), date(2026, 4, 6), date(2026, 4, 12)),
+        (date(2026, 4, 12), date(2026, 3, 30), date(2026, 4, 5)),
+    ],
+)
+def test_rango_de_semana_anterior_es_lunes_a_domingo(hoy, desde, hasta):
+    assert chat_dbisam.rango_semana_completa_anterior(hoy) == (desde, hasta)
+
+
+def test_filtra_ventas_por_existencias_actuales_inclusivas(monkeypatch):
+    llamada = {}
+    inventario = {
+        "deposito": "01",
+        "productos": [
+            {"codigo": "P-0", "nombre": "Cero", "stock": 0.0},
+            {"codigo": "P-15", "nombre": "Quince", "stock": 15.0},
+            {"codigo": "P-16", "nombre": "Dieciséis", "stock": 16.0},
+            {"codigo": "P-?", "nombre": "Sin fila", "stock": None},
+            {"codigo": "P-N", "nombre": "Negativo", "stock": -1.0},
+            {"codigo": "P-S", "nombre": "Sin ventas", "stock": 2.0},
+        ],
+    }
+
+    def obtener_ventas(desde, hasta, *, incluir_productos=False):
+        llamada.update(
+            desde=desde,
+            hasta=hasta,
+            incluir_productos=incluir_productos,
+        )
+        return {
+            "productos": [
+                {"codigo": "P-0", "unidades_netas": 1.0},
+                {"codigo": "P-15", "unidades_netas": 2.0},
+                {"codigo": "P-16", "unidades_netas": 3.0},
+                {"codigo": "P-?", "unidades_netas": 4.0},
+                {"codigo": "P-N", "unidades_netas": 5.0},
+                {"codigo": "P-S", "unidades_netas": 0.0},
+            ]
+        }
+
+    monkeypatch.setattr(chat_dbisam, "_leer_datos", lambda: inventario)
+    monkeypatch.setattr(
+        estadisticas_ventas, "obtener_estadisticas", obtener_ventas
+    )
+
+    resultado = chat_dbisam.obtener_productos_vendidos_stock_bajo_semana_anterior(
+        date(2026, 4, 13)
+    )
+
+    assert llamada == {
+        "desde": date(2026, 4, 6),
+        "hasta": date(2026, 4, 12),
+        "incluir_productos": True,
+    }
+    assert resultado["deposito"] == "01"
+    assert resultado["productos"] == [
+        {
+            "codigo": "P-0",
+            "nombre": "Cero",
+            "existencia_actual": 0.0,
+            "unidades_netas_vendidas": 1.0,
+        },
+        {
+            "codigo": "P-15",
+            "nombre": "Quince",
+            "existencia_actual": 15.0,
+            "unidades_netas_vendidas": 2.0,
+        },
+    ]
+
+
+def test_filtra_ventas_ayer_por_stock_actual_y_excluye_sin_fila(
+    monkeypatch, datos_chat_dbisam
+):
+    monkeypatch.setattr(
+        chat_dbisam,
+        "_fecha_actual_ventas",
+        lambda: date(2026, 4, 10),
+    )
+    monkeypatch.setattr(
+        chat_dbisam,
+        "_leer_datos",
+        lambda: {
+            "deposito": "01",
+            "productos": [
+                {
+                    "codigo": "P-0",
+                    "nombre": "Cero",
+                    "categoria": "General",
+                    "marca": "",
+                    "stock": 0.0,
+                },
+                {
+                    "codigo": "P-15",
+                    "nombre": "Quince",
+                    "categoria": "General",
+                    "marca": "",
+                    "stock": 15.0,
+                },
+                {
+                    "codigo": "P-16",
+                    "nombre": "Dieciséis",
+                    "categoria": "General",
+                    "marca": "",
+                    "stock": 16.0,
+                },
+                {
+                    "codigo": "P-SF",
+                    "nombre": "Sin fila",
+                    "categoria": "General",
+                    "marca": "",
+                    "stock": None,
+                },
+            ],
+        },
+    )
+    monkeypatch.setattr(
+        estadisticas_ventas,
+        "obtener_estadisticas",
+        lambda desde, hasta, **_kwargs: {
+            "productos": [
+                {"codigo": codigo, "unidades_netas": 1.0}
+                for codigo in ("P-0", "P-15", "P-16", "P-SF")
+            ]
+        },
+    )
+    deteccion = chat_dbisam.detectar(
+        "Lista los productos vendidos ayer con stock entre 0 y 15",
+        datos_chat_dbisam["productos"],
+    )
+
+    assert deteccion is not None
+    assert deteccion.clave == "productos_vendidos_stock_periodo"
+    resultado = chat_dbisam.obtener_productos_vendidos_periodo(
+        deteccion,
+        "Lista los productos vendidos ayer con stock entre 0 y 15",
+    )
+
+    assert resultado["desde"] == date(2026, 4, 9)
+    assert resultado["hasta"] == date(2026, 4, 9)
+    assert [producto["codigo"] for producto in resultado["productos"]] == [
+        "P-0",
+        "P-15",
+    ]
+
+
+@pytest.mark.parametrize(
+    "pregunta",
+    [
+        "Lista los productos vendidos la semana pasada con stock entre 0 y 15",
+        (
+            "me puedes hacer una lista de todos los productos que se vendieron "
+            "la semana pasada, cuya existencia sea cercana a 0?"
+        ),
+    ],
+)
+def test_lista_de_ventas_ofrece_excel_sin_panel_estadistico(
+    monkeypatch, datos_chat_dbisam, pregunta
+):
+    monkeypatch.setattr(
+        chat_dbisam,
+        "obtener_productos_vendidos_stock_bajo_semana_anterior",
+        lambda: {
+            "desde": date(2026, 4, 6),
+            "hasta": date(2026, 4, 12),
+            "productos": [{"codigo": "A-1"}],
+        },
+    )
+
+    respuesta = chat_dbisam.responder(pregunta)
+
+    assert (
+        respuesta["intencion"]
+        == "productos_vendidos_stock_bajo_semana_anterior"
+    )
+    assert respuesta["estadisticas_disponibles"] is False
+    assert respuesta["exportacion_disponible"] is True
+    assert "Interpreté" not in respuesta["respuesta"]
+    assert "existencia actual entre 0 y 15 unidades" in respuesta["respuesta"]
+    assert "sin fila de existencia" in respuesta["respuesta"]
+    assert "Datos consultados: ventas del período y existencias actuales." in respuesta[
+        "respuesta"
+    ]
+    assert "SinvDep" not in respuesta["respuesta"]

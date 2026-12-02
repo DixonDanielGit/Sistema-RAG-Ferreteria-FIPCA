@@ -14,6 +14,7 @@ def test_carga_catalogo_y_distingue_existencia_faltante(datos_chat_dbisam):
         "productos_sin_fila_existencia": 1,
         "unidades_registradas": 7.0,
     }
+    assert por_codigo["A-1"]["categoria"] == "Herramientas"
     assert por_codigo["B-2"]["stock"] is None
     assert por_codigo["C-3"]["stock"] == 0.0
 
@@ -84,6 +85,8 @@ def test_consulta_producto_sin_fila_no_infiere_stock_cero(datos_chat_dbisam):
 
     assert resultado["intencion"] == "stock_producto"
     assert "no confirma que tenga cero unidades" in resultado["respuesta"]
+    assert "Datos consultados:" in resultado["respuesta"]
+    assert "SinvDep" not in resultado["respuesta"]
     assert resultado["estadisticas_disponibles"] is False
 
 
@@ -93,7 +96,14 @@ def test_consulta_de_stock_total_explica_cobertura(datos_chat_dbisam):
     assert resultado["intencion"] == "stock_total"
     assert "7 unidades" in resultado["respuesta"]
     assert "1 producto del catálogo no tiene fila" in resultado["respuesta"]
-    assert resultado["estadisticas_disponibles"] is True
+    assert resultado["estadisticas_disponibles"] is False
+    assert resultado["exportacion_disponible"] is True
+    assert (
+        chat_dbisam.intencion_exportacion_excel(
+            "¿Cuánto stock total está registrado?"
+        )
+        == "stock_total"
+    )
 
 
 def test_conteo_generadores_agrega_referencias_y_existencias(
@@ -184,24 +194,28 @@ def test_stock_de_categoria_suma_todas_las_referencias_coincidentes(
         {
             "codigo": "T-1",
             "nombre": "Tornillo cabeza plana",
+            "categoria": "Tornillos",
             "marca": "",
             "stock": 6.0,
         },
         {
             "codigo": "T-2",
             "nombre": "Tornillos autoperforantes",
+            "categoria": "Tornillos",
             "marca": "",
             "stock": 0.0,
         },
         {
             "codigo": "T-3",
             "nombre": "Tornillo para madera",
+            "categoria": "Tornillos",
             "marca": "",
             "stock": None,
         },
         {
             "codigo": "G-1",
             "nombre": "Generador portátil",
+            "categoria": "Generadores",
             "marca": "",
             "stock": 100.0,
         },
@@ -224,25 +238,48 @@ def test_stock_de_categoria_sin_coincidencias_lo_indica(
     resultado = chat_dbisam.responder("¿Cuánto stock hay de tuercas?")
 
     assert resultado["intencion"] == "stock_categoria"
-    assert "No encontré productos cuya descripción coincida con" in resultado[
+    assert "No encontré productos cuya categoría registrada coincida con" in resultado[
         "respuesta"
     ]
 
 
-@pytest.mark.parametrize(
-    "pregunta,frase",
-    [
-        ("¿Qué productos tienen poco stock?", "mínimos"),
-        ("¿Qué productos están agotados?", "agotados"),
-    ],
-)
-def test_no_responde_intents_no_validados(
-    datos_chat_dbisam, pregunta, frase
-):
-    resultado = chat_dbisam.responder(pregunta)
+def test_no_asume_umbral_para_stock_bajo_generico(datos_chat_dbisam):
+    resultado = chat_dbisam.responder("¿Qué productos tienen poco stock?")
 
-    assert frase in resultado["respuesta"]
+    assert "mínimos" in resultado["respuesta"]
     assert resultado["estadisticas_disponibles"] is False
+
+
+def test_lista_productos_agotados_solo_con_fila_cero(datos_chat_dbisam):
+    resultado = chat_dbisam.responder("¿Qué productos están agotados?")
+
+    assert resultado["intencion"] == "stock_agotado"
+    assert "1 productos" in resultado["respuesta"] or "1 producto" in resultado[
+        "respuesta"
+    ]
+    assert resultado["exportacion_disponible"] is True
+
+
+def test_filtra_existencias_cercanas_a_cero_sin_inferir_filas_ausentes(
+    datos_chat_dbisam,
+):
+    resultado = chat_dbisam.responder(
+        "¿Qué productos tienen existencia cercana a cero?"
+    )
+
+    assert resultado["intencion"] == "productos_stock_cercano_cero"
+    assert "2 productos" in resultado["respuesta"]
+    assert resultado["exportacion_disponible"] is True
+
+
+def test_lista_categoria_usa_fi_categoria(datos_chat_dbisam):
+    resultado = chat_dbisam.responder(
+        "Dame los productos de la categoría herramientas"
+    )
+
+    assert resultado["intencion"] == "productos_categoria"
+    assert "2 productos" in resultado["respuesta"]
+    assert resultado["exportacion_disponible"] is True
 
 
 def test_sugerencias_solo_usen_intents_y_entidades_de_la_copia(
@@ -270,7 +307,10 @@ def test_sugerencias_solo_usen_intents_y_entidades_de_la_copia(
     for pregunta in sugerencias:
         deteccion = detectar(pregunta, datos_chat_dbisam["productos"])
         assert deteccion is not None
-        assert chat_dbisam.permite_estadisticas(deteccion)
+        assert (
+            chat_dbisam.permite_estadisticas(deteccion)
+            or chat_dbisam.exportacion_disponible(pregunta)
+        )
 
 
 def test_falla_explicito_si_no_esta_montada_la_copia(monkeypatch, tmp_path):
@@ -291,6 +331,7 @@ def test_falla_si_el_stock_repite_producto(monkeypatch, datos_chat_dbisam):
         {
             "FI_CODIGO": codigo,
             "FI_DESCRIPCION": codigo,
+            "FI_CATEGORIA": "Categoria",
             "FI_MARCA": "Marca",
         }
         for codigo in ("A-1", "B-2")
@@ -324,6 +365,7 @@ def test_falla_si_la_copia_tiene_varios_depositos(monkeypatch, datos_chat_dbisam
         {
             "FI_CODIGO": codigo,
             "FI_DESCRIPCION": codigo,
+            "FI_CATEGORIA": "Categoria",
             "FI_MARCA": "Marca",
         }
         for codigo in ("A-1", "B-2")

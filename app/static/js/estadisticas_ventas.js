@@ -49,6 +49,7 @@ import { inicializarValidacionFormulario } from "/static/js/expresionesRegulares
   var grafica = null;
   var graficaMasVendidos = null;
   var graficaMenosVendidos = null;
+  var cargandoEstadisticas = false;
   var numero = new Intl.NumberFormat("es-VE", {
     maximumFractionDigits: 2,
   });
@@ -472,20 +473,37 @@ import { inicializarValidacionFormulario } from "/static/js/expresionesRegulares
     }
   }
 
+  function mostrarAlertaCarga() {
+    if (!window.Swal || typeof window.Swal.fire !== "function") return false;
+    window.Swal.fire({
+      title: "Cargando estadísticas",
+      text: "Espere mientras consultamos las ventas del período.",
+      allowOutsideClick: false,
+      allowEscapeKey: false,
+      showConfirmButton: false,
+      didOpen: function () {
+        window.Swal.showLoading();
+      },
+    });
+    return true;
+  }
+
   async function cargar(evento) {
     if (evento) evento.preventDefault();
-    if (!validador.verificar()) return;
+    if (cargandoEstadisticas || !validador.verificar()) return;
 
-    aviso.hidden = true;
-    limpiarGrafica();
-    estado.textContent = "Consultando las ventas del período…";
-    aplicar.disabled = true;
-    var parametros = new URLSearchParams({
-      desde: desde.value,
-      hasta: hasta.value,
-    });
-
+    cargandoEstadisticas = true;
+    var alertaCargaAbierta = false;
     try {
+      aviso.hidden = true;
+      limpiarGrafica();
+      estado.textContent = "Consultando las ventas del período…";
+      aplicar.disabled = true;
+      alertaCargaAbierta = mostrarAlertaCarga();
+      var parametros = new URLSearchParams({
+        desde: desde.value,
+        hasta: hasta.value,
+      });
       var datos = await window.Fipca.pedir(
         "/api/v1/estadisticas-ventas?" + parametros.toString()
       );
@@ -499,7 +517,9 @@ import { inicializarValidacionFormulario } from "/static/js/expresionesRegulares
         "No se pudieron cargar las estadísticas de ventas. " + error.message;
       aviso.hidden = false;
     } finally {
+      if (alertaCargaAbierta) window.Swal.close();
       aplicar.disabled = false;
+      cargandoEstadisticas = false;
     }
   }
 

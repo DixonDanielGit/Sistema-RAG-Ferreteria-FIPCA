@@ -80,6 +80,7 @@ class Mensaje(BaseModel):
     contenido: str
     creado_en: datetime
     estadisticas_disponibles: bool = False
+    exportacion_disponible: bool = False
 
 
 class DetalleConversacion(Conversacion):
@@ -99,6 +100,7 @@ class RespuestaConsultaChat(BaseModel):
     respuesta: str
     fuente: str
     estadisticas_disponibles: bool = False
+    exportacion_disponible: bool = False
     mensajes: list[Mensaje]
 
 

@@ -103,34 +103,48 @@ docker compose stop api
 docker compose rm -f api
 ```
 
-### Conectar el chat a una copia DBISAM (experimental, solo lectura)
+### Conectar la copia DBISAM (solo lectura)
 
-El chat puede consultar el catálogo y las existencias registradas leyendo
-campos escalares de los archivos `.dat`; no necesita ODBC y no modifica la
-copia. El formato DBISAM es propietario: utiliza solo una copia separada y
-contrasta los resultados con DBSYS antes de confiar en ellos.
+El chat consulta catálogo y existencias; el dashboard y las estadísticas de
+ventas leen también sus tablas DBISAM. Los datos se leen de archivos `.dat`,
+sin ODBC ni escrituras. Usa solo una copia consistente, separada de A2, y
+contrasta los supuestos funcionales con DBSYS antes de usar los indicadores
+como cifras oficiales.
 
-En `.env`, configura `DBISAM_DATA_PATH` con la ruta de la copia en Windows,
-por ejemplo `C:/ruta/a/la/copia/Empre001/Data`. El montaje se mantiene en un
-override opcional para no exigir DBISAM en instalaciones que no lo usan.
-Construye y arranca la API con:
+En `.env`, establece `DBISAM_DATA_PATH` con la carpeta de la copia. Para la
+ruta entregada, la línea es:
+
+```dotenv
+DBISAM_DATA_PATH="C:/Users/Usuario/Documents/a2 actual/a2_FIPCA_SE/Empre001/Data"
+```
+
+El override resuelve la ruta de Windows en el host, la monta en `/dbisam` como
+solo lectura y falla si la variable no está definida o la carpeta no existe.
+No se debe montar la carpeta activa de A2. Construye y arranca la API con:
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.dbisam.yml up -d --build api
 ```
 
-La copia se monta en `/dbisam` como solo lectura. El chat usa `Sinventario` para
-el catálogo y `SinvDep` para las existencias; los productos sin fila en
-`SinvDep` se informan como “sin registro”, nunca como stock cero. Las preguntas
-sugeridas salen de productos y marcas presentes en la copia. Ventas, mínimos y
-productos agotados no se ofrecen hasta verificar la semántica de estados,
-anulaciones y mínimos de A2. Si se reemplaza la copia, recrea la API para que
-cargue los archivos actualizados. La validación estructural sin mostrar datos
-de negocio puede repetirse con:
+`Sinventario` alimenta el catálogo y `SinvDep` las existencias; los productos
+sin fila se informan como “sin registro”, nunca como stock cero. La suma de
+existencias se rechaza si aparece más de un depósito, en vez de consolidarlos
+silenciosamente. El flujo de ventas usa las cabeceras, líneas y anulaciones
+indicadas en [el mapa estructural DBISAM](docs/dbisam.md); sus estados y
+totales siguen sujetos a contraste con A2. Mínimos y productos agotados no se
+ofrecen como indicadores validados. Si reemplazas la copia, recrea la API
+para que vuelva a leerla. Para validar estructura, índices presentes y
+relaciones sin mostrar registros:
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.dbisam.yml run --rm --no-deps api python -m scripts.validar_dbisam_copia /dbisam
 ```
+
+El validador informa únicamente nombres de tablas, tamaños, conteos y
+agregados de integridad; no muestra valores de registros. Comprueba que los
+archivos `.idx` existan, pero no interpreta sus árboles ni confirma índices
+declarados. La identidad, autorización, auditoría e historial de la aplicación
+permanecen en PostgreSQL.
 
 ### Acceso desde la red local (LAN)
 
@@ -207,10 +221,35 @@ una cookie legible; no hay que copiar nada a mano.
 | `/search` | Buscador comercial con el panel de fuentes |
 
 El Dashboard presenta indicadores del catálogo, existencias de la copia DBISAM,
-cobertura del registro y actividad de cargas de los últimos 30 días. Sus gráficas,
-al igual que los gráficos de estadísticas mostrados en el chat, usan Chart.js
-servido localmente. Incluyen tooltips, leyendas operables y una tabla accesible
-con los datos. El PDF de estadísticas del chat se sigue generando en el servidor.
+cobertura del registro y actividad de cargas de los últimos 30 días. Sus gráficas
+usan Chart.js servido localmente e incluyen tooltips, leyendas operables y una
+tabla accesible con los datos. El chat ya no genera paneles estadísticos ni PDF:
+responde brevemente y ofrece Excel para las consultas admitidas. Los informes de
+consultas agregadas incluyen un resumen, indicadores y datos de detalle; las
+consultas de lista incluyen sus filas completas cuando están disponibles.
+Preguntar “Dame una lista de todos los productos del inventario” descarga el
+catálogo completo con código, producto, marca, categoría y existencia
+registrada. Una existencia sin fila en SinvDep queda indicada como “Sin fila” y
+no como cero. Los filtros de categoría usan `Sinventario.FI_CATEGORIA`; las
+consultas de stock cercano a cero aplican de 0 a 15 unidades, inclusive, y
+excluyen filas ausentes. “Stock bajo” sin un rango no supone un mínimo no
+validado.
+Para una consulta de lista como “productos vendidos la semana pasada con stock
+entre 0 y 15” o “productos vendidos la semana pasada con existencia cercana a
+0”, el chat devuelve un resumen y permite descargar un XLSX. “Cercana a 0” usa
+el mismo umbral configurado de 0 a 15 unidades, inclusive. El dashboard y el
+módulo independiente de estadísticas de ventas conservan sus gráficas.
+El período corresponde a la semana completa anterior (lunes a domingo, hora de
+Caracas); el stock es el registro actual de DBISAM y se excluyen productos sin
+fila de existencia.
+Las consultas de ventas admiten hoy, ayer (también “día anterior”), anteayer,
+esta semana, la semana completa anterior, este mes, el mes anterior, fechas
+concretas y ventanas móviles de “últimos N días” que incluyen hoy, siempre con
+fecha local de Caracas. Si no se indica período, se usa el mes actual hasta hoy
+y se menciona en la respuesta. Los rankings respetan el N pedido hasta 100;
+para límites superiores, el chat explica el máximo. El total reportado es neto
+facturado y no equivale al dinero cobrado. La copia permanece de solo lectura y
+las ventas inválidas o anuladas se excluyen según el servicio de ventas.
 Tras iniciar sesión, se abre esta vista; el buscador está disponible en la
 navegación.
 
@@ -527,6 +566,7 @@ iniciar sesión y `-b cookies.txt` en las llamadas siguientes.
 | GET | `/api/v1/historial-busquedas` | `consultar_historial_busquedas_global` | Consulta las búsquedas de cualquier cuenta con filtros de fecha, usuario, rol y texto; pagina de 50 en 50 (máximo 100) |
 | GET | `/api/v1/estadisticas-ventas?desde=AAAA-MM-DD&hasta=AAAA-MM-DD` | `estadisticas:ventas:consultar` | Totales netos, tendencia y rankings por unidades desde la copia DBISAM |
 | GET / PUT | `/api/v1/estadisticas-ventas/preferencia` | `estadisticas:ventas:consultar` | Consulta o guarda por cuenta el período inicial del módulo |
+| POST | `/api/v1/chat/exportaciones/xlsx` | autenticado | Descarga Excel de las consultas de lista y agregadas admitidas por el chat |
 | GET | `/salud` | público | Estado de las bases de datos |
 | GET | `/docs` | público | Documentación interactiva |
 

@@ -72,6 +72,8 @@ registradas para ellas.
   lista aunque estés leyendo mensajes antiguos.
 - Si subes para leer mensajes anteriores, pulsa la flecha de la esquina inferior
   derecha para volver al mensaje más reciente.
+- Cada mensaje muestra su hora en formato de 12 horas (a. m./p. m.). Al cambiar
+  de fecha, un separador indica **Hoy**, **Ayer** o el día correspondiente.
 - **Nueva conversación** empieza otro tema sin borrar las conversaciones
   anteriores.
 - **Historial** permite volver a una conversación guardada. Puedes buscarla por
@@ -97,29 +99,54 @@ de la conversación puede cambiar.
 - El botón para eliminar una conversación del historial borra la conversación
   completa. Revisa bien antes de confirmar.
 
-## Estadísticas
+## Respuestas y archivos Excel
 
-Después de algunas respuestas de inventario o ventas puede aparecer **Generar
-estadísticas**. Si está disponible, púlsalo para ver indicadores y un gráfico.
-En ventas, el informe utiliza el período consultado, excluye operaciones
-anuladas y distingue las unidades vendidas del total neto facturado; este no
-equivale al dinero cobrado. En los gráficos, puedes pulsar los nombres de la
-leyenda para mostrar u ocultar sus datos. También puedes usar **Descargar PDF**
-para guardar el informe.
+El chat responde con un resumen breve. Para las consultas admitidas aparece
+**Descargar Excel** en lugar de paneles, gráficos o PDF. Los informes agregados
+incluyen una hoja de resumen con indicadores y hojas con detalles y datos
+numéricos; las consultas de lista incluyen sus productos o filas. Por ejemplo,
+“Dame una lista de todos los productos del inventario” exporta el catálogo
+completo con código, producto, marca, categoría y existencia registrada. Si
+falta la fila de existencia, el Excel lo indica como **Sin fila**, no como cero.
 
-No todas las preguntas tienen estadísticas. Si el resultado contiene muchos
-productos, el chat puede ofrecer el PDF en lugar de mostrar todo el detalle en
-pantalla.
+Puedes preguntar, por ejemplo, “¿Cuánto se vendió ayer?”, “¿Cuántas facturas
+hubo la semana pasada?”, “Top 10 productos más vendidos en los últimos 7 días”
+o “Lista los productos vendidos del 1 al 15 de mayo”. Se admiten hoy, ayer
+(también “día anterior”), anteayer, esta semana, la semana completa anterior,
+este mes, el mes anterior, fechas concretas y ventanas de últimos N días que
+incluyen hoy. Los días y semanas se interpretan con la hora de Caracas. Si una
+consulta de ventas no indica período, se usa este mes hasta hoy y el chat lo
+señala.
+
+El chat puede listar productos por categoría y marca, existencias entre un
+rango y productos con existencia cercana a cero. Este último filtro usa de 0 a
+15 unidades, inclusive; solo incluye productos con existencia registrada. Para
+“agotados” solo cuenta una existencia registrada en cero. Si falta el registro,
+no se interpreta como existencia cero. La expresión genérica “stock bajo” no
+usa un mínimo supuesto. También puedes pedir un ranking, por ejemplo, “Lista
+los 10 productos con menos stock”; se excluyen productos sin existencia
+registrada. Si pides más de cinco productos, el chat muestra un resumen y
+ofrece el Excel con la lista completa.
+
+Al final de cada respuesta, **Datos consultados** indica en lenguaje sencillo
+si la respuesta se basa en el catálogo, las existencias actuales o las ventas
+del período consultado.
+
+En ventas, los archivos respetan el período consultado y excluyen operaciones
+inválidas o anuladas. El total neto facturado no equivale al dinero cobrado.
+Los rankings respetan el N solicitado hasta 100. Las gráficas siguen disponibles
+en el Dashboard y en el módulo independiente de estadísticas de ventas.
 
 ## Lo que el chat todavía no puede hacer
 
-- No registra ventas ni confirma cuánto se vendió hoy o este mes.
-- No recomienda cantidades mínimas para reponer productos.
-- No confirma qué productos están agotados. Una fila faltante no demuestra que
-  el stock sea cero.
+- No registra ni modifica ventas; solo consulta los datos de la copia DBISAM.
+- No recomienda cantidades mínimas para reponer productos; “stock bajo” sin un
+  rango explícito sigue sin tener un umbral definido.
 - No cambia precios, existencias, productos ni datos del sistema de ventas.
-- No siempre puede mostrar una lista completa de todo el catálogo; si la lista
-  es muy larga, pide consultar un producto concreto.
+- No consulta dinero cobrado ni existencias históricas; el inventario exportado
+  es el estado actual de la copia.
+- No admite rankings de más de 100 productos ni períodos que no pueda
+  interpretar; en esos casos explica el límite o pide fechas concretas.
 - Puede no reconocer una pregunta escrita de otra manera. Prueba con una frase
   más corta o con una pregunta sugerida.
 - Si la copia DBISAM o el servicio no están disponibles, no podrá responder.
