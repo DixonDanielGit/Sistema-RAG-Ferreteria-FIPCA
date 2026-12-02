@@ -28,7 +28,24 @@ COMMENT ON COLUMN usuarios.imagen_perfil IS
 
 CREATE UNIQUE INDEX IF NOT EXISTS uq_usuarios_usuario_lower
     ON usuarios (LOWER(usuario));
-CREATE UNIQUE INDEX IF NOT EXISTS uq_usuarios_correo_lower
-    ON usuarios (LOWER(correo));
+
+-- La migracion 23.0 elimina la columna correo. Esta migracion debe poder
+-- reaplicarse sobre una base que ya la elimino, como hacen las pruebas de
+-- integracion al clonar la base actual.
+DO $$
+BEGIN
+    IF EXISTS (
+        SELECT 1
+          FROM information_schema.columns
+         WHERE table_schema = current_schema()
+           AND table_name = 'usuarios'
+           AND column_name = 'correo'
+    ) THEN
+        CREATE UNIQUE INDEX IF NOT EXISTS uq_usuarios_correo_lower
+            ON usuarios (LOWER(correo));
+    END IF;
+END
+$$;
+
 CREATE UNIQUE INDEX IF NOT EXISTS uq_usuarios_cedula_lower
     ON usuarios (LOWER(cedula));

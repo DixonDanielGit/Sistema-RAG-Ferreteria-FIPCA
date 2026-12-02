@@ -160,3 +160,22 @@ La ingesta de 20 archivos (5.000 productos) termino correctamente con HTTP 200 y
 - **Mejorable:** las latencias de busqueda son variables y el endpoint excede el objetivo; la ingesta tambien excede su umbral por un factor aproximado de 5.9.
 - **No verificado:** carga concurrente desde la red contra el PC anfitrion. Las mediciones de busqueda usan `TestClient` y son secuenciales.
 - **Siguiente paso:** perfilar el coste de las consultas y de la ingesta antes de proponer optimizaciones o cambiar umbrales. Para la prueba del anfitrion, acordar cantidad de usuarios concurrentes, duracion y criterio de aceptacion. No extrapolar estas mediciones a otra maquina.
+
+## Fase 2: latencia del chat y reportes DBISAM (2026-12-02)
+
+La medicion completa esta en `docs/mediciones_chat_dbisam.md` y se reproduce con
+`tests/medir_chat_dbisam.py`. Se ejecuto sobre la copia DBISAM de solo lectura
+(7.795 productos, 30.503 ventas validas en 2026) sin conectarse a PostgreSQL.
+
+- Primera respuesta del chat tras arrancar: **117,61 ms**.
+- Inventario caliente: **0,60 a 6,18 ms**; stock por producto **519,43 ms** de
+  mediana por la busqueda difusa sobre el catalogo.
+- Ventas del chat: **1.551,00 a 3.079,80 ms** de mediana; maximo **3.665,73 ms**.
+- Reporte anual de estadisticas: **1.662,28 ms** de mediana, p95 **1.966,61 ms**.
+- Exportaciones XLSX: **745,36 ms** (catalogo) y **1.677,34 ms** (mas vendidos).
+
+Permisos, propiedad de conversaciones y auditoria: **39 pruebas unitarias
+pasan**. Bitacora: **21 pruebas de integracion pasan** con la API detenida, como
+exige `tests/conftest.py` para clonar las bases. La busqueda Full-Text no
+comparte bloqueos ni cache con DBISAM; no se midio una carga mixta
+buscador+reportes, que queda como limite de esta corrida.

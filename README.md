@@ -1026,6 +1026,8 @@ docs/actas/         Actas de entrega semanales
 - `prompts/estructura_y_arquitectura_del_proyecto.md`
 - `DESIGN.md` — sistema de diseño (colores, tipografía, componentes)
 - `docs/mediciones_buscador_semana_5.md` — relevancia, latencia y ajuste del índice
+- `docs/dbisam.md` — mapa estructural de la copia DBISAM del sistema de ventas
+- `docs/mediciones_chat_dbisam.md` — latencia del chat, reportes y exportaciones DBISAM
 - `docs/verificacion_sin_ia_semana_5.md` — búsqueda y ETL sin IA ni APIs externas
 - `docs/pruebas_fallos_etl_semana_5.md` — rechazo por archivo y límites del ETL
 - `docs/seguridad_busqueda_etl_semana_5.md` — SQL parametrizado, configuración y logs

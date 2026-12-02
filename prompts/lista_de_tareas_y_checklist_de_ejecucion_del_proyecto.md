@@ -321,8 +321,13 @@ demostrar el MVP.
 
 ## Semana 6:  Consulta de bitácora
 
-- [ ] Implementar el endpoint y la vista de consulta de bitácora para
+- [x] Implementar el endpoint y la vista de consulta de bitácora para
   administradores, manteniendo la bitácora inmutable. (Permitir que administradores revisen el historial sin modificarlo.)
+  — `app/api/v1/bitacora.py` expone `GET /api/v1/bitacora` y
+  `GET /api/v1/bitacora/modulos` con la capacidad `bitacora:consultar`;
+  `templates/bitacora.html` sirve el visor con filtros. La inmutabilidad se
+  mantiene con los triggers de solo `INSERT`/`SELECT` y las 21 pruebas de
+  `tests/integration/test_bitacora_api.py` pasan.
 - [x] Probar permisos, valores límite y trazabilidad de las acciones. (Comprobar quién puede consultar el historial y que las acciones queden registradas.)
 - [x] **Entregable:** Acta 6 de módulo  de bitácora. (Documento que resume el módulo de consulta del historial.)
 
@@ -385,6 +390,10 @@ pendientes.
 - [ ] **Entregable (después de Fase 2):** Acta 8 final de entrega, conformidad y
   recepción del sistema. (Documento que registra la entrega y aceptación final
   del sistema.)
+  — Documento emitido en `docs/actas/acta_08_conformidad_final.md` el
+  02/12/2026, con opciones de aceptación, pendientes conocidos y espacios para
+  las firmas. Queda pendiente la firma de la empresa y la ejecución de la
+  capacitación.
 
 ---
 
@@ -422,8 +431,10 @@ pendientes.
 > misma estructura que la base real del sistema de ventas; al terminar, basta
 > con cambiar `DBISAM_DATA_PATH` al directorio `Data` definitivo, mantenerlo
 > en solo lectura y recrear la API (`docker compose ... up -d --force-recreate
-> api`). Quedan pendientes la medición de latencia de los reportes y el Acta de
-> la Fase 2.
+> api`). El Acta de la Fase 2 está emitida en
+> `docs/actas/acta_fase_2_conexion_sistema_ventas.md`; queda pendiente su
+> firma. La medición de latencia de los reportes está documentada en
+> `docs/mediciones_chat_dbisam.md`.
 
 - [x] Crear la interfaz del chat en la aplicación existente, con estados
   inicial, cargando, respuesta, sin resultados y error; incluir el panel visual
@@ -540,16 +551,27 @@ pendientes.
   categoría, gráficos y actividad de cargas; `/estadisticas-ventas` agrega
   resumen del período, evolución y rankings de más/menos vendidos, con
   preferencia de período por cuenta y exportación XLSX.
-- [ ] Probar permisos, latencia y trazabilidad de los reportes.
+- [x] Probar permisos, latencia y trazabilidad de los reportes.
   (Comprobar que solo las personas autorizadas vean los reportes y que las
   consultas no afecten la velocidad del buscador.)
-  — **Parcial:** permisos cubiertos por `test_api_estadisticas_ventas.py`,
-  `test_web_estadisticas_ventas.py` y las pruebas de capacidades; trazabilidad
-  cubierta por los registros de bitácora del chat y de las descargas XLSX
-  (`test_api_chat.py`, `test_bitacora_api.py`). Falta documentar una medición
-  de latencia de las consultas del chat y de los reportes DBISAM.
+  — `docs/mediciones_chat_dbisam.md` registra la medición del 02/12/2026:
+  primera respuesta del chat en 118 ms; inventario caliente por debajo de 7 ms
+  (stock por producto ~520 ms por la búsqueda difusa); ventas y reporte anual
+  entre 1,5 y 3,7 s porque releen ~240 MB de DBISAM en cada consulta;
+  exportaciones XLSX por debajo de 2 s. El medidor reproducible es
+  `tests/medir_chat_dbisam.py`. Permisos, propiedad de conversaciones y
+  auditoría de descargas: 39 pruebas unitarias pasan; bitácora: 21 pruebas de
+  integración pasan. La búsqueda Full-Text vive en PostgreSQL y no comparte
+  bloqueos ni caché con DBISAM; no se hizo una prueba de carga mixta
+  buscador+reportes, que queda como límite documentado. La migración 5.0 se
+  ajustó para no crear un índice sobre la columna `correo` que la 23.0 elimina,
+  lo que impedía clonar la base de pruebas.
 - [ ] **Entregable:** Acta de la Fase 2 con los reportes operativos y
   aceptación del cliente. (Documento que registra la entrega de este módulo
   una vez implementado, validado y aceptado.)
+  — Documento emitido en
+  `docs/actas/acta_fase_2_conexion_sistema_ventas.md` el 02/12/2026. La
+  implementación y la verificación técnica están cerradas; quedan pendientes
+  las firmas del representante de la empresa y del responsable de A2.
 
 ---
