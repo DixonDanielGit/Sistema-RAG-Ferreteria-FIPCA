@@ -9,23 +9,26 @@
 | **Fase** | Cierre del proyecto y Fase 2: conexión con el Sistema de Ventas |
 | **Fecha de emisión** | 2 de diciembre de 2026 |
 | **Lugar** | ______________________________________________ |
-| **Estado** | Emitida para revisión y firma. La aceptación se formaliza con las firmas de la sección 8 |
+| **Contraprestación** | **USD 1.000,00** por el desarrollo del proyecto, según el cronograma de 8 semanas |
+| **Garantía** | **3 meses de mantenimiento sin costo** desde la recepción del sistema |
+| **Estado** | Emitida para revisión y firma. La aceptación se formaliza con las firmas de la sección 12 |
 
 ---
 
 ## 1. Objeto del acta
 
-Dejar constancia de que **FERRE-INVERSIONES PEREZ C.A.** recibió el Sistema Web
-de Gestión de Inventario y Buscador Comercial, verificó el alcance entregado y
-acepta, con o sin observaciones, el sistema puesto a su disposición.
+El presente documento deja constancia de que **FERRE-INVERSIONES PEREZ C.A.**
+recibió el Sistema Web de Gestión de Inventario y Buscador Comercial, verificó
+el alcance entregado y acepta, con o sin observaciones, el sistema puesto a su
+disposición.
 
-Esta acta registra también los pendientes conocidos que la empresa acepta al
+El acta registra también los pendientes conocidos que la empresa acepta al
 momento de la recepción. La firma no elimina esos pendientes: solo deja
-constancia de que fueron informados y aceptados.
+constancia de que fueron informados y aceptados por la empresa.
 
 ---
 
-## 2. Antecedentes
+## 2. Antecedentes y cronograma ejecutado
 
 El proyecto se ejecutó en dos etapas:
 
@@ -36,13 +39,102 @@ El proyecto se ejecutó en dos etapas:
    en solo lectura, chat de inventario y ventas, estadísticas comerciales,
    exportaciones XLSX y control de acceso a los reportes.
 
+El cronograma propuesto contemplaba **8 semanas** de desarrollo. La ejecución se
+completó en **6 semanas**, aun cuando el desarrollador mantenía en paralelo un
+**horario de trabajo completo en la ferretería**. Durante cada una de esas
+semanas se entregó a la empresa un **reporte de avances**, conservado en
+`docs/actas/` como `reporte_cierre_semanal_*.md`, además de las actas por etapa.
+
+| Semana | Etapa ejecutada | Evidencia documental |
+|---:|---|---|
+| 1 | Infraestructura y base de datos | `reporte_cierre_semanal_01.md`, `acta_01_infraestructura_bd.md` |
+| 2 | Autenticación, seguridad y auditoría | `reporte_cierre_semanal_02.md`, `acta_02_seguridad_jwt_auditoria.md` |
+| 3 | Interfaz e ingesta ETL | `reporte_cierre_semanal_03.md`, `acta_03_ingesta_etl.md` |
+| 4 | Buscador Comercial (MVP funcional) | `reporte_cierre_semanal_04.md`, `adenda_01_interfaz_web.md` |
+| 5 | Validación del piloto y calidad del buscador | `reporte_cierre_semanal_05.md`, `mediciones_buscador_semana_5.md` |
+| 6 | Conexión con el Sistema de Ventas (Fase 2) | `acta_fase_2_conexion_sistema_ventas.md`, `mediciones_chat_dbisam.md` |
+
 La Fase 2 quedó documentada en
 `docs/actas/acta_fase_2_conexion_sistema_ventas.md`. La latencia del chat y los
 reportes quedó registrada en `docs/mediciones_chat_dbisam.md`.
 
 ---
 
-## 3. Alcance recibido
+## 3. Modalidad de despliegue: red local y alternativa VPS
+
+### 3.1 Situación actual
+
+El sistema se entrega funcionando **dentro de la red local de la empresa**. La
+aplicación, las dos bases PostgreSQL y la copia de solo lectura del Sistema de
+Ventas (DBISAM) se ejecutan en una **PC servidor** de la ferretería. Los puestos
+de trabajo acceden a través de la red interna y no se requiere Internet, VPS ni
+VPN. Esta es la modalidad validada y documentada en las actas anteriores.
+
+> **Condición operativa obligatoria.** Mientras el sistema se use en red local,
+> la **PC servidor debe permanecer encendida, conectada a la red y sin
+> suspensión** durante todo el horario en que se consulte el sistema. Esa PC es
+> también el equipo que el desarrollador utiliza para sus labores, de modo que
+> apagarla, suspenderla, reiniciarla o desconectarla interrumpe el servicio para
+> todos los usuarios. Lo mismo ocurre ante un corte de energía o una falla del
+> equipo.
+
+### 3.2 Ventajas de mantener el sistema en la red local
+
+| Ventaja | Explicación |
+|---|---|
+| **Los datos no salen de la empresa** | Catálogo, cuentas, bitácora y la copia de ventas permanecen en la red interna; no se expone información comercial a Internet. |
+| **Sin costo mensual de servidor** | No se paga alojamiento, ancho de banda ni certificados; se aprovecha el equipo y la red existentes. |
+| **Latencia mínima** | La PC servidor y los puestos comparten la misma red; las consultas no dependen de la velocidad de Internet. |
+| **La copia DBISAM se lee localmente** | Los archivos de ventas (aproximadamente 240 MB) no se suben ni se sincronizan por la red; se leen del disco local en modo solo lectura. |
+| **Menor superficie de exposición** | No hay puertos abiertos a Internet ni servicios publicados fuera de la red interna. |
+| **Cumple el alcance acordado** | El proyecto se definió expresamente sin VPS ni VPN. |
+
+### 3.3 Limitaciones de la red local
+
+| Limitación | Explicación |
+|---|---|
+| **Disponibilidad atada a una PC** | Si la PC servidor se apaga, se suspende, se reinicia o falla, el sistema deja de responder. |
+| **Uso compartido del equipo** | La PC servidor es también el equipo de trabajo del desarrollador; el uso intenso, las actualizaciones o un reinicio afectan a todos los usuarios. |
+| **Sin acceso remoto** | No se puede consultar desde fuera de la red de la empresa (casa, celular u otra sede) salvo con una VPN, que el alcance excluye. |
+| **Continuidad dependiente del sitio** | Cortes de energía, fallas de disco o problemas de red local interrumpen el servicio y los respaldos dependen de esa máquina. |
+| **Mantenimiento presencial** | Las tareas de soporte requieren estar en la red o contar con acceso físico al equipo. |
+
+### 3.4 Ventajas de trasladar el sistema a un VPS
+
+| Ventaja | Explicación |
+|---|---|
+| **Disponibilidad continua** | El servidor permanece encendido 24/7 sin depender de una PC de la ferretería. |
+| **Acceso desde cualquier lugar** | Permite la administración remota con solo Internet, útil si el responsable no está en la sede. |
+| **Energía y respaldos gestionados** | El proveedor se encarga de la infraestructura, la energía y parte de los respaldos. |
+| **Escalabilidad y mantenimiento más simples** | Ampliar recursos o aplicar actualizaciones no exige intervenir el equipo físico. |
+
+### 3.5 Limitaciones de trasladar el sistema a un VPS
+
+| Limitación | Explicación |
+|---|---|
+| **Costo mensual recurrente** | El alojamiento, el dominio, el certificado TLS y el ancho de banda pasan a ser gastos permanentes. |
+| **Los datos salen de la red local** | La información comercial y las cuentas quedan en un servidor externo; exige cifrado, control de acceso estricto y revisión de seguridad. |
+| **La copia DBISAM debe sincronizarse** | Hoy el sistema lee una copia local. En un VPS habría que copiar o replicar periódicamente los archivos de ventas; ese mecanismo no existe y debe diseñarse y validarse. |
+| **Administración del servidor** | Implica parches, firewall, certificados, monitoreo y respaldos propios, además de un dominio público. |
+| **Dependencia de Internet** | El uso diario y la carga de catálogos dependerían de la calidad de la conexión de la ferretería. |
+| **Cambia el alcance y el análisis de riesgo** | El proyecto se aprobó sin VPS ni VPN; la alternativa obliga a reevaluar seguridad, privacidad y condiciones de entrega. |
+
+### 3.6 Valoración para uso administrativo
+
+Si el sistema se usara **únicamente para administración** y esa administración
+ocurre dentro de la misma red de la ferretería, el VPS **no aporta una ventaja
+funcional**: agrega costo mensual, expone los datos fuera de la red y obliga a
+sincronizar la copia de ventas. El único beneficio real sería el **acceso
+remoto**, que hoy está fuera del alcance acordado.
+
+Por eso la recomendación técnica es **mantener la red local** mientras el uso
+sea interno, y evaluar el VPS solo si la empresa necesita administrar el sistema
+desde fuera de la sede. Esa evaluación queda registrada como pendiente en la
+sección 7 y debe resolverse antes de contratar cualquier alojamiento.
+
+---
+
+## 4. Alcance recibido
 
 | Componente | Estado | Evidencia |
 |---|---|---|
@@ -58,13 +150,13 @@ reportes quedó registrada en `docs/mediciones_chat_dbisam.md`.
 | Respaldos de bases y archivos | Entregado | Configuración y programación de respaldos |
 | Manual de usuario | Entregado | `docs/Manual de Usuario/Manual de Usuarios FIPCA.pdf` y `.docx` |
 | Documentación técnica | Entregado | `README.md`, `docs/` y actas del proyecto |
-| Capacitación al personal | Pendiente de ejecución | Se registra en la sección 5 |
+| Capacitación al personal | Pendiente de ejecución | Se registra en la sección 7 |
 
 ---
 
-## 4. Verificación realizada
+## 5. Verificación realizada
 
-### 4.1 Pruebas automatizadas
+### 5.1 Pruebas automatizadas
 
 | Verificación | Resultado |
 |---|---|
@@ -75,7 +167,7 @@ reportes quedó registrada en `docs/mediciones_chat_dbisam.md`.
 | Endurecimiento de Compose y Dockerfile | **17 pruebas aprobadas** |
 | Validador de la copia DBISAM | **5 pruebas aprobadas** |
 
-### 4.2 Latencia observada
+### 5.2 Latencia observada
 
 | Escenario | Resultado |
 |---|---:|
@@ -86,35 +178,13 @@ reportes quedó registrada en `docs/mediciones_chat_dbisam.md`.
 | Reporte anual de ventas | **1,66 s** p50 / **1,97 s** p95 |
 | Exportaciones XLSX | **745 ms a 1,68 s** |
 
-### 4.3 Verificación funcional
+### 5.3 Verificación funcional
 
 - La API respondió `200` en `/salud` después de las pruebas.
 - La copia DBISAM se validó sin modificar sus archivos.
-- El sistema no escribe en la base de ventas.
+- El sistema no escribe en la base de datos de ventas (A2).
 - La búsqueda Full-Text y los reportes DBISAM no comparten bloqueos ni caché.
 - La bitácora conserva los eventos del chat y de las descargas XLSX.
-
----
-
-## 5. Pendientes conocidos y aceptados
-
-La empresa declara conocer los siguientes pendientes al recibir el sistema.
-Marque cada uno según la decisión de la empresa:
-
-| N.º | Pendiente | ¿Aceptado? | Observación |
-|---:|---|---|---|
-| 1 | Contrastar con A2 la semántica de estados y anulaciones antes de publicar cifras de ventas como oficiales | [ ] Sí / [ ] No | |
-| 2 | Ejecutar la capacitación del personal y entregar formalmente el manual | [ ] Sí / [ ] No | |
-| 3 | Aceptar o programar la optimización de las consultas de ventas, que tardan entre 1,5 y 3,7 s | [ ] Sí / [ ] No | |
-| 4 | Aceptar los límites de las pruebas de carga del buscador y de la ingesta documentados en `pruebas.md` | [ ] Sí / [ ] No | |
-| 5 | Realizar una prueba de carga mixta buscador + reportes si aumenta la concurrencia | [ ] Sí / [ ] No | |
-| 6 | Confirmar que la copia DBISAM definitiva se toma de forma consistente y se monta en solo lectura | [ ] Sí / [ ] No | |
-| 7 | Registrar cada lectura GET de `/estadisticas-ventas` si la empresa requiere auditoría individual de consultas | [ ] Sí / [ ] No | |
-| 8 | Completar y firmar las actas documentales pendientes del cronograma | [ ] Sí / [ ] No | |
-
-> Los pendientes 1, 3 y 4 no impiden el uso del sistema, pero deben quedar
-> resueltos o aceptados antes de usar las cifras de ventas como información
-> contable oficial.
 
 ---
 
@@ -122,17 +192,17 @@ Marque cada uno según la decisión de la empresa:
 
 La empresa declara que recibió el sistema, que conoce el alcance entregado y
 que ha revisado la documentación y los resultados de las pruebas descritos en
-este acta.
+esta acta, incluida la modalidad de despliegue de la sección 3.
 
-Marque una opción:
+La empresa marca una de las siguientes opciones:
 
 - [ ] **Aceptación total.** El sistema se recibe conforme, sin observaciones.
 - [ ] **Aceptación con pendientes.** El sistema se recibe conforme, con los
-  pendientes seleccionados en la sección 5.
-- [ ] **Aceptación condicionada.** La recepción queda sujeta a la corrección de
-  las observaciones escritas en la sección 9.
+  pendientes seleccionados en la sección 7.
+- [ ] **Aceptación condicionada.** La aceptación queda sujeta a la corrección de
+  las observaciones escritas en la sección 13.
 - [ ] **No aceptación.** El sistema no se recibe en este acto. Las observaciones
-  y el plazo de subsanación se registran en la sección 9.
+  y el plazo de subsanación se registran en la sección 13.
 
 **Observaciones generales:**
 
@@ -144,7 +214,142 @@ ______________________________________________________________________________
 
 ---
 
-## 7. Entrega de componentes
+## 7. Pendientes conocidos y aceptados
+
+La empresa declara conocer los siguientes pendientes al recibir el sistema. La
+empresa marca cada uno según su decisión:
+
+| N.º | Pendiente | ¿Aceptado? | Observación |
+|---:|---|---|---|
+| 1 | Contrastar con A2 la semántica de estados y anulaciones antes de publicar cifras de ventas como oficiales | [ ] Sí / [ ] No | |
+| 2 | Ejecutar la capacitación del personal y entregar formalmente el manual | [ ] Sí / [ ] No | |
+| 3 | Aceptar o programar la optimización de las consultas de ventas, que tardan entre 1,5 y 3,7 s | [ ] Sí / [ ] No | |
+| 4 | Aceptar los límites de las pruebas de carga del buscador y de la ingesta documentados en `pruebas.md` | [ ] Sí / [ ] No | |
+| 5 | Realizar una prueba de carga mixta buscador + reportes si aumenta la concurrencia | [ ] Sí / [ ] No | |
+| 6 | Confirmar que la copia DBISAM definitiva se toma de forma consistente y se monta en solo lectura | [ ] Sí / [ ] No | |
+| 7 | Registrar cada lectura GET de `/estadisticas-ventas` si la empresa requiere auditoría individual de consultas | [ ] Sí / [ ] No | |
+| 8 | **Evaluar y decidir si el sistema se traslada a un VPS.** La evaluación debe considerar el costo mensual, la sincronización de la copia DBISAM, la administración del servidor y el acceso remoto. Si se aprueba, requiere rediseñar el despliegue y la seguridad antes de contratar el alojamiento | [ ] Sí / [ ] No | |
+| 9 | Completar y firmar las actas documentales pendientes del cronograma | [ ] Sí / [ ] No | |
+
+> Los pendientes 1, 3 y 4 no impiden el uso del sistema, pero deben quedar
+> resueltos o aceptados antes de usar las cifras de ventas como información
+> contable oficial. El pendiente 8 no está aprobado: la modalidad vigente es la
+> red local descrita en la sección 3.
+
+---
+
+## 8. Mantenimiento del sistema
+
+El mantenimiento se atiende siguiendo **ISO/IEC 14764** (tipos de mantenimiento),
+**ISO/IEC 20000-1 e ITIL 4** (gestión del servicio y niveles de servicio) e
+**ISO/IEC 27001** (parches, accesos y respaldos). La frecuencia se establece
+según la criticidad del sistema y el riesgo de la operación; ninguna de esas
+normas fija un número de días, sino el proceso y la evidencia que debe quedar.
+
+### 8.1 Tipos de mantenimiento
+
+| Tipo | Qué incluye |
+|---|---|
+| **Correctivo** | Corrección de fallos reportados por los usuarios o detectados en la bitácora |
+| **Preventivo** | Limpieza del equipo, respaldos, pruebas de restauración, parches de seguridad, revisión de discos y UPS |
+| **Adaptativo** | Ajustes por cambios de versión de PostgreSQL, Docker, navegadores o de la estructura de la copia DBISAM |
+| **Perfectivo** | Mejoras de rendimiento, usabilidad y documentación sin cambiar el alcance acordado |
+
+### 8.2 Calendario de mantenimiento
+
+| Periodicidad | Actividad | Modalidad |
+|---|---|---|
+| **Diario (automático)** | Verificar `/salud`, confirmar el respaldo, revisar espacio en disco y errores en la bitácora | Monitoreo |
+| **Semanal (30 min)** | Revisar contenedores, logs, espacio, intentos fallidos de acceso y estado de la copia DBISAM | Remota |
+| **Mensual (2 a 3 h)** | Limpieza física y ventilación, revisión de discos y UPS, `VACUUM`/`ANALYZE`, revisión de cuentas y roles, prueba de restauración y actualizaciones menores | Presencial |
+| **Trimestral (media jornada)** | Revisión de capacidad, parches mayores, revisión de seguridad, prueba de recuperación completa y revisión de índices | Presencial o remota |
+| **Semestral** | Auditoría de accesos, comparación de la copia DBISAM con la estructura real, actualización de documentación y prueba de carga | Presencial |
+| **Anual** | Revisión integral, plan de continuidad, evaluación del hardware y actualización de actas | Presencial |
+
+### 8.3 Visitas presenciales
+
+| Momento | Frecuencia |
+|---|---|
+| Primeros 3 meses posteriores a la entrega (garantía, sin costo) | **Mensual** |
+| Después del tercer mes, si el sistema se mantiene estable | **Trimestral** |
+| Incidente crítico no resuelto de forma remota | **Inmediata**, dentro del nivel de servicio de la sección 8.4 |
+| Cambio planificado (migración, actualización mayor o traslado a VPS) | **Según el plan de cambio** |
+
+Como la PC servidor es también el equipo que el desarrollador utiliza para sus
+labores, cada visita presencial debe coordinarse para evitar interrupciones a
+los usuarios.
+
+### 8.4 Niveles de servicio
+
+| Severidad | Ejemplo | Respuesta | Resolución objetivo |
+|---|---|---|---|
+| **Crítica** | Sistema caído o datos inaccesibles | 30 minutos | 4 horas hábiles; presencial si no se resuelve remoto |
+| **Alta** | Función principal con error (chat, reportes) | 2 horas | 1 día hábil |
+| **Media** | Error en un módulo secundario | 1 día | 3 días hábiles |
+| **Baja** | Mejora o consulta | 3 días | Próxima ventana |
+
+Horario de atención: lunes a viernes, de 8:00 a 17:00. Fuera de ese horario
+solo se atienden incidencias críticas.
+
+### 8.5 Ventana de mantenimiento y evidencia
+
+- La ventana ordinaria es el **lunes de 02:00 a 04:00**, coincidiendo con el
+  respaldo programado.
+- La empresa se notifica con **48 horas** de anticipación.
+- Antes de intervenir se verifica un **respaldo restaurable** y se define un
+  plan de reversa.
+- Cada intervención se registra en la **bitácora** y en un **acta de
+  mantenimiento** con las tareas realizadas, la versión resultante y las
+  comprobaciones efectuadas.
+
+### 8.6 Garantía de los primeros tres meses
+
+Los **tres primeros meses** contados desde la recepción del sistema quedan
+cubiertos **sin costo** como garantía del trabajo entregado. Durante ese
+período la garantía incluye:
+
+- las visitas preventivas mensuales descritas en la sección 8.3;
+- la corrección de defectos atribuibles al sistema entregado;
+- el acompañamiento para la puesta en marcha y la capacitación inicial.
+
+La garantía **no cubre**:
+
+- nuevas funciones ni cambios de alcance;
+- daños por mal uso o por modificaciones realizadas por terceros;
+- fallas de hardware, de red o de energía;
+- la pérdida de datos por causas ajenas al sistema.
+
+Esos casos se presupuestan por separado. Terminado el período de garantía, el
+mantenimiento se rige por el calendario de la sección 8.2 y se factura según lo
+acordado en la sección 9.
+
+---
+
+## 9. Condiciones económicas
+
+| Concepto | Detalle |
+|---|---|
+| **Contraprestación acordada** | **USD 1.000,00** (mil dólares de los Estados Unidos de América) |
+| **Alcance** | Desarrollo del sistema conforme al cronograma propuesto de 8 semanas |
+| **Plazo ejecutado** | 6 semanas |
+| **Garantía** | **3 meses de mantenimiento sin costo** desde la recepción, según la sección 8.6 |
+| **Forma de pago** | ______________________________________________ |
+| **Estado del pago** | [ ] Pendiente · [ ] Parcial · [ ] Pagado |
+| **Monto pagado** | ______________________________________________ |
+| **Saldo pendiente** | ______________________________________________ |
+| **Referencia de factura o recibo** | ______________________________________________ |
+| **Fecha de pago** | ______________________________________________ |
+
+La contraprestación corresponde al alcance y al cronograma acordado de 8
+semanas. La ejecución en 6 semanas no modifica el monto pactado.
+
+El mantenimiento posterior al período de garantía de tres meses, los cambios de
+alcance y cualquier trabajo posterior a la entrega se presupuestan y acuerdan
+por separado.
+
+---
+
+## 10. Entrega de componentes
 
 | Componente | Medio de entrega | Recibido |
 |---|---|---|
@@ -156,15 +361,34 @@ ______________________________________________________________________________
 | Respaldo de la base y archivos | Medio acordado con la empresa | [ ] |
 
 Las contraseñas, claves JWT y credenciales de base de datos **no se escriben en
-esta acta**. Su entrega se realiza por el canal seguro acordado.
+esta acta**. Su entrega se realiza por el canal seguro acordado entre las
+partes.
+
+La empresa queda informada de que el sistema se entrega funcionando en la red
+local y de que la PC servidor debe permanecer encendida durante su uso, según
+la condición operativa de la sección 3.1.
 
 ---
 
-## 8. Firmas
+## 11. Documentos de referencia
 
-En señal de conformidad, firman las personas autorizadas:
+- `README.md` — instalación, operación y API.
+- `docs/actas/acta_fase_2_conexion_sistema_ventas.md` — Acta de la Fase 2.
+- `docs/mediciones_chat_dbisam.md` — latencia del chat y reportes.
+- `docs/dbisam.md` — mapa estructural de la copia DBISAM.
+- `docs/mediciones_buscador_semana_5.md` — relevancia y latencia del buscador.
+- `pruebas.md` — registro de pruebas y límites observados.
+- `docs/Manual de Usuario/Manual de Usuarios FIPCA.pdf` — manual de usuario.
+- `prompts/lista_de_tareas_y_checklist_de_ejecucion_del_proyecto.md` — checklist del proyecto.
+- Reportes semanales de avances: `docs/actas/reporte_cierre_semanal_01.md` a `reporte_cierre_semanal_05.md`.
 
-### 8.1 Representante de la empresa
+---
+
+## 12. Firmas
+
+En señal de conformidad, firman las personas autorizadas por las partes:
+
+### 12.1 Representante de la empresa
 
 | Campo | Detalle |
 |---|---|
@@ -175,7 +399,7 @@ En señal de conformidad, firman las personas autorizadas:
 | Fecha | ______________________________________________ |
 | Sello de la empresa | |
 
-### 8.2 Responsable del Sistema de Ventas (A2)
+### 12.2 Responsable del Sistema de Ventas (A2)
 
 | Campo | Detalle |
 |---|---|
@@ -185,7 +409,7 @@ En señal de conformidad, firman las personas autorizadas:
 | Firma | ______________________________________________ |
 | Fecha | ______________________________________________ |
 
-### 8.3 Desarrollador
+### 12.3 Desarrollador
 
 | Campo | Detalle |
 |---|---|
@@ -195,7 +419,7 @@ En señal de conformidad, firman las personas autorizadas:
 | Firma | ______________________________________________ |
 | Fecha | ______________________________________________ |
 
-### 8.4 Testigo (opcional)
+### 12.4 Testigo (opcional)
 
 | Campo | Detalle |
 |---|---|
@@ -207,7 +431,7 @@ En señal de conformidad, firman las personas autorizadas:
 
 ---
 
-## 9. Observaciones y acuerdos adicionales
+## 13. Observaciones y acuerdos adicionales
 
 | N.º | Observación o acuerdo | Responsable | Plazo |
 |---:|---|---|---|
@@ -239,21 +463,9 @@ ______________________________________________________________________________
 | La bitácora registra las consultas y descargas | [ ] | |
 | El manual de usuario fue entregado | [ ] | |
 | La copia DBISAM está montada en solo lectura | [ ] | |
+| La PC servidor permanece encendida durante el uso del sistema | [ ] | |
 
 ---
 
-## Anexo B — Documentos de referencia
-
-- `README.md` — instalación, operación y API.
-- `docs/actas/acta_fase_2_conexion_sistema_ventas.md` — Acta de la Fase 2.
-- `docs/mediciones_chat_dbisam.md` — latencia del chat y reportes.
-- `docs/dbisam.md` — mapa estructural de la copia DBISAM.
-- `docs/mediciones_buscador_semana_5.md` — relevancia y latencia del buscador.
-- `pruebas.md` — registro de pruebas y límites observados.
-- `docs/Manual de Usuario/Manual de Usuarios FIPCA.pdf` — manual de usuario.
-- `prompts/lista_de_tareas_y_checklist_de_ejecucion_del_proyecto.md` — checklist del proyecto.
-
----
-
-**Fin del acta.** Este documento se emite por duplicado: un ejemplar para la
+**Fin del acta.** El documento se emite por duplicado: un ejemplar para la
 empresa y otro para el desarrollador.
