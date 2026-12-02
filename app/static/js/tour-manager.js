@@ -38,6 +38,11 @@
     console.error(mensaje);
   }
 
+  function cerrarPreferenciaVentas() {
+    var detalles = document.getElementById("ventas-preferencia");
+    if (detalles) detalles.open = false;
+  }
+
   function prepararPasos(pasos) {
     var resultado = pasos.reduce(function (resultado, paso) {
       if (!paso.element) return resultado;
@@ -128,6 +133,14 @@
       closeBtnLabel: "Cerrar ayuda",
       steps: pasosVisibles,
       onHighlighted: function (elemento) {
+        var detallesPreferencia = document.getElementById("ventas-preferencia");
+        if (
+          detallesPreferencia &&
+          detallesPreferencia.open &&
+          (!elemento || !detallesPreferencia.contains(elemento))
+        ) {
+          detallesPreferencia.open = false;
+        }
         if (!elemento) return;
         var panel = elemento.closest("[data-panel-view]");
         if (!panel && elemento.getAttribute("aria-controls")) {
@@ -142,6 +155,7 @@
         if (pestaña) pestaña.click();
       },
       onDestroyed: function () {
+        cerrarPreferenciaVentas();
         if (controladorActivo === nuevoControlador) controladorActivo = null;
       },
     });

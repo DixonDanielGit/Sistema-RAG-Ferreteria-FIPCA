@@ -10,6 +10,7 @@ from app.api.v1 import (
     historial_busquedas,
     inventario,
     notificaciones,
+    preferencias,
     respaldos,
 )
 
@@ -22,6 +23,7 @@ api_router.include_router(estadisticas_ventas.router)
 api_router.include_router(historial_busquedas.router)
 api_router.include_router(inventario.router)
 api_router.include_router(notificaciones.router)
+api_router.include_router(preferencias.router)
 api_router.include_router(respaldos.router)
 
 # Se incorporan a medida que se implementan en las semanas siguientes:

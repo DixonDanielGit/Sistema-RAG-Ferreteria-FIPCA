@@ -1,8 +1,19 @@
+from pathlib import Path
+import re
+
 from starlette.requests import Request
 
 from app.api.v1 import web
 
 PERMISO = "estadisticas:ventas:consultar"
+PASOS_TOUR = (
+    Path(__file__).parents[2]
+    / "app"
+    / "static"
+    / "js"
+    / "tour-steps.js"
+)
+GESTOR_TOUR = PASOS_TOUR.with_name("tour-manager.js")
 
 
 def _peticion(ruta="/estadisticas-ventas"):
@@ -79,6 +90,26 @@ def test_modulo_muestra_filtros_y_navegacion_con_permiso(monkeypatch):
     assert 'id="ventas-menos-leyenda"' in html
     assert "ventas__tabla" not in html
     assert "El total neto es el importe facturado" in html
+
+
+def test_tour_estadisticas_ancla_periodo_inicial_a_la_izquierda():
+    contenido = PASOS_TOUR.read_text(encoding="utf-8")
+    paso = re.search(
+        r"""element: '\[data-tour="estadisticas-ventas-configuracion"\]',\s*popover:\s*\{([^}]+)\}""",
+        contenido,
+    )
+
+    assert paso is not None
+    assert 'side: "left"' in paso.group(1)
+
+
+def test_tour_cierra_preferencia_al_cambiar_a_otro_elemento():
+    contenido = GESTOR_TOUR.read_text(encoding="utf-8")
+
+    assert re.search(
+        r"detallesPreferencia\.open &&\s*\(!elemento \|\| !detallesPreferencia\.contains\(elemento\)\)",
+        contenido,
+    )
 
 
 def test_nav_oculta_estadisticas_a_cuentas_sin_permiso(monkeypatch):

@@ -164,6 +164,8 @@
         popover: {
           title: "Período inicial",
           description: "Configure si el módulo debe abrir con el mes actual o con un rango personalizado guardado en su cuenta.",
+          side: "left",
+          align: "start",
         },
       },
       {

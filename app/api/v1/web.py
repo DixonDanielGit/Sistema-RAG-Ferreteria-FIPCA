@@ -23,6 +23,7 @@ from app.api import deps
 from app.config import get_settings
 from app.core import sesion
 from app.core.security import generar_token_csrf
+from app.models import preferencia_tour
 from app.services import chat_dbisam
 
 RAIZ_PROYECTO = Path(__file__).resolve().parents[3]
@@ -36,7 +37,12 @@ router = APIRouter(tags=["Interfaz web"], include_in_schema=False)
 MINUTOS_COOKIE_CSRF = 60
 
 
-def _contexto(request: Request, usuario: dict[str, Any] | None = None) -> dict[str, Any]:
+def _contexto(
+    request: Request,
+    usuario: dict[str, Any] | None = None,
+    *,
+    tour_global_pendiente: bool = False,
+) -> dict[str, Any]:
     """Datos comunes a todas las plantillas."""
     config = get_settings()
     return {
@@ -47,6 +53,8 @@ def _contexto(request: Request, usuario: dict[str, Any] | None = None) -> dict[s
         "expiracion_sesion_minutos": config.jwt_expiracion_minutos,
         "vigencia_sesion_texto": config.vigencia_sesion_texto,
         "usuario": usuario,
+        "tour_global_pendiente": tour_global_pendiente,
+        "tour_global_version": preferencia_tour.TOUR_GLOBAL_VERSION,
     }
 
 
@@ -114,6 +122,19 @@ def _redirigir_por_cambio_obligatorio(
     return None
 
 
+def _tour_global_pendiente(usuario: dict[str, Any]) -> bool:
+    """True si la cuenta debe ver el recorrido de bienvenida.
+
+    Si la consulta falla (por ejemplo, porque la migracion 26.0 aun no se
+    aplico), no se muestra el tour: es preferible no interrumpir el uso normal
+    a bloquear el Dashboard por una preferencia opcional.
+    """
+    try:
+        return preferencia_tour.esta_pendiente(usuario["id"])
+    except Exception:
+        return False
+
+
 @router.get("/login", response_class=HTMLResponse, summary="Formulario de acceso")
 def login(request: Request) -> HTMLResponse:
     usuario = _sesion(request)
@@ -134,7 +155,15 @@ def dashboard(request: Request) -> HTMLResponse:
     cambio = _redirigir_por_cambio_obligatorio(usuario)
     if cambio is not None:
         return cambio
-    return _html(request, "dashboard.html", _contexto(request, usuario))
+    return _html(
+        request,
+        "dashboard.html",
+        _contexto(
+            request,
+            usuario,
+            tour_global_pendiente=_tour_global_pendiente(usuario),
+        ),
+    )
 
 
 @router.get(
