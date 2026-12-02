@@ -474,12 +474,13 @@
       var resumen = await window.Fipca.pedir(
         "/api/v1/inventario/dashboard/dbisam"
       );
-      document.getElementById("dashboard-db-productos").textContent =
-        numero.format(resumen.productos_catalogo);
-      document.getElementById("dashboard-db-unidades").textContent =
-        numeroExistencias.format(resumen.unidades_registradas);
-      document.getElementById("dashboard-db-con-existencia").textContent =
-        numero.format(resumen.productos_con_existencia);
+      document.getElementById(
+        "dashboard-db-con-existencia-positiva"
+      ).textContent = numero.format(resumen.productos_con_existencia_positiva);
+      document.getElementById("dashboard-db-agotados").textContent =
+        numero.format(resumen.productos_agotados);
+      document.getElementById("dashboard-db-existencia-negativa").textContent =
+        numero.format(resumen.productos_con_existencia_negativa);
       document.getElementById("dashboard-db-sin-fila").textContent =
         numero.format(resumen.productos_sin_fila_existencia);
       document.getElementById("dashboard-db-fuente").textContent =

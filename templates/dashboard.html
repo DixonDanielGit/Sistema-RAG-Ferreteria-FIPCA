@@ -69,24 +69,24 @@
     <section class="dashboard__metricas" id="dashboard-db-metricas"
              aria-label="Indicadores de la copia DBISAM" hidden>
       <article class="dashboard__tarjeta">
-        <span class="dashboard__tarjeta-etiqueta">Productos en catálogo</span>
-        <strong class="dashboard__tarjeta-valor" id="dashboard-db-productos">—</strong>
-        <span class="dashboard__tarjeta-nota">Referencias de Sinventario</span>
+        <span class="dashboard__tarjeta-etiqueta">Con stock positivo</span>
+        <strong class="dashboard__tarjeta-valor" id="dashboard-db-con-existencia-positiva">—</strong>
+        <span class="dashboard__tarjeta-nota">Existencia registrada mayor que cero</span>
       </article>
       <article class="dashboard__tarjeta">
-        <span class="dashboard__tarjeta-etiqueta">Unidades registradas</span>
-        <strong class="dashboard__tarjeta-valor" id="dashboard-db-unidades">—</strong>
-        <span class="dashboard__tarjeta-nota">Suma de existencias en SinvDep</span>
+        <span class="dashboard__tarjeta-etiqueta">Agotados</span>
+        <strong class="dashboard__tarjeta-valor" id="dashboard-db-agotados">—</strong>
+        <span class="dashboard__tarjeta-nota">Existencia registrada igual a cero</span>
       </article>
       <article class="dashboard__tarjeta">
-        <span class="dashboard__tarjeta-etiqueta">Con existencia registrada</span>
-        <strong class="dashboard__tarjeta-valor" id="dashboard-db-con-existencia">—</strong>
-        <span class="dashboard__tarjeta-nota">Productos con fila en SinvDep</span>
+        <span class="dashboard__tarjeta-etiqueta">Stock negativo</span>
+        <strong class="dashboard__tarjeta-valor" id="dashboard-db-existencia-negativa">—</strong>
+        <span class="dashboard__tarjeta-nota">Existencia registrada menor que cero</span>
       </article>
       <article class="dashboard__tarjeta">
         <span class="dashboard__tarjeta-etiqueta">Sin fila de existencia</span>
         <strong class="dashboard__tarjeta-valor" id="dashboard-db-sin-fila">—</strong>
-        <span class="dashboard__tarjeta-nota">No significa stock cero</span>
+        <span class="dashboard__tarjeta-nota">Stock desconocido; no equivale a cero</span>
       </article>
     </section>
     <div class="reporte-descarga" id="dashboard-descarga-inventario" hidden>

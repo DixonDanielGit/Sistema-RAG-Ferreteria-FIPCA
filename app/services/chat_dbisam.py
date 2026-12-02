@@ -364,6 +364,14 @@ def obtener_resumen_dashboard() -> dict[str, Any]:
             }
         )
 
+    productos_agotados = sum(
+        1 for producto in datos["productos"] if producto["stock"] == 0
+    )
+    productos_con_existencia_negativa = sum(
+        1
+        for producto in datos["productos"]
+        if producto["stock"] is not None and producto["stock"] < 0
+    )
     existencias_por_categoria: dict[str, dict[str, Any]] = {}
     for producto in datos["productos"]:
         if producto["stock"] is None:
@@ -379,6 +387,9 @@ def obtener_resumen_dashboard() -> dict[str, Any]:
     return {
         **datos["resumen"],
         "unidades_positivas_registradas": unidades_positivas,
+        "productos_con_existencia_positiva": len(productos_positivos),
+        "productos_agotados": productos_agotados,
+        "productos_con_existencia_negativa": productos_con_existencia_negativa,
         "productos_mayor_existencia": productos_grafico,
         "existencias_por_categoria": sorted(
             existencias_por_categoria.values(),

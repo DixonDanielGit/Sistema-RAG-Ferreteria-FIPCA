@@ -24,6 +24,14 @@ actual no interpreta el
 contenido de esos índices ni los necesita para consultar; por tanto, su
 presencia no confirma qué claves declara A2.
 
+## Indicadores de inventario del Dashboard
+
+Las cuatro tarjetas clasifican cada referencia de `Sinventario` según su fila
+en `SinvDep`: existencia mayor que cero, igual a cero, menor que cero o sin
+fila. Los grupos son excluyentes; no tener fila significa que el stock es
+desconocido, no que sea cero. Estos indicadores describen existencias actuales
+y no duplican las estadísticas de ventas por período.
+
 ## Relaciones candidatas y comprobaciones
 
 | Relación candidata | Resultado de la copia | Alcance |

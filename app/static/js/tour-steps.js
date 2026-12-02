@@ -119,7 +119,7 @@
         element: '[data-tour="dashboard-inventario"]',
         popover: {
           title: "Inventario externo",
-          description: "Muestra referencias, unidades registradas y su distribución por categoría en el depósito indicado. Debajo de cada estadística puede descargar sus datos en Excel. Una fila faltante no equivale a stock cero.",
+          description: "Las tarjetas cuentan referencias con stock positivo, agotadas, con stock negativo o sin fila de existencia. La fila faltante significa stock desconocido, no cero. Debajo puede revisar la distribución por categoría y descargar los datos en Excel.",
         },
       },
       {

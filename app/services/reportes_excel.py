@@ -166,11 +166,14 @@ def generar_excel_dashboard(
     resumen_dbisam = reporte["resumen"]
     if seccion == "inventario":
         filas = [
-            ["Productos en catálogo", resumen_dbisam["productos_catalogo"]],
-            ["Unidades registradas", resumen_dbisam["unidades_registradas"]],
             [
-                "Con existencia registrada",
-                resumen_dbisam["productos_con_existencia"],
+                "Con stock positivo",
+                resumen_dbisam["productos_con_existencia_positiva"],
+            ],
+            ["Agotados", resumen_dbisam["productos_agotados"]],
+            [
+                "Stock negativo",
+                resumen_dbisam["productos_con_existencia_negativa"],
             ],
             [
                 "Sin fila de existencia",

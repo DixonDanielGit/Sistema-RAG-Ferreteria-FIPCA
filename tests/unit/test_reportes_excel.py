@@ -29,6 +29,9 @@ def _preparar_dashboard(monkeypatch):
                 "productos_catalogo": 3,
                 "productos_con_existencia": 2,
                 "productos_sin_fila_existencia": 1,
+                "productos_con_existencia_positiva": 1,
+                "productos_agotados": 1,
+                "productos_con_existencia_negativa": 0,
                 "unidades_registradas": 4.5,
                 "unidades_positivas_registradas": 4.5,
                 "existencias_por_categoria": [
@@ -116,9 +119,9 @@ def test_reporte_dashboard_exporta_indicadores_del_inventario(monkeypatch):
 
     assert archivo.filas == 7
     assert list(hoja.values)[4:] == [
-        ("Productos en catálogo", 3),
-        ("Unidades registradas", 4.5),
-        ("Con existencia registrada", 2),
+        ("Con stock positivo", 1),
+        ("Agotados", 1),
+        ("Stock negativo", 0),
         ("Sin fila de existencia", 1),
         ("Depósito", "01"),
         ("Fuente", "Copia DBISAM · solo lectura"),

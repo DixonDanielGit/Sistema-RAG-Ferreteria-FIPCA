@@ -126,6 +126,9 @@ def test_dashboard_devuelve_resumen_de_la_copia_dbisam(monkeypatch):
         "productos_catalogo": 3,
         "productos_con_existencia": 2,
         "productos_sin_fila_existencia": 1,
+        "productos_con_existencia_positiva": 1,
+        "productos_agotados": 1,
+        "productos_con_existencia_negativa": 0,
         "unidades_registradas": 7.0,
         "unidades_positivas_registradas": 7.0,
         "productos_mayor_existencia": [

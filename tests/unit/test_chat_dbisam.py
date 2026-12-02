@@ -29,6 +29,9 @@ def test_resumen_dashboard_incluye_existencias_por_categoria_y_limites_de_la_cop
     assert resumen["productos_sin_fila_existencia"] == 1
     assert resumen["unidades_registradas"] == 7.0
     assert resumen["unidades_positivas_registradas"] == 7.0
+    assert resumen["productos_con_existencia_positiva"] == 1
+    assert resumen["productos_agotados"] == 1
+    assert resumen["productos_con_existencia_negativa"] == 0
     assert resumen["productos_mayor_existencia"] == [
         {"nombre": "Martillo", "codigo": "A-1", "unidades": 7.0}
     ]
@@ -50,7 +53,7 @@ def test_resumen_dashboard_grafica_cinco_mayores_y_agrega_otros(monkeypatch):
             "stock": existencia,
         }
         for indice, existencia in enumerate(
-            [70.0, 60.0, 50.0, 40.0, 30.0, 20.0, 10.0, 0.0, -2.0],
+            [70.0, 60.0, 50.0, 40.0, 30.0, 20.0, 10.0, 0.0, -2.0, None],
             start=1,
         )
     ]
@@ -73,6 +76,10 @@ def test_resumen_dashboard_grafica_cinco_mayores_y_agrega_otros(monkeypatch):
     resumen = chat_dbisam.obtener_resumen_dashboard()
 
     assert resumen["unidades_positivas_registradas"] == 280.0
+    assert resumen["productos_con_existencia_positiva"] == 7
+    assert resumen["productos_agotados"] == 1
+    assert resumen["productos_con_existencia_negativa"] == 1
+    assert resumen["productos_sin_fila_existencia"] == 1
     assert [
         producto["codigo"]
         for producto in resumen["productos_mayor_existencia"][:5]
@@ -111,6 +118,10 @@ def test_existencias_por_categoria_excluye_filas_ausentes_y_conserva_negativos(
 
     resumen = chat_dbisam.obtener_resumen_dashboard()
 
+    assert resumen["productos_con_existencia_positiva"] == 2
+    assert resumen["productos_agotados"] == 0
+    assert resumen["productos_con_existencia_negativa"] == 1
+    assert resumen["productos_sin_fila_existencia"] == 1
     assert resumen["existencias_por_categoria"] == [
         {"nombre": "Sin categoría", "unidades": 3.0, "referencias": 1},
         {"nombre": "Ferretería", "unidades": 2.0, "referencias": 2},

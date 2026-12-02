@@ -173,6 +173,9 @@ class ResumenDashboardDBISAM(BaseModel):
     productos_catalogo: int = Field(ge=0)
     productos_con_existencia: int = Field(ge=0)
     productos_sin_fila_existencia: int = Field(ge=0)
+    productos_con_existencia_positiva: int = Field(ge=0)
+    productos_agotados: int = Field(ge=0)
+    productos_con_existencia_negativa: int = Field(ge=0)
     unidades_registradas: float
     unidades_positivas_registradas: float = Field(ge=0)
     productos_mayor_existencia: list[SegmentoExistenciasDashboard]
