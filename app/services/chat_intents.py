@@ -798,6 +798,7 @@ _PALABRAS_IGNORADAS_VENTAS = frozenset(
         "vende",
         "venden",
         "vendemos",
+        "vendimos",
         "vendida",
         "vendidas",
         "vendido",
@@ -820,7 +821,7 @@ _PALABRAS_IGNORADAS_VENTAS = frozenset(
 def _terminos_filtro_ventas(consulta: str) -> tuple[str, ...]:
     return tuple(
         palabra
-        for palabra in consulta.split()
+        for palabra in normalizar(consulta).split()
         if palabra not in _PALABRAS_IGNORADAS_VENTAS
         and not palabra.isdigit()
         and len(palabra) > 1

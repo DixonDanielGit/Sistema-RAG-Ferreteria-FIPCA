@@ -3,6 +3,7 @@
 from fastapi import APIRouter
 
 from app.api.v1 import (
+    alertas_reposicion,
     auth,
     bitacora,
     chat,
@@ -17,6 +18,7 @@ from app.api.v1 import (
 api_router = APIRouter(prefix="/api/v1")
 
 api_router.include_router(auth.router)
+api_router.include_router(alertas_reposicion.router)
 api_router.include_router(bitacora.router)
 api_router.include_router(chat.router)
 api_router.include_router(estadisticas_ventas.router)

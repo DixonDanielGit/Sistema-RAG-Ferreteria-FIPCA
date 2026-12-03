@@ -4,6 +4,7 @@ from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from jinja2 import Environment, FileSystemLoader
 
 from app.api import deps
 from app.api.v1 import auth
@@ -74,6 +75,13 @@ def test_configuracion_renderiza_panel_lateral_y_navegacion_responsive():
     assert 'id="form-password"' in plantilla
     assert 'id="form-perfil"' in plantilla
     assert "/static/js/configuracion-panel.js" in plantilla
+
+
+def test_plantilla_configuracion_compila_como_jinja():
+    directorio_plantillas = Path(__file__).resolve().parents[2] / "templates"
+    entorno = Environment(loader=FileSystemLoader(directorio_plantillas))
+
+    entorno.get_template("configuracion.html")
 
 
 def test_configuracion_activa_usa_tokens_con_contraste_por_tema():

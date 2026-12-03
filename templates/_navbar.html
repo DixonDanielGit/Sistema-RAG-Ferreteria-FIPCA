@@ -126,19 +126,45 @@
             data-notificaciones-contador hidden>0</span>
     </button>
     <section class="fipca-nav__notificaciones-panel" id="panel-notificaciones"
-             data-notificaciones-panel hidden aria-label="Notificaciones de seguridad">
+             data-notificaciones-panel hidden aria-label="Notificaciones">
       <header class="fipca-nav__notificaciones-cabecera">
         <h2>Notificaciones</h2>
         <button class="fipca-nav__notificaciones-leer" type="button"
                 data-notificaciones-leer-todas disabled>
-          Marcar todas como leídas
+          Marcar seguridad como leída
         </button>
       </header>
-      <p class="fipca-nav__notificaciones-estado" data-notificaciones-estado
-         role="status" aria-live="polite" aria-atomic="true">
-        Cargando notificaciones…
-      </p>
-      <ul class="fipca-nav__notificaciones-lista" data-notificaciones-lista></ul>
+      <section class="fipca-nav__reposicion"
+               data-notificaciones-reposicion
+               aria-labelledby="notificaciones-reposicion-titulo">
+        <div class="fipca-nav__reposicion-cabecera">
+          <h3 id="notificaciones-reposicion-titulo">Sugerencias de reposición</h3>
+          <button class="fipca-nav__reposicion-leer" type="button"
+                  data-notificaciones-reposicion-leer disabled>
+            Marcar como leídas
+          </button>
+        </div>
+        <p class="fipca-nav__reposicion-estado"
+           data-notificaciones-reposicion-estado role="status" aria-live="polite">
+          Cargando sugerencias…
+        </p>
+        <ul class="fipca-nav__reposicion-lista"
+            data-notificaciones-reposicion-lista></ul>
+        <a class="fipca-nav__reposicion-enlace"
+           data-notificaciones-reposicion-enlace hidden>
+          Ver todas las sugerencias
+        </a>
+      </section>
+      <section class="fipca-nav__seguridad"
+               aria-labelledby="notificaciones-seguridad-titulo">
+        <h3 id="notificaciones-seguridad-titulo">Seguridad</h3>
+        <p class="fipca-nav__notificaciones-estado" data-notificaciones-estado
+           role="status" aria-live="polite" aria-atomic="true">
+          Cargando notificaciones…
+        </p>
+        <ul class="fipca-nav__notificaciones-lista"
+            data-notificaciones-lista></ul>
+      </section>
     </section>
   </div>
   {% endif %}

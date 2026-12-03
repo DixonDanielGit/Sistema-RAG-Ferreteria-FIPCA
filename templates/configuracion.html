@@ -58,6 +58,12 @@
       {% endif %}
       {% if usuario.rol == 'admin' %}
       <button class="configuracion-panel__tab" type="button" role="tab"
+              id="tab-reposicion" aria-selected="false"
+              aria-controls="panel-reposicion" data-panel="reposicion"
+              data-tour="config-reposicion">
+        <span>Reposición</span>
+      </button>
+      <button class="configuracion-panel__tab" type="button" role="tab"
               id="tab-respaldos" aria-selected="false"
               aria-controls="panel-respaldos" data-panel="respaldos"
               data-tour="config-respaldos">
@@ -293,6 +299,90 @@
       {% endif %}
 
       {% if usuario.rol == 'admin' %}
+      <section class="configuracion-vista" id="panel-reposicion"
+               role="tabpanel" aria-labelledby="tab-reposicion"
+               data-panel-view="reposicion" hidden>
+        <div class="cuenta-seccion__cabecera">
+          <h2 id="reposicion-titulo">Sugerencias de reposición</h2>
+          <p>Configure cómo se estima la cobertura del inventario y cuándo recibir avisos.</p>
+        </div>
+        <p class="cuenta-aviso" id="aviso-alertas-reposicion" role="status"
+           aria-live="polite" aria-atomic="true" hidden></p>
+        <form id="form-alertas-reposicion" aria-busy="false">
+          <div class="alertas-reposicion__campos"
+               data-tour="config-reposicion-reglas">
+            <label class="cuenta-campo" for="reposicion-periodo">
+              Período de ventas analizado
+              <select class="form-control input-custom" id="reposicion-periodo" required>
+                <option value="diario">Día completo anterior</option>
+                <option value="semanal">Semana completa anterior</option>
+                <option value="mensual">Mes calendario anterior</option>
+                <option value="anual">Año calendario anterior</option>
+              </select>
+            </label>
+            <label class="cuenta-campo" for="reposicion-cobertura">
+              Días de cobertura objetivo
+              <input class="form-control input-custom" id="reposicion-cobertura"
+                     type="number" min="1" max="365" step="1" required>
+            </label>
+            <label class="cuenta-campo" for="reposicion-frecuencia">
+              Frecuencia máxima de avisos
+              <select class="form-control input-custom" id="reposicion-frecuencia" required>
+                <option value="diaria_1">Una vez al día · 09:00</option>
+                <option value="diaria_2">Dos veces al día · 09:00 y 15:00</option>
+                <option value="diaria_3">Tres veces al día · 09:00, 13:00 y 17:00</option>
+                <option value="semanal">Semanal · lunes a las 09:00</option>
+                <option value="mensual">Mensual · día 1 a las 09:00</option>
+              </select>
+            </label>
+            <label class="cuenta-campo" for="reposicion-deposito">
+              Depósito evaluado
+              <select class="form-control input-custom" id="reposicion-deposito">
+                <option value="">Seleccione un depósito</option>
+              </select>
+            </label>
+          </div>
+          <p class="alertas-reposicion__nota" data-tour="config-reposicion-calculo">
+            Se calcula el promedio diario vendido en el período y se estima el
+            inventario necesario para los días de cobertura configurados. Los
+            avisos son sugerencias; no modifican el inventario ni crean órdenes
+            de compra.
+          </p>
+          <label class="alertas-reposicion__check" for="reposicion-habilitada">
+            <input id="reposicion-habilitada" type="checkbox">
+            <span>Activar sugerencias de reposición</span>
+          </label>
+          <div class="alertas-reposicion__acciones mt-3">
+            <button class="btn-fipca" id="guardar-alertas-reposicion" type="submit">
+              Guardar configuración
+            </button>
+          </div>
+        </form>
+        <section class="mt-4 alertas-reposicion__historial"
+                 id="historial-alertas-reposicion"
+                 aria-labelledby="reposicion-notificaciones-titulo">
+          <div class="alertas-reposicion__historial-cabecera">
+            <h3 id="reposicion-notificaciones-titulo">Historial de sugerencias</h3>
+            <button class="btn-fipca btn-fipca--fantasma"
+                    id="marcar-leidas-reposicion" type="button" disabled>
+              Marcar como leídas
+            </button>
+          </div>
+          <p id="estado-alertas-reposicion" role="status" aria-live="polite">
+            Cargando sugerencias…
+          </p>
+          <ul id="lista-alertas-reposicion"
+              class="alertas-reposicion__lista"
+              aria-label="Sugerencias de reposición"
+              data-tour="config-reposicion-historial"></ul>
+          <div class="alertas-reposicion__acciones">
+            <button class="btn-fipca btn-fipca--fantasma"
+                    id="cargar-mas-alertas-reposicion" type="button" hidden>
+              Cargar más avisos
+            </button>
+          </div>
+        </section>
+      </section>
       <section class="configuracion-vista configuracion-respaldos"
                id="panel-respaldos" role="tabpanel"
                aria-labelledby="tab-respaldos"
@@ -511,5 +601,6 @@
 {% endif %}
 {% if usuario.rol == 'admin' %}
 <script src="/static/js/respaldos.js" defer></script>
+<script src="/static/js/alertas-reposicion.js?v={{ version }}" defer></script>
 {% endif %}
 {% endblock %}

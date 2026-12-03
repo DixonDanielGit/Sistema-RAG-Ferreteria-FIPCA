@@ -1,4 +1,4 @@
-/* Campana de notificaciones de seguridad para las cuentas administradoras. */
+/* Campana de avisos de seguridad y reposición para administradores. */
 (function () {
   "use strict";
 
@@ -11,14 +11,29 @@
   var estado = raiz.querySelector("[data-notificaciones-estado]");
   var lista = raiz.querySelector("[data-notificaciones-lista]");
   var leerTodas = raiz.querySelector("[data-notificaciones-leer-todas]");
+  var estadoReposicion = raiz.querySelector(
+    "[data-notificaciones-reposicion-estado]"
+  );
+  var listaReposicion = raiz.querySelector(
+    "[data-notificaciones-reposicion-lista]"
+  );
+  var enlaceReposicion = raiz.querySelector(
+    "[data-notificaciones-reposicion-enlace]"
+  );
+  var leerReposicion = raiz.querySelector(
+    "[data-notificaciones-reposicion-leer]"
+  );
   var intervaloSincronizacion;
   var intervaloLatido;
   var temporizadorReconexion;
   var socket;
   var intentosReconexion = 0;
   var cargando = false;
+  var cargandoReposicion = false;
   var sincronizacionPendiente = false;
-  var cantidadPendiente = 0;
+  var reposicionPendiente = false;
+  var pendientesSeguridad = 0;
+  var pendientesReposicion = 0;
   var activa = true;
 
   function fechaCorta(valor) {
@@ -30,9 +45,8 @@
     }).format(fecha);
   }
 
-  function actualizarContador(cantidad) {
-    cantidad = Number.isFinite(cantidad) ? Math.max(0, cantidad) : 0;
-    cantidadPendiente = cantidad;
+  function actualizarContador() {
+    var cantidad = pendientesSeguridad + pendientesReposicion;
     contador.hidden = cantidad === 0;
     contador.textContent = cantidad > 99 ? "99+" : String(cantidad);
     boton.setAttribute(
@@ -44,7 +58,10 @@
     boton.title = cantidad
       ? cantidad + " notificaciones sin leer"
       : "Notificaciones";
-    leerTodas.disabled = cantidad === 0;
+    leerTodas.disabled = pendientesSeguridad === 0;
+    if (leerReposicion) {
+      leerReposicion.disabled = pendientesReposicion === 0;
+    }
   }
 
   function cuentaComoTexto(cuenta) {
@@ -77,7 +94,8 @@
 
   function mostrarNotificaciones(datos) {
     lista.replaceChildren();
-    actualizarContador(datos.pendientes);
+    pendientesSeguridad = Number(datos.pendientes) || 0;
+    actualizarContador();
 
     if (!datos.notificaciones.length) {
       estado.textContent = "No hay notificaciones recientes.";
@@ -114,8 +132,88 @@
     });
   }
 
+  function formatoCantidad(valor) {
+    if (valor === null || valor === undefined || valor === "") return "—";
+    var cantidad = Number(valor);
+    if (!Number.isFinite(cantidad)) return "—";
+    return new Intl.NumberFormat("es-VE", {
+      maximumFractionDigits: 2,
+    }).format(cantidad);
+  }
+
+  function mostrarReposicion(datos) {
+    listaReposicion.replaceChildren();
+    enlaceReposicion.hidden = true;
+    pendientesReposicion = Number(datos.pendientes) || 0;
+    actualizarContador();
+
+    var notificacion =
+      datos.notificaciones && datos.notificaciones.length
+        ? datos.notificaciones[0]
+        : null;
+    if (!notificacion) {
+      estadoReposicion.textContent = "No hay sugerencias de reposición.";
+      return;
+    }
+
+    var productos =
+      notificacion.detalle &&
+      Array.isArray(notificacion.detalle.productos)
+        ? notificacion.detalle.productos
+        : [];
+    estadoReposicion.textContent = notificacion.resumen;
+    productos.slice(0, 3).forEach(function (producto) {
+      var fila = document.createElement("li");
+      var nombre = document.createElement("strong");
+      var existencias = document.createElement("span");
+      nombre.textContent =
+        (producto.nombre || "Producto") + " · " + (producto.codigo || "—");
+      existencias.textContent =
+        "Existencia " + formatoCantidad(producto.existencia_actual) +
+        " · sugerencia " + formatoCantidad(producto.cantidad_sugerida) +
+        " unidades" +
+        (producto.urgente ? " · urgente" : "");
+      fila.className = "fipca-nav__reposicion-producto";
+      fila.append(nombre, existencias);
+      listaReposicion.appendChild(fila);
+    });
+
+    enlaceReposicion.href =
+      "/configuracion?seccion=reposicion&alerta=" +
+      encodeURIComponent(notificacion.id_notificacion) +
+      "#historial-alertas-reposicion";
+    enlaceReposicion.hidden = false;
+  }
+
+  async function sincronizarReposicion() {
+    if (cargandoReposicion) {
+      reposicionPendiente = true;
+      return;
+    }
+    cargandoReposicion = true;
+    try {
+      var datos = await window.Fipca.pedir(
+        "/api/v1/alertas-reposicion/notificaciones?limite=1"
+      );
+      mostrarReposicion(datos);
+    } catch (error) {
+      estadoReposicion.textContent =
+        "No se pudieron cargar las sugerencias de reposición.";
+      if (error.message !== "Sesion expirada") {
+        console.error("Error al cargar alertas de reposición:", error);
+      }
+    } finally {
+      cargandoReposicion = false;
+      if (reposicionPendiente) {
+        reposicionPendiente = false;
+        sincronizarReposicion();
+      }
+    }
+  }
+
   async function sincronizar() {
     if (!activa) return;
+    sincronizarReposicion();
     if (cargando) {
       sincronizacionPendiente = true;
       return;
@@ -173,7 +271,7 @@
         await window.Fipca.aviso(null, error.message, "error");
       }
     } finally {
-      actualizarContador(cantidadPendiente);
+      actualizarContador();
     }
   }
 
@@ -235,6 +333,9 @@
       if (mensaje.evento === "notificacion_nueva") {
         estado.textContent = "Llegó una nueva notificación.";
         sincronizar();
+      } else if (mensaje.evento === "alerta_reposicion_nueva") {
+        sincronizarReposicion();
+        window.dispatchEvent(new CustomEvent("fipca:alerta-reposicion-nueva"));
       }
     });
 
@@ -268,6 +369,11 @@
 
   leerTodas.addEventListener("click", marcarTodasLeidas);
 
+  window.addEventListener(
+    "fipca:alertas-reposicion-leidas",
+    sincronizarReposicion
+  );
+
   lista.addEventListener("click", function (evento) {
     var objetivo = evento.target instanceof Element
       ? evento.target.closest("[data-notificacion-id]")
@@ -296,7 +402,7 @@
     if (socket) socket.close();
   }, { once: true });
 
-  actualizarContador(0);
+  actualizarContador();
   sincronizar();
   conectar();
   intervaloSincronizacion = window.setInterval(sincronizar, 60000);

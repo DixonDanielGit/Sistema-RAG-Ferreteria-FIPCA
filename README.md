@@ -733,7 +733,7 @@ El esquema se define en `init.sql` y crea dos bases:
 | Base | Tablas | Uso |
 |---|---|---|
 | `ferreteria_rag` | `archivos_subidos`, `proveedores`, `categoria`, `productos` | Catálogo, ofertas y proveedores; búsqueda con `tsvector` e índices GIN |
-| `ferreteria_usuarios` | `rol`, `permiso`, `rol_permiso`, `usuarios`, `notificaciones_seguridad`, `historial_busquedas`, `bitacora_busquedas`, `bitacora` | Autenticación local, capacidades, perfiles, historiales y auditoría inmutable |
+| `ferreteria_usuarios` | `rol`, `permiso`, `rol_permiso`, `usuarios`, `notificaciones_seguridad`, `configuracion_alertas_reposicion`, `estado_alertas_reposicion`, `notificaciones_reposicion`, `historial_busquedas`, `bitacora_busquedas`, `bitacora` | Autenticación local, capacidades, perfiles, preferencias, avisos e historial/auditoría |
 | `ferreteria` | — | Base de mantenimiento (la usa pgAdmin para conectarse) |
 
 ### Dos roles de base de datos
@@ -865,6 +865,28 @@ engranaje de configuración:
 ```powershell
 venv\Scripts\python.exe scripts\aplicar_migracion.py 25_0
 ```
+
+La migración `26_0` guarda el estado del tour guiado por cuenta y `27_0` crea
+la configuración compartida y la bandeja separada de sugerencias de reposición.
+En instalaciones existentes aplique ambas en `ferreteria_usuarios`:
+
+```powershell
+venv\Scripts\python.exe scripts\aplicar_migracion.py 26_0
+venv\Scripts\python.exe scripts\aplicar_migracion.py 27_0
+```
+
+Después, un administrador puede configurar en **Configuración → Reposición**
+el período completo de ventas que se analizará (día, semana, mes o año), los
+días de cobertura objetivo, la frecuencia de los avisos y el depósito. El valor
+inicial propuesto es el mes calendario anterior, 14 días de cobertura y un
+resumen diario. Las ventas se leen de la copia DBISAM sin escribir en ella. Si
+falta la copia, un depósito o información válida de ventas/existencia, el
+sistema no debe inferir valores y registrará el error para su diagnóstico.
+Stock negativo se marca como urgente; los avisos son sugerencias, no órdenes de
+compra. La campana suma las sugerencias pendientes al contador de avisos y las
+marca como leídas al abrir la sección Reposición. Las sugerencias se pueden
+quitar de la bandeja del administrador sin eliminar las notificaciones de
+seguridad ni reiniciar la deduplicación.
 
 La migración `16_0` agrega `bitacora.detalle` (JSONB) para conservar el estado
 anterior y posterior de las operaciones sensibles sobre cuentas y roles. La

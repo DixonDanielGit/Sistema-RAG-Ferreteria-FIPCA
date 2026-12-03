@@ -9,6 +9,7 @@ Documentacion interactiva: http://localhost:8000/docs
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -27,6 +28,7 @@ from app.core.logging import AuditoriaMiddleware, configurar_logging
 from app.db.session import BaseDeDatosNoDisponible, cerrar_pools, consultar_todos, consultar_uno, ejecutar
 from app.models import inventario as inventario_model
 from app.services import etl_service
+from app.services import alertas_reposicion
 
 logger = logging.getLogger("ferreteria")
 
@@ -114,9 +116,16 @@ async def ciclo_de_vida(_: FastAPI):
         etl_service.MAX_PAGINAS_DOCX,
     )
     _limpiar_previsualizaciones_vencidas(config)
-    yield
-    cerrar_pools()
-    logger.info("Conexiones cerradas; aplicacion detenida")
+    tarea_alertas = asyncio.create_task(
+        alertas_reposicion.ejecutar_periodicamente()
+    )
+    try:
+        yield
+    finally:
+        tarea_alertas.cancel()
+        await asyncio.gather(tarea_alertas, return_exceptions=True)
+        cerrar_pools()
+        logger.info("Conexiones cerradas; aplicacion detenida")
 
 
 def crear_aplicacion() -> FastAPI:

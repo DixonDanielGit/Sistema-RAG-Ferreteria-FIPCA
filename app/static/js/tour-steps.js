@@ -70,7 +70,7 @@
         element: '[data-tour="nav-notificaciones"]',
         popover: {
           title: "Notificaciones",
-          description: "La campana abre las notificaciones de seguridad; esta opción está disponible para administración.",
+          description: "La campana separa los avisos de seguridad de las sugerencias de reposición, muestra el número de pendientes y un adelanto de los productos recomendados.",
         },
       },
       {
@@ -688,6 +688,27 @@
         popover: {
           title: "Estado técnico",
           description: "Si su cuenta tiene permiso de diagnóstico, aquí verá el estado de servicios y límites, sin secretos.",
+        },
+      },
+      {
+        element: '[data-tour="config-reposicion"]',
+        popover: {
+          title: "Sugerencias de reposición",
+          description: "Configure el período de ventas, la cobertura de stock y la frecuencia de los avisos.",
+        },
+      },
+      {
+        element: '[data-tour="config-reposicion-calculo"]',
+        popover: {
+          title: "Cómo se calcula",
+          description: "Las sugerencias comparan ventas históricas con las existencias del depósito elegido; no modifican el inventario.",
+        },
+      },
+      {
+        element: '[data-tour="config-reposicion-historial"]',
+        popover: {
+          title: "Historial de sugerencias",
+          description: "Expanda un aviso para buscar productos y recorrerlos en páginas de 10, 20, 50 o 100 filas. Desde la campana puede abrir directamente el aviso más reciente.",
         },
       },
       {

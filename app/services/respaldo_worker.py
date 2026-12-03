@@ -51,6 +51,10 @@ PERMISOS_APLICACION = {
         GRANT SELECT, INSERT, UPDATE, DELETE
             ON notificaciones_seguridad TO app_ferreteria;
         GRANT SELECT, INSERT, UPDATE, DELETE
+            ON configuracion_alertas_reposicion,
+               estado_alertas_reposicion,
+               notificaciones_reposicion TO app_ferreteria;
+        GRANT SELECT, INSERT, UPDATE, DELETE
             ON historial_busquedas TO app_ferreteria;
             GRANT SELECT, INSERT, UPDATE, DELETE
             ON chat_conversaciones, chat_mensajes TO app_ferreteria;

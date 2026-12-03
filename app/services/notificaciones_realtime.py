@@ -45,11 +45,17 @@ class GestorNotificaciones:
             if not self._conexiones[id_usuario]:
                 self._conexiones.pop(id_usuario, None)
 
-    def publicar(self, id_usuario: int, id_notificacion: int) -> None:
+    def publicar(
+        self,
+        id_usuario: int,
+        id_notificacion: int,
+        *,
+        evento: str = "notificacion_nueva",
+    ) -> None:
         with self._candado:
             conexiones = tuple(self._conexiones.get(id_usuario, ()))
 
-        mensaje = {"evento": "notificacion_nueva", "id": id_notificacion}
+        mensaje = {"evento": evento, "id": id_notificacion}
         for bucle, cola in conexiones:
             try:
                 bucle.call_soon_threadsafe(self._agregar_a_cola, cola, mensaje)
