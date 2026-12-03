@@ -2009,6 +2009,7 @@
     boton.addEventListener("click", function () {
       entrada.value = boton.getAttribute("data-chat-sugerencia") || "";
       actualizarEntrada();
+      establecerSugerenciasAbiertas(false);
       entrada.focus();
     });
   });

@@ -41,6 +41,7 @@ class DeteccionIntent:
     stock_minimo: float | None = None
     stock_maximo: float | None = None
     productos: tuple[dict[str, Any], ...] = ()
+    filtro_producto: str | None = None
 
 
 # Reglas deterministas para consultas de catálogo, existencias y ventas.
@@ -52,7 +53,8 @@ CATALOGO_INTENTS = (
             r"(?=.*\b(vend\w*|ventas?)\b)"
             r"(?=.*\b(stock|existencias?|inventario)\b)"
             r"(?=.*\b(ayer|anteayer|hoy|semana|mes|ultimos|ultimo|dias|"
-            r"\d{1,2}\s+\d{1,2}\s+\d{4}|enero|febrero|marzo|abril|"
+            r"\d{1,2}\s+\d{1,2}\s+(?:\d{2}|\d{4})|"
+            r"enero|febrero|marzo|abril|"
             r"mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)\b).+",
         ),
     ),
@@ -229,7 +231,8 @@ CATALOGO_INTENTS = (
             r"(?=.*\b(vend\w*|ventas?|factur\w*|recaud\w*)\b)"
             r"(?=.*\b(hoy|ayer|anteayer|dia anterior|dia previo|semana|mes|"
             r"ano|anos|ultimos|ultimo|dias|"
-            r"\d{1,2}\s+\d{1,2}\s+\d{4}|\d{4}\s+\d{1,2}\s+\d{1,2}|"
+            r"\d{1,2}\s+\d{1,2}\s+(?:\d{2}|\d{4})|"
+            r"\d{4}\s+\d{1,2}\s+\d{1,2}|"
             r"enero|febrero|marzo|abril|mayo|junio|julio|agosto|"
             r"septiembre|octubre|noviembre|diciembre)\b).+",
         ),
@@ -247,11 +250,11 @@ CATALOGO_INTENTS = (
         "ventas_mes",
         (
             r"\b(este mes|del mes(?: pasado| anterior| previo)?|mensual|"
-            r"mes actual|mes pasado|mes anterior|mes previo)\b.*"
+            r"mes actual|mes pasado|mes anterior|mes previo|pasado mes)\b.*"
             r"\b(ventas?|vend\w*|recaud\w*|factur\w*|total)\b",
             r"\b(ventas?|vend\w*|recaud\w*|factur\w*|total)\b.*"
             r"\b(este mes|del mes(?: pasado| anterior| previo)?|mensual|"
-            r"mes actual|mes pasado|mes anterior|mes previo)\b",
+            r"mes actual|mes pasado|mes anterior|mes previo|pasado mes)\b",
         ),
     ),
     Intent(
@@ -363,6 +366,7 @@ PALABRAS_CLAVE = frozenset(
         "inventario",
         "ayer",
         "anteayer",
+        "las",
         "lista",
         "listar",
         "marca",
@@ -566,7 +570,7 @@ def _menciona_periodo(consulta: str) -> bool:
         r"\b(hoy|ayer|anteayer|semana|mes|ultimos|ultimo|dias)\b",
         r"\b(este ano|ano actual|ano en curso)\b",
         r"\b(dia anterior|dia previo)\b",
-        r"\b\d{1,2}\s+\d{1,2}\s+\d{4}\b",
+        r"\b\d{1,2}\s+\d{1,2}\s+(?:\d{2}|\d{4})\b",
         r"\b\d{4}\s+\d{1,2}\s+\d{1,2}\b",
         r"\b(enero|febrero|marzo|abril|mayo|junio|julio|agosto|"
         r"septiembre|octubre|noviembre|diciembre)\b",
@@ -691,6 +695,174 @@ def _buscar_productos_mencionados(
     )
 
 
+_PALABRAS_IGNORADAS_VENTAS = frozenset(
+    {
+        "articulo",
+        "articulos",
+        "actual",
+        "al",
+        "anterior",
+        "abril",
+        "agosto",
+        "ano",
+        "anos",
+        "anteayer",
+        "ayer",
+        "con",
+        "cuanto",
+        "cuanta",
+        "cuantos",
+        "cuantas",
+        "diciembre",
+        "dias",
+        "de",
+        "del",
+        "dia",
+        "dame",
+        "desde",
+        "el",
+        "en",
+        "enero",
+        "esta",
+        "este",
+        "febrero",
+        "favor",
+        "familia",
+        "familias",
+        "fue",
+        "fueron",
+        "grupo",
+        "grupos",
+        "hacer",
+        "hasta",
+        "hoy",
+        "hubo",
+        "inventario",
+        "julio",
+        "la",
+        "las",
+        "lista",
+        "listar",
+        "linea",
+        "lineas",
+        "los",
+        "marzo",
+        "mas",
+        "mayo",
+        "me",
+        "mes",
+        "meses",
+        "menos",
+        "muestra",
+        "muestrame",
+        "necesito",
+        "noviembre",
+        "numero",
+        "octubre",
+        "para",
+        "por",
+        "pasada",
+        "pasado",
+        "puede",
+        "puedes",
+        "previo",
+        "producto",
+        "productos",
+        "que",
+        "quiero",
+        "registrada",
+        "registradas",
+        "registrado",
+        "registrados",
+        "registraron",
+        "realizadas",
+        "realizados",
+        "realizaron",
+        "se",
+        "semana",
+        "septiembre",
+        "saber",
+        "son",
+        "total",
+        "trimestre",
+        "un",
+        "una",
+        "unas",
+        "unos",
+        "unidades",
+        "ultimos",
+        "ultimo",
+        "ultima",
+        "ultimas",
+        "vend",
+        "vende",
+        "venden",
+        "vendemos",
+        "vendida",
+        "vendidas",
+        "vendido",
+        "vendidos",
+        "vendio",
+        "vendieron",
+        "venta",
+        "ventas",
+        "ver",
+        "dime",
+        "quisiera",
+        "tipo",
+        "tipos",
+        "y",
+        "junio",
+    }
+)
+
+
+def _terminos_filtro_ventas(consulta: str) -> tuple[str, ...]:
+    return tuple(
+        palabra
+        for palabra in consulta.split()
+        if palabra not in _PALABRAS_IGNORADAS_VENTAS
+        and not palabra.isdigit()
+        and len(palabra) > 1
+    )
+
+
+def _buscar_productos_por_terminos(
+    terminos: tuple[str, ...], productos: list[dict[str, Any]]
+) -> tuple[dict[str, Any], ...]:
+    formas_terminos = [
+        _formas_termino_categoria(termino) for termino in terminos
+    ]
+    coincidencias = []
+    for producto in productos:
+        palabras_producto = set(
+            normalizar(
+                f"{producto['nombre']} {producto.get('categoria', '')}"
+            ).split()
+        )
+        if all(
+            any(
+                formas_termino.intersection(
+                    _formas_termino_categoria(palabra)
+                )
+                for palabra in palabras_producto
+            )
+            for formas_termino in formas_terminos
+        ):
+            coincidencias.append(producto)
+    return tuple(coincidencias)
+
+
+def _producto_mencionado_explicito(
+    consulta: str, productos: list[dict[str, Any]]
+) -> bool:
+    return any(
+        _frase_en_consulta(normalizar(producto["codigo"]), consulta)
+        or _frase_en_consulta(normalizar(producto["nombre"]), consulta)
+        for producto in productos
+    )
+
+
 def _buscar_marca(pregunta: str, productos: list[dict[str, Any]]) -> str | None:
     consulta = normalizar(pregunta)
     marcas = {
@@ -711,10 +883,14 @@ def detectar(
     consulta, corregidos = _normalizar_con_tolerancia(pregunta)
     clave = "productos_vendidos_stock_bajo_semana_anterior"
     if _coincide(consulta, *PATRONES_POR_INTENT[clave]):
+        cercano_a_cero = _coincide(
+            consulta,
+            r"\b(cercan[oa]s? a (0|cero)|cerca de (0|cero))\b",
+        )
         return DeteccionIntent(
             clave,
             terminos_corregidos=corregidos,
-            stock_minimo=0.0,
+            stock_minimo=-15.0 if cercano_a_cero else 0.0,
             stock_maximo=15.0,
         )
 
@@ -733,12 +909,29 @@ def detectar(
                 consulta,
                 r"\b(cercan[oa]s? a (0|cero)|cerca de (0|cero))\b",
             ):
-                minimo, maximo = 0.0, 15.0
+                minimo, maximo = -15.0, 15.0
         return DeteccionIntent(
             "productos_vendidos_stock_periodo",
             terminos_corregidos=corregidos,
             stock_minimo=minimo,
             stock_maximo=maximo,
+        )
+
+    terminos_filtro = _terminos_filtro_ventas(consulta)
+    if (
+        terminos_filtro
+        and _menciona_periodo(consulta)
+        and _coincide(consulta, r"\b(vend\w*|ventas?)\b")
+        and not _coincide(consulta, r"\b(mas|menos|top|ranking)\b")
+        and not _producto_mencionado_explicito(consulta, productos)
+    ):
+        return DeteccionIntent(
+            "productos_vendidos_periodo",
+            terminos_corregidos=corregidos,
+            productos=_buscar_productos_por_terminos(
+                terminos_filtro, productos
+            ),
+            filtro_producto=" ".join(terminos_filtro),
         )
 
     if (
@@ -778,7 +971,7 @@ def detectar(
     ):
         if _coincide(consulta, *PATRONES_POR_INTENT[clave]):
             if clave == "productos_stock_cercano_cero":
-                minimo, maximo = 0.0, 15.0
+                minimo, maximo = -15.0, 15.0
                 return DeteccionIntent(
                     clave,
                     terminos_corregidos=corregidos,

@@ -267,9 +267,22 @@ def _generar_excel_ranking_existencias(
     )
 
 
-def _generar_excel_productos_vendidos_stock_bajo() -> ArchivoExcelChat:
+def _generar_excel_productos_vendidos_stock_bajo(
+    pregunta: str,
+) -> ArchivoExcelChat:
+    deteccion = chat_dbisam.detectar(pregunta, [])
+    if (
+        deteccion is None
+        or deteccion.clave != chat_dbisam.INTENT_EXPORTACION_VENTAS_STOCK_BAJO
+        or deteccion.stock_minimo is None
+        or deteccion.stock_maximo is None
+    ):
+        raise ValueError("No se pudo resolver el rango de existencia del reporte.")
     resultado = (
-        chat_dbisam.obtener_productos_vendidos_stock_bajo_semana_anterior()
+        chat_dbisam.obtener_productos_vendidos_stock_bajo_semana_anterior(
+            stock_minimo=deteccion.stock_minimo,
+            stock_maximo=deteccion.stock_maximo,
+        )
     )
     libro = Workbook()
     hoja = libro.active
@@ -286,7 +299,10 @@ def _generar_excel_productos_vendidos_stock_bajo() -> ArchivoExcelChat:
         [
             "Código",
             "Producto",
-            "Existencia actual (0–15)",
+            (
+                "Existencia actual "
+                f"({resultado['stock_minimo']:g}–{resultado['stock_maximo']:g})"
+            ),
             "Unidades netas vendidas",
         ]
     )
@@ -493,7 +509,7 @@ def generar_excel(pregunta: str) -> ArchivoExcelChat:
     if intencion == "listar_productos":
         return _generar_excel_catalogo()
     if intencion == chat_dbisam.INTENT_EXPORTACION_VENTAS_STOCK_BAJO:
-        return _generar_excel_productos_vendidos_stock_bajo()
+        return _generar_excel_productos_vendidos_stock_bajo(pregunta)
     if intencion in chat_dbisam.INTENTS_EXPORTACION_CATALOGO_FILTRADO:
         return _generar_excel_catalogo_filtrado(pregunta)
     if intencion in {"producto_mas_stock", "producto_menos_stock"}:

@@ -141,14 +141,24 @@ def test_chat_muestra_origen_dbisam_y_sugerencias_de_la_copia(
         for pregunta in categoria["preguntas"]
     ]
     assert sugerencias == planas
-    assert len(sugerencias) == 18
+    assert len(sugerencias) == 21
     assert len(set(sugerencias)) == len(sugerencias)
     assert [categoria["nombre"] for categoria in esperadas] == [
         "Inventario",
         "Ventas",
         "Por producto",
     ]
-    assert all(len(categoria["preguntas"]) == 6 for categoria in esperadas)
+    assert [len(categoria["preguntas"]) for categoria in esperadas] == [
+        6,
+        9,
+        6,
+    ]
+    assert "¿Cuánto se vendió el pasado mes?" in sugerencias
+    assert "¿Cuánto se vendió los últimos 3 meses?" in sugerencias
+    assert (
+        "Necesito las ventas de tubos laminados del día 25/11/26"
+        in sugerencias
+    )
     assert html.count('class="chat__sugerencias-categoria"') == 3
     assert all(
         detectar(pregunta, datos_chat_dbisam["productos"])
@@ -208,3 +218,19 @@ def test_chat_js_solo_ofrece_excel_en_respuestas_exportables():
     assert 'mensaje.estadisticas_disponibles && preguntaAsociada' not in script
     assert "/api/v1/chat/estadisticas" not in script
     assert "Generar estadísticas" not in script
+
+
+def test_chat_cierra_sugerencias_al_seleccionar_y_enviar():
+    raiz = Path(__file__).resolve().parents[2]
+    script = (raiz / "app" / "static" / "js" / "chat.js").read_text(
+        encoding="utf-8"
+    )
+    seleccion = script.split(
+        'document.querySelectorAll("[data-chat-sugerencia]")', 1
+    )[1].split("async function iniciarChat()", 1)[0]
+    envio = script.split("async function enviarPregunta()", 1)[1].split(
+        "entrada.addEventListener", 1
+    )[0]
+
+    assert "establecerSugerenciasAbiertas(false)" in seleccion
+    assert "establecerSugerenciasAbiertas(false)" in envio

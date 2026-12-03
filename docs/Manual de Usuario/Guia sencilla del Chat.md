@@ -118,9 +118,34 @@ hubo la semana pasada?”, “Top 10 productos más vendidos en los últimos 7 d
 o “Lista los productos vendidos del 1 al 15 de mayo”. Se admiten hoy, ayer
 (también “día anterior”), anteayer, esta semana, la semana completa anterior,
 este mes, el mes anterior, fechas concretas y ventanas de últimos N días que
-incluyen hoy. Los días y semanas se interpretan con la hora de Caracas. Si una
-consulta de ventas no indica período, se usa este mes hasta hoy y el chat lo
-señala.
+incluyen hoy. Para consultar el mes anterior, también puedes decir “el pasado
+mes”. Las fechas numéricas aceptan día/mes/año con año de dos o cuatro
+cifras, por ejemplo, 27/11/26, “27 de noviembre de 26” o 27/11/2026.
+También se puede pedir el conteo de ventas de un mes por nombre y año, por
+ejemplo, “¿Cuántas ventas hubo el mes de noviembre de 2026?”.
+Para años de dos cifras, 00–69
+corresponde a 2000–2069 y 70–99 a 1970–1999. Los días y semanas se interpretan
+con la hora de Caracas. Si una consulta de ventas no indica período, se usa
+este mes hasta hoy y el chat lo señala.
+
+También puedes preguntar por “los últimos N meses”, por ejemplo, “¿Cuánto se
+vendió los últimos 3 meses?”. Es una ventana móvil que termina hoy y comienza
+en el mismo día del mes de hace N meses, ajustado al último día de ese mes si
+no contiene ese día. Se admiten de 1 a 120 meses.
+
+También puedes combinar fecha y existencia actual, por ejemplo: “Lista los
+productos vendidos el 27/11/26 cuya existencia sea cercana a cero”. “Cercana
+a cero” corresponde a existencias actuales de -15 a 15 unidades, inclusive;
+incluye negativos próximos a cero, pero no valores menores que -15. No
+reconstruye el stock que había en la fecha de venta.
+
+También puedes consultar las ventas de una familia o descripción, por ejemplo:
+“Necesito las ventas de tubos laminados del día 25/11/26”. El chat busca las
+referencias cuyo nombre o categoría coincida con los términos indicados, muestra
+hasta cinco referencias con sus unidades netas y permite descargar el detalle
+completo en Excel. Las fechas numéricas aceptan año de dos o cuatro cifras. Si
+no hay coincidencias en el catálogo, el chat lo indica en vez de mostrar las
+ventas generales del día.
 
 También puedes preguntar “¿Cuántas unidades se vendieron del código A-1 este
 año?” o “¿Cuántas unidades se vendieron de A-1 y B-2 este año?”. Para varios
@@ -128,12 +153,12 @@ productos, el resumen muestra las unidades netas en conjunto y el Excel ofrece
 el detalle por producto, incluso cuando alguno no tuvo ventas en el período.
 
 El chat puede listar productos por categoría y marca, existencias entre un
-rango y productos con existencia cercana a cero. Este último filtro usa de 0 a
-15 unidades, inclusive; solo incluye productos con existencia registrada. Para
-“agotados” solo cuenta una existencia registrada en cero. Si falta el registro,
-no se interpreta como existencia cero. La expresión genérica “stock bajo” no
-usa un mínimo supuesto. También puedes pedir un ranking, por ejemplo, “Lista
-los 10 productos con menos stock”; se excluyen productos sin existencia
+rango y productos con existencia cercana a cero. Este último filtro usa de -15
+a 15 unidades, inclusive; solo incluye productos con existencia registrada.
+Para “agotados” solo cuenta una existencia registrada en cero. Si falta el
+registro, no se interpreta como existencia cero. La expresión genérica “stock
+bajo” no usa un mínimo supuesto. También puedes pedir un ranking, por ejemplo,
+“Lista los 10 productos con menos stock”; se excluyen productos sin existencia
 registrada. Si pides más de cinco productos, el chat muestra un resumen y
 ofrece el Excel con la lista completa.
 

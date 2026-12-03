@@ -320,6 +320,40 @@ def test_filtra_existencias_cercanas_a_cero_sin_inferir_filas_ausentes(
     assert resultado["exportacion_disponible"] is True
 
 
+def test_filtro_de_existencia_cercana_a_cero_incluye_negativos(monkeypatch):
+    productos = [
+        {"codigo": codigo, "nombre": codigo, "stock": stock}
+        for codigo, stock in (
+            ("NEG-15", -15.0),
+            ("NEG-1", -1.0),
+            ("CERO", 0.0),
+            ("POS-15", 15.0),
+            ("NEG-16", -16.0),
+            ("POS-16", 16.0),
+            ("SIN-FILA", None),
+        )
+    ]
+    monkeypatch.setattr(
+        chat_dbisam,
+        "_cargar_datos",
+        lambda: {"productos": productos},
+    )
+    deteccion = chat_dbisam.detectar(
+        "¿Qué productos tienen existencia cercana a cero?",
+        productos,
+    )
+
+    assert deteccion is not None
+    assert (deteccion.stock_minimo, deteccion.stock_maximo) == (-15.0, 15.0)
+    resultado = chat_dbisam.obtener_productos_catalogo_filtrados(deteccion)
+    assert [producto["codigo"] for producto in resultado] == [
+        "NEG-15",
+        "NEG-1",
+        "CERO",
+        "POS-15",
+    ]
+
+
 def test_lista_categoria_usa_fi_categoria(datos_chat_dbisam):
     resultado = chat_dbisam.responder(
         "Dame los productos de la categoría herramientas"
@@ -345,8 +379,18 @@ def test_sugerencias_solo_usen_intents_y_entidades_de_la_copia(
         "Ventas",
         "Por producto",
     ]
-    assert all(len(categoria["preguntas"]) == 6 for categoria in categorias)
-    assert len(sugerencias) == 18
+    assert [len(categoria["preguntas"]) for categoria in categorias] == [
+        6,
+        9,
+        6,
+    ]
+    assert len(sugerencias) == 21
+    assert "¿Cuánto se vendió el pasado mes?" in sugerencias
+    assert "¿Cuánto se vendió los últimos 3 meses?" in sugerencias
+    assert (
+        "Necesito las ventas de tubos laminados del día 25/11/26"
+        in sugerencias
+    )
     assert all(
         detectar(pregunta, datos_chat_dbisam["productos"]) is not None
         for pregunta in sugerencias

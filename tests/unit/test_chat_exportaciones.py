@@ -244,21 +244,34 @@ def test_genera_xlsx_con_productos_vendidos_y_stock_bajo(monkeypatch):
     monkeypatch.setattr(
         chat_dbisam,
         "obtener_productos_vendidos_stock_bajo_semana_anterior",
-        lambda: {
+        lambda **_kwargs: {
             "desde": date(2026, 4, 6),
             "hasta": date(2026, 4, 12),
+            "stock_minimo": -15.0,
+            "stock_maximo": 15.0,
             "productos": [
                 {
                     "codigo": "P-1",
                     "nombre": '=HYPERLINK("https://example.invalid")',
-                    "existencia_actual": 0.0,
+                    "existencia_actual": -1.0,
                     "unidades_netas_vendidas": 3.0,
                 }
             ],
         },
     )
+    monkeypatch.setattr(
+        chat_dbisam,
+        "detectar",
+        lambda *_args: chat_dbisam.DeteccionIntent(
+            clave=chat_dbisam.INTENT_EXPORTACION_VENTAS_STOCK_BAJO,
+            stock_minimo=-15.0,
+            stock_maximo=15.0,
+        ),
+    )
 
-    archivo = chat_exportaciones.generar_excel("pregunta de exportación")
+    archivo = chat_exportaciones.generar_excel(
+        "Lista los productos vendidos la semana pasada con existencia cercana a cero"
+    )
     libro = load_workbook(BytesIO(archivo.contenido), data_only=False)
     hoja = libro["Ventas y stock bajo"]
 
@@ -270,7 +283,8 @@ def test_genera_xlsx_con_productos_vendidos_y_stock_bajo(monkeypatch):
     assert hoja["A5"].value == "P-1"
     assert hoja["B5"].value.startswith("=HYPERLINK")
     assert hoja["B5"].data_type == "s"
-    assert hoja["C5"].value == 0
+    assert hoja["C4"].value == "Existencia actual (-15–15)"
+    assert hoja["C5"].value == -1
     assert hoja["D5"].value == 3
     assert hoja.freeze_panes == "A5"
     assert hoja.auto_filter.ref == "A4:D5"

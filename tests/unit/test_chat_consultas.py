@@ -34,11 +34,19 @@ VARIANTES_INTENTS = (
     ("Ventas de hoy", "ventas_hoy"),
     ("¿Cuánto se vendió ayer?", "ventas_periodo"),
     ("¿Cuánto se vendió el día anterior?", "ventas_periodo"),
+    ("Ventas del día 25/11/26", "ventas_periodo"),
     ("¿Cuántas facturas hubo ayer?", "transacciones_periodo"),
+    (
+        "¿Cuántas ventas hubo EL MES DE NOVIEMBRE DE 2026?",
+        "transacciones_mes",
+    ),
+    ("¿Cuántas ventas hubo el mes pasado?", "transacciones_mes"),
     ("¿Cuántas unidades se vendieron del A-1 ayer?", "ventas_producto_periodo"),
     ("Lista los productos vendidos ayer", "productos_vendidos_periodo"),
     ("¿Cuántas facturas hubo hoy?", "transacciones_hoy"),
     ("¿Cuánto vendimos este mes?", "ventas_mes"),
+    ("¿Cuánto se vendió el pasado mes?", "ventas_mes"),
+    ("¿Cuánto se vendió los últimos 3 meses?", "ventas_periodo"),
     ("Total facturado del mes", "ventas_mes"),
     ("¿Cuántas transacciones este mes?", "transacciones_mes"),
     ("¿Cuál fue el producto más vendido?", "producto_mas_vendido"),
@@ -70,6 +78,14 @@ VARIANTES_INTENTS = (
     (
         "me puedes hacer una lista de todos los productos que se vendieron la semana pasada, cuya existencia sea cercana a 0?",
         "productos_vendidos_stock_bajo_semana_anterior",
+    ),
+    (
+        "Me puedes hacer una lista con los productos vendidos el 27/11/26 y cuya existencia sea igual o cercana a 0?",
+        "productos_vendidos_stock_periodo",
+    ),
+    (
+        "Lista los productos vendidos el 27 de noviembre de 26 con existencia cercana a cero",
+        "productos_vendidos_stock_periodo",
     ),
     ("Dame un resumen del inventario", "resumen_inventario"),
 )
@@ -108,6 +124,39 @@ def test_detecta_la_categoria_solicitada_en_consulta_de_stock(
     assert deteccion is not None
     assert deteccion.clave == "stock_categoria"
     assert deteccion.categoria == "tornillos"
+
+
+def test_detecta_ventas_de_grupo_de_productos_con_fecha_corta():
+    productos = [
+        {
+            "codigo": "TL-1",
+            "nombre": "Tubo laminado galvanizado 1",
+            "categoria": "Tubería",
+        },
+        {
+            "codigo": "TL-2",
+            "nombre": "Tubo laminado galvanizado 2",
+            "categoria": "Tubería",
+        },
+        {
+            "codigo": "PVC-1",
+            "nombre": "Tubo PVC 1",
+            "categoria": "Tubería",
+        },
+    ]
+
+    deteccion = detectar(
+        "NECESITO LAS VENTAS DE TUBOS LAMINADOS DEL DIA 25/11/26",
+        productos,
+    )
+
+    assert deteccion is not None
+    assert deteccion.clave == "productos_vendidos_periodo"
+    assert deteccion.filtro_producto == "tubos laminados"
+    assert [producto["codigo"] for producto in deteccion.productos] == [
+        "TL-1",
+        "TL-2",
+    ]
 
 
 def test_detecta_el_limite_del_ranking_solicitado(datos_chat_dbisam):

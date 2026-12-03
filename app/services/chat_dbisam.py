@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import re
+from calendar import monthrange
 from datetime import date, datetime, timedelta
 from functools import lru_cache
 from pathlib import Path
@@ -434,6 +435,13 @@ def rango_semana_completa_anterior(hoy: date | None = None) -> tuple[date, date]
     return desde, hasta
 
 
+def _expandir_anio_corto(anio: str) -> int:
+    valor = int(anio)
+    if len(anio) == 2:
+        return (2000 if valor <= 69 else 1900) + valor
+    return valor
+
+
 def _fecha_desde_partes(
     dia: str,
     mes: str,
@@ -441,7 +449,8 @@ def _fecha_desde_partes(
     hoy: date,
 ) -> date:
     numero_mes = _MESES[mes]
-    return date(int(anio or hoy.year), numero_mes, int(dia))
+    anio_resuelto = _expandir_anio_corto(anio) if anio else hoy.year
+    return date(anio_resuelto, numero_mes, int(dia))
 
 
 def _fechas_explicitas(pregunta: str, hoy: date) -> tuple[date, date] | None:
@@ -451,7 +460,10 @@ def _fechas_explicitas(pregunta: str, hoy: date) -> tuple[date, date] | None:
     orden = "ymd"
     if not coincidencias:
         coincidencias = list(
-            re.finditer(r"(?<!\d)(\d{1,2})[-/](\d{1,2})[-/](\d{4})(?!\d)", pregunta)
+            re.finditer(
+                r"(?<!\d)(\d{1,2})[-/](\d{1,2})[-/](\d{2}|\d{4})(?!\d)",
+                pregunta,
+            )
         )
         orden = "dmy"
     if coincidencias:
@@ -464,6 +476,12 @@ def _fechas_explicitas(pregunta: str, hoy: date) -> tuple[date, date] | None:
                     if orden == "ymd"
                     else (tercero, segundo, primero)
                 )
+                if orden == "dmy":
+                    partes = (
+                        str(_expandir_anio_corto(partes[0])),
+                        partes[1],
+                        partes[2],
+                    )
                 fechas.append(date(*(int(parte) for parte in partes)))
         except ValueError as exc:
             raise ConsultaPeriodoInvalida(
@@ -477,23 +495,30 @@ def _fechas_explicitas(pregunta: str, hoy: date) -> tuple[date, date] | None:
     meses = "|".join(_MESES)
     rango = re.search(
         rf"\b(?:del|desde el)?\s*(\d{{1,2}})\s+al\s+(\d{{1,2}})\s+"
-        rf"de\s+({meses})(?:\s+de\s+(\d{{4}}))?\b",
+        rf"de\s+({meses})(?:\s+de\s+(\d{{2}}|\d{{4}}))?\b",
         consulta,
     )
     if rango:
         try:
-            inicio = _fecha_desde_partes(rango.group(1), rango.group(3), rango.group(4), hoy)
-            fin = _fecha_desde_partes(rango.group(2), rango.group(3), rango.group(4), hoy)
+            inicio = _fecha_desde_partes(
+                rango.group(1), rango.group(3), rango.group(4), hoy
+            )
+            fin = _fecha_desde_partes(
+                rango.group(2), rango.group(3), rango.group(4), hoy
+            )
         except ValueError as exc:
             raise ConsultaPeriodoInvalida(
                 "El rango indicado contiene una fecha no válida."
             ) from exc
         return inicio, fin
 
-    exactas = list(re.finditer(
-        rf"\b(?:el\s+)?(\d{{1,2}})\s+de\s+({meses})(?:\s+de\s+(\d{{4}}))?\b",
-        consulta,
-    ))
+    exactas = list(
+        re.finditer(
+            rf"\b(?:el\s+)?(\d{{1,2}})\s+de\s+({meses})"
+            rf"(?:\s+de\s+(\d{{2}}|\d{{4}}))?\b",
+            consulta,
+        )
+    )
     if exactas:
         try:
             fechas = [
@@ -534,6 +559,36 @@ def _limite_dias(pregunta: str) -> int:
             f"{estadisticas_ventas.MAX_DIAS_RANGO} días."
         )
     return cantidad
+
+
+def _limite_meses(pregunta: str) -> int:
+    consulta = normalizar(pregunta)
+    numeros_en_texto = "|".join(
+        sorted(_NUMEROS_DIAS, key=len, reverse=True)
+    )
+    coincidencia = re.search(
+        rf"\bultimos?\s+(\d+|{numeros_en_texto})\s+meses?\b",
+        consulta,
+    )
+    if coincidencia is None:
+        raise ConsultaPeriodoInvalida(
+            "Indique cuántos meses desea consultar, por ejemplo: últimos 3 meses."
+        )
+    texto = coincidencia.group(1)
+    cantidad = int(texto) if texto.isdigit() else _NUMEROS_DIAS[texto]
+    if not 1 <= cantidad <= 120:
+        raise ConsultaPeriodoInvalida(
+            "El rango de consulta debe estar entre 1 y 120 meses."
+        )
+    return cantidad
+
+
+def _restar_meses(fecha: date, cantidad: int) -> date:
+    indice_mes = fecha.year * 12 + fecha.month - 1 - cantidad
+    anio, mes_cero_indexado = divmod(indice_mes, 12)
+    mes = mes_cero_indexado + 1
+    dia = min(fecha.day, monthrange(anio, mes)[1])
+    return date(anio, mes, dia)
 
 
 def exportacion_disponible(pregunta: str) -> bool:
@@ -598,6 +653,8 @@ def intencion_exportacion_excel(pregunta: str) -> str | None:
 
 def obtener_productos_vendidos_stock_bajo_semana_anterior(
     hoy: date | None = None,
+    stock_minimo: float = 0.0,
+    stock_maximo: float = 15.0,
 ) -> dict[str, Any]:
     """Cruza ventas netas de la semana completa anterior con stock actual."""
     from app.services import estadisticas_ventas
@@ -619,7 +676,7 @@ def obtener_productos_vendidos_stock_bajo_semana_anterior(
         unidades_vendidas = unidades_por_codigo.get(producto["codigo"])
         if (
             existencia is None
-            or not 0 <= existencia <= 15
+            or not stock_minimo <= existencia <= stock_maximo
             or unidades_vendidas is None
         ):
             continue
@@ -642,6 +699,8 @@ def obtener_productos_vendidos_stock_bajo_semana_anterior(
         "desde": desde,
         "hasta": hasta,
         "deposito": datos_inventario["deposito"],
+        "stock_minimo": stock_minimo,
+        "stock_maximo": stock_maximo,
         "productos": productos,
     }
 
@@ -664,13 +723,17 @@ def obtener_productos_vendidos_periodo(
     codigos_seleccionados = {
         producto["codigo"].casefold() for producto in deteccion.productos
     }
+    filtrar_por_producto = deteccion.filtro_producto is not None
     filtrar_stock = deteccion.clave == "productos_vendidos_stock_periodo"
     minimo = deteccion.stock_minimo if filtrar_stock else None
     maximo = deteccion.stock_maximo if filtrar_stock else None
     productos = []
     for producto in datos_inventario["productos"]:
         codigo = producto["codigo"].casefold()
-        if codigos_seleccionados and codigo not in codigos_seleccionados:
+        if (
+            (codigos_seleccionados or filtrar_por_producto)
+            and codigo not in codigos_seleccionados
+        ):
             continue
         unidades = unidades_por_codigo.get(codigo)
         existencia = producto["stock"]
@@ -678,6 +741,8 @@ def obtener_productos_vendidos_periodo(
             if not codigos_seleccionados:
                 continue
             unidades = 0.0
+        if filtrar_por_producto and unidades <= 0:
+            continue
         if not codigos_seleccionados and unidades <= 0:
             continue
         if filtrar_stock and (
@@ -742,12 +807,23 @@ def obtener_rango_periodo_ventas(
     if re.search(r"\b(semana pasada|semana anterior|ultima semana)\b", consulta):
         desde, hasta = rango_semana_completa_anterior(hoy)
         return desde, hasta, "la semana completa anterior"
-    if re.search(r"\b(mes pasado|mes anterior|mes previo)\b", consulta):
+    if re.search(
+        r"\b(mes pasado|mes anterior|mes previo|pasado mes)\b", consulta
+    ):
         ultimo_dia = hoy.replace(day=1) - timedelta(days=1)
         desde = ultimo_dia.replace(day=1)
         return desde, ultimo_dia, "el mes pasado"
     if re.search(r"\b(este mes|mes actual|mensual)\b", consulta):
         return hoy.replace(day=1), hoy, "este mes"
+    if re.search(r"\bultimos?\s+\d+\s+meses?\b", consulta) or re.search(
+        r"\bultimos?\s+(?:uno|una|dos|tres|cuatro|cinco|seis|siete|"
+        r"ocho|nueve|diez|quince|veinte|treinta|sesenta|noventa)"
+        r"\s+meses?\b",
+        consulta,
+    ):
+        cantidad = _limite_meses(pregunta)
+        desde = _restar_meses(hoy, cantidad)
+        return desde, hoy, f"los últimos {cantidad} meses"
     if re.search(r"\bultimos?\b", consulta):
         cantidad = _limite_dias(pregunta)
         desde = hoy - timedelta(days=cantidad - 1)
@@ -767,6 +843,30 @@ def obtener_rango_periodo_ventas(
         else:
             periodo = f"del {desde.isoformat()} al {hasta.isoformat()}"
         return desde, hasta, periodo
+
+    meses = "|".join(_MESES)
+    mes_explicito = re.search(
+        rf"\b(?:mes\s+de\s+)?({meses})\s+(?:de\s+)?(\d{{2}}|\d{{4}})\b",
+        consulta,
+    )
+    if mes_explicito is not None:
+        try:
+            anio = _expandir_anio_corto(mes_explicito.group(2))
+            numero_mes = _MESES[mes_explicito.group(1)]
+            desde = date(anio, numero_mes, 1)
+            hasta = date(
+                anio,
+                numero_mes,
+                monthrange(anio, numero_mes)[1],
+            )
+            from app.services import estadisticas_ventas
+
+            estadisticas_ventas.validar_rango(desde, hasta)
+        except ValueError as exc:
+            raise ConsultaPeriodoInvalida(
+                "El mes y año indicados no forman un período válido."
+            ) from exc
+        return desde, hasta, f"{mes_explicito.group(1)} de {anio}"
 
     if re.search(
         r"\b(semana|mes|ano|anos|trimestre|pasado|pasada|anterior|"
@@ -1293,7 +1393,51 @@ def responder(pregunta: str) -> dict[str, Any]:
                 desde = resultado["desde"]
                 hasta = resultado["hasta"]
                 periodo = f"{desde.isoformat()} a {hasta.isoformat()}"
-                if productos:
+                if deteccion.filtro_producto is not None:
+                    if not deteccion.productos:
+                        texto = (
+                            "No encontré productos del catálogo que coincidan "
+                            f"con “{deteccion.filtro_producto}”."
+                        )
+                    elif not productos:
+                        texto = (
+                            "No se registraron ventas netas positivas de "
+                            f"productos que coincidan con "
+                            f"“{deteccion.filtro_producto}” del {periodo}."
+                        )
+                    else:
+                        unidades_netas = sum(
+                            producto["unidades_netas_vendidas"]
+                            for producto in productos
+                        )
+                        cantidad_mostrada = min(5, len(productos))
+                        lineas = []
+                        for indice, producto in enumerate(
+                            productos[:cantidad_mostrada], start=1
+                        ):
+                            unidades = _unidades_netas_texto(
+                                producto["unidades_netas_vendidas"]
+                            )
+                            lineas.append(
+                                f"{indice}. {producto['nombre']} "
+                                f"({producto['codigo']}): {unidades}"
+                            )
+                        texto = (
+                            f"Encontré {len(productos)} referencias de "
+                            f"“{deteccion.filtro_producto}” con ventas netas "
+                            f"positivas del {periodo}: "
+                            f"{_unidades_netas_texto(unidades_netas)} en total.\n"
+                            + "\n".join(lineas)
+                        )
+                        if len(productos) > cantidad_mostrada:
+                            texto += (
+                                f"\nSe muestran {cantidad_mostrada} de "
+                                f"{len(productos)} referencias; puedes descargar "
+                                "el listado completo en Excel."
+                            )
+                        else:
+                            texto += " Puedes descargar el listado en Excel."
+                elif productos:
                     if deteccion.productos:
                         unidades_netas = sum(
                             producto["unidades_netas_vendidas"]
@@ -1335,7 +1479,20 @@ def responder(pregunta: str) -> dict[str, Any]:
                     )
                 exportacion_disponible = True
     elif deteccion and deteccion.clave == INTENT_EXPORTACION_VENTAS_STOCK_BAJO:
-        datos_lista = obtener_productos_vendidos_stock_bajo_semana_anterior()
+        stock_minimo = (
+            deteccion.stock_minimo
+            if deteccion.stock_minimo is not None
+            else 0.0
+        )
+        stock_maximo = (
+            deteccion.stock_maximo
+            if deteccion.stock_maximo is not None
+            else 15.0
+        )
+        datos_lista = obtener_productos_vendidos_stock_bajo_semana_anterior(
+            stock_minimo=stock_minimo,
+            stock_maximo=stock_maximo,
+        )
         cantidad = len(datos_lista["productos"])
         periodo = (
             f"{datos_lista['desde'].isoformat()} al "
@@ -1345,12 +1502,14 @@ def responder(pregunta: str) -> dict[str, Any]:
             texto = (
                 f"Encontré {cantidad} {_nombre_cantidad_productos(cantidad)} "
                 f"vendidos del {periodo} con "
-                "existencia actual entre 0 y 15 unidades."
+                f"existencia actual entre {_cantidad(stock_minimo)} y "
+                f"{_cantidad(stock_maximo)} unidades."
             )
         else:
             texto = (
                 f"No encontré productos vendidos del {periodo} con existencia "
-                "actual entre 0 y 15 unidades."
+                f"actual entre {_cantidad(stock_minimo)} y "
+                f"{_cantidad(stock_maximo)} unidades."
             )
         texto += (
             " Se excluyen productos sin fila de existencia; el inventario "
@@ -1399,6 +1558,9 @@ def preguntas_sugeridas() -> list[dict[str, Any]]:
                 "¿Cuántas facturas hubo ayer?",
                 "¿Cuánto se vendió este mes?",
                 "¿Cuántas ventas hubo este mes?",
+                "¿Cuánto se vendió el pasado mes?",
+                "¿Cuánto se vendió los últimos 3 meses?",
+                "Necesito las ventas de tubos laminados del día 25/11/26",
                 "Top 10 productos más vendidos en los últimos 7 días",
                 "Lista los productos vendidos la semana pasada",
             ],
