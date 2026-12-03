@@ -19,6 +19,7 @@
   var cursorNotificaciones = null;
   var cargandoNotificaciones = false;
   var marcandoLeidas = false;
+  var pendientesReposicion = 0;
   var refrescoPendiente = false;
   var eliminando = false;
   var alertaObjetivo = new URLSearchParams(window.location.search).get("alerta");
@@ -40,12 +41,12 @@
         "/api/v1/alertas-reposicion/notificaciones/leidas",
         { metodo: "PATCH" }
       );
-      await cargarPrimeraPagina();
       window.dispatchEvent(new CustomEvent("fipca:alertas-reposicion-leidas"));
     } catch (error) {
       if (error.message !== "Sesion expirada") {
         console.error("Error al marcar sugerencias como leídas:", error);
       }
+      actualizarBotonLeidas(pendientesReposicion);
     } finally {
       marcandoLeidas = false;
     }
@@ -388,7 +389,8 @@
       mostrarNotificaciones(datos.notificaciones);
       cursorNotificaciones = datos.siguiente_cursor;
       botonMas.hidden = cursorNotificaciones === null;
-      actualizarBotonLeidas(datos.pendientes);
+      pendientesReposicion = Number(datos.pendientes) || 0;
+      actualizarBotonLeidas(pendientesReposicion);
     } catch (error) {
       estadoLista.textContent =
         "No se pudieron cargar todas las sugerencias. Intente de nuevo.";
@@ -570,6 +572,10 @@
   }
   window.addEventListener(
     "fipca:alerta-reposicion-nueva",
+    cargarPrimeraPagina
+  );
+  window.addEventListener(
+    "fipca:alertas-reposicion-leidas",
     cargarPrimeraPagina
   );
   cargarConfiguracion();

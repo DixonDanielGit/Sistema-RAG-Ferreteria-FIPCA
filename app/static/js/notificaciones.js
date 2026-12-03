@@ -211,6 +211,25 @@
     }
   }
 
+  async function marcarReposicionLeidas() {
+    if (!leerReposicion || leerReposicion.disabled) return;
+    leerReposicion.disabled = true;
+    try {
+      await window.Fipca.pedir(
+        "/api/v1/alertas-reposicion/notificaciones/leidas",
+        { metodo: "PATCH" }
+      );
+      window.dispatchEvent(
+        new CustomEvent("fipca:alertas-reposicion-leidas")
+      );
+    } catch (error) {
+      if (error.message !== "Sesion expirada") {
+        await window.Fipca.aviso(null, error.message, "error");
+      }
+      actualizarContador();
+    }
+  }
+
   async function sincronizar() {
     if (!activa) return;
     sincronizarReposicion();
@@ -368,6 +387,9 @@
   });
 
   leerTodas.addEventListener("click", marcarTodasLeidas);
+  if (leerReposicion) {
+    leerReposicion.addEventListener("click", marcarReposicionLeidas);
+  }
 
   window.addEventListener(
     "fipca:alertas-reposicion-leidas",
