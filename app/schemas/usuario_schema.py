@@ -116,6 +116,23 @@ class UsuarioSalida(BaseModel):
     tiene_imagen: bool = False
 
 
+class AccesoAdministrativoActualizar(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    acceso: bool
+
+
+class AccesoAdministrativoUsuario(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: int
+    usuario: str
+    nombre: str
+    apellido: str
+    activo: bool
+    acceso: bool
+
+
 def validar_cedula(valor: str) -> str:
     limpio = valor.strip().upper()
     if not PATRON_CEDULA.fullmatch(limpio):

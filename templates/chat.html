@@ -308,7 +308,11 @@
             data-tour="chat-sugerencias"
           >
             {% for categoria in preguntas_sugeridas %}
-              <details class="chat__sugerencias-categoria">
+              <details
+                class="chat__sugerencias-categoria"
+                data-modo-preguntas="{{ 'administrativo' if categoria.nombre == 'Administrativa' else 'estandar' }}"
+                {% if categoria.nombre == 'Administrativa' %}hidden{% endif %}
+              >
                 <summary>
                   {{ categoria.nombre }}
                   <span>{{ categoria.preguntas | length }} ejemplos</span>
@@ -407,37 +411,65 @@
       data-tour="chat-redactor"
     >
       <label class="visually-hidden" for="entrada-chat">Escriba su consulta</label>
-      <div class="chat__fila">
-        <textarea
-          class="chat__entrada"
-          id="entrada-chat"
-          name="consulta"
-          rows="1"
-          maxlength="500"
-          placeholder="Escriba una consulta…"
-          autocomplete="off"
-          aria-describedby="ayuda-chat estado-chat contador-chat"
-        ></textarea>
+      <div
+        class="chat__fila-con-modo{% if dbisam_disponible and chat_puede_administrar %} chat__fila-con-modo--admin{% endif %}"
+      >
+        <div class="chat__fila">
+          <textarea
+            class="chat__entrada"
+            id="entrada-chat"
+            name="consulta"
+            rows="1"
+            maxlength="500"
+            placeholder="Escriba una consulta…"
+            autocomplete="off"
+            aria-describedby="ayuda-chat estado-chat contador-chat"
+          ></textarea>
+          <button
+            class="chat__enviar"
+            id="boton-enviar-chat"
+            type="button"
+            aria-label="Enviar consulta"
+            title="Enviar consulta"
+            disabled
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M12 19V5M5 12l7-7 7 7" />
+            </svg>
+          </button>
+        </div>
+        {% if dbisam_disponible and chat_puede_administrar %}
         <button
-          class="chat__enviar"
-          id="boton-enviar-chat"
+          class="chat__modo-administrativo-boton"
+          id="boton-modo-administrativo"
           type="button"
-          aria-label="Enviar consulta"
-          title="Enviar consulta"
-          disabled
+          aria-label="Activar Modo Administrativo"
+          aria-pressed="false"
+          title="Activar Modo Administrativo. Exporta ventas por fecha, mes o año."
+          data-tour="chat-modo-administrativo"
         >
           <svg
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"
-            stroke-width="2"
+            stroke-width="1.8"
             stroke-linecap="round"
             stroke-linejoin="round"
             aria-hidden="true"
           >
-            <path d="M12 19V5M5 12l7-7 7 7" />
+            <path d="M4 19V5m0 14h16" />
+            <path d="M8 15v-4m4 4V7m4 8V9m4 6v-3" />
           </svg>
         </button>
+        {% endif %}
       </div>
       <p class="chat__estado-no-conectado" id="estado-chat" role="status"
          aria-live="polite" aria-atomic="true" hidden></p>
@@ -459,5 +491,5 @@
 {% block scripts %}
 <script src="/static/vendor/chart.umd.min.js" defer></script>
 <script src="/static/js/graficas.js?v={{ version }}" defer></script>
-<script src="/static/js/chat.js?v={{ version }}&amp;rev=chat-exportacion-excel-2" defer></script>
+<script src="/static/js/chat.js?v={{ version }}&amp;rev=chat-admin-icon-2" defer></script>
 {% endblock %}

@@ -2776,12 +2776,68 @@ body.cuerpo-buscador main {
   background: color-mix(in srgb, var(--superficie) 92%, transparent);
 }
 
+.chat__fila-con-modo {
+  position: relative;
+  max-width: 780px;
+  margin: 0 auto;
+}
+
+.chat__modo-administrativo-boton {
+  position: absolute;
+  left: calc(100% + var(--esp-2));
+  bottom: 4px;
+  display: grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  flex: 0 0 44px;
+  padding: 0;
+  border: 1px solid var(--borde-fuerte);
+  border-radius: 50%;
+  background: var(--superficie);
+  color: var(--texto);
+  cursor: pointer;
+  transition:
+    background var(--transicion),
+    border-color var(--transicion),
+    color var(--transicion);
+}
+
+.chat__modo-administrativo-boton:hover {
+  background: var(--superficie-alt);
+}
+
+.chat__modo-administrativo-boton:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.chat__modo-administrativo-boton:focus-visible {
+  outline: 3px solid var(--anillo);
+  outline-offset: 2px;
+}
+
+.chat__modo-administrativo-boton--activo {
+  border-color: var(--accion-superficie);
+  background: var(--accion-superficie);
+  color: var(--accion-texto);
+}
+
+.chat__modo-administrativo-boton--activo:hover {
+  background: var(--accion-superficie-hover);
+}
+
+.chat__modo-administrativo-boton svg {
+  width: 20px;
+  height: 20px;
+}
+
 .chat__fila {
   display: flex;
   align-items: flex-end;
   gap: var(--esp-2);
-  max-width: 780px;
-  margin: 0 auto;
+  max-width: none;
+  margin: 0;
   padding: 4px;
   border: 1px solid var(--borde-fuerte);
   border-radius: var(--radio-md);
@@ -5099,6 +5155,28 @@ body.cuerpo-buscador main {
   .chat__sesiones {
     display: flex;
   }
+
+}
+
+@media (max-width: 1199px) {
+  .chat__fila-con-modo--admin {
+    display: flex;
+    align-items: flex-end;
+    gap: var(--esp-2);
+  }
+
+  .chat__fila-con-modo--admin .chat__fila,
+  .chat__fila-con-modo--admin .chat__entrada {
+    min-width: 0;
+  }
+
+  .chat__fila-con-modo--admin .chat__fila {
+    flex: 1 1 0;
+  }
+
+  .chat__fila-con-modo--admin .chat__modo-administrativo-boton {
+    position: static;
+  }
 }
 
 @media (min-width: 1200px) {
@@ -5839,6 +5917,45 @@ body.cuerpo-buscador main {
   padding: var(--esp-5) !important;
   color: var(--texto-suave);
   text-align: center;
+}
+
+.acceso-administrativo__estado {
+  min-height: 1.5rem;
+  margin: 0 0 var(--esp-3);
+  color: var(--texto-suave);
+  font-size: 0.88rem;
+}
+
+.acceso-administrativo__tabla-contenedor {
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+}
+
+.acceso-administrativo__tabla {
+  min-width: 600px;
+}
+
+.acceso-administrativo__control {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  gap: var(--esp-2);
+  cursor: pointer;
+}
+
+.acceso-administrativo__control input {
+  flex: 0 0 auto;
+  width: 1.15rem;
+  height: 1.15rem;
+  margin: 0;
+  border-color: var(--accion-borde);
+  cursor: inherit;
+}
+
+.acceso-administrativo__control input:focus-visible {
+  outline: 2px solid var(--anillo);
+  outline-offset: 3px;
 }
 
 .perfil-seccion {

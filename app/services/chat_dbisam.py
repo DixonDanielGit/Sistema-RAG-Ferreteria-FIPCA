@@ -54,6 +54,9 @@ _INTENTS_VENTAS = frozenset(
 INTENT_EXPORTACION_VENTAS_STOCK_BAJO = (
     "productos_vendidos_stock_bajo_semana_anterior"
 )
+INTENT_EXPORTACION_ADMIN_VENTAS_AYER = "ventas_ayer_administrativa"
+INTENT_EXPORTACION_ADMIN_VENTAS_PERIODO = "ventas_periodo_administrativa"
+PREGUNTA_ADMINISTRATIVA = "Dame una lista de productos que se vendieron ayer"
 INTENTS_EXPORTACION_CATALOGO_FILTRADO = frozenset(
     {
         "stock_agotado",
@@ -588,6 +591,34 @@ def _limite_meses(pregunta: str) -> int:
     return cantidad
 
 
+def _limite_anios(pregunta: str) -> int:
+    from app.services import estadisticas_ventas
+
+    consulta = normalizar(pregunta)
+    numeros_en_texto = "|".join(
+        numero for numero, valor in _NUMEROS_DIAS.items() if 1 <= valor <= 10
+    )
+    coincidencia = re.search(
+        rf"\bultimos?\s+(\d+|{numeros_en_texto})\s+anos?\b",
+        consulta,
+    )
+    if coincidencia is None:
+        raise ConsultaPeriodoInvalida(
+            "Indique cuántos años desea consultar, por ejemplo: últimos 3 años."
+        )
+    texto = coincidencia.group(1)
+    cantidad = int(texto) if texto.isdigit() else _NUMEROS_DIAS[texto]
+    if not 1 <= cantidad <= 10:
+        raise ConsultaPeriodoInvalida(
+            "El rango de consulta debe estar entre 1 y 10 años."
+        )
+    estadisticas_ventas.validar_rango(
+        _restar_anios(_fecha_actual_ventas(), cantidad),
+        _fecha_actual_ventas(),
+    )
+    return cantidad
+
+
 def _restar_meses(fecha: date, cantidad: int) -> date:
     indice_mes = fecha.year * 12 + fecha.month - 1 - cantidad
     anio, mes_cero_indexado = divmod(indice_mes, 12)
@@ -596,11 +627,23 @@ def _restar_meses(fecha: date, cantidad: int) -> date:
     return date(anio, mes, dia)
 
 
+def _restar_anios(fecha: date, cantidad: int) -> date:
+    anio = fecha.year - cantidad
+    dia = min(fecha.day, monthrange(anio, fecha.month)[1])
+    return date(anio, fecha.month, dia)
+
+
 def exportacion_disponible(pregunta: str) -> bool:
     return intencion_exportacion_excel(pregunta) is not None
 
 
+def es_pregunta_administrativa(pregunta: str) -> bool:
+    return normalizar(pregunta) == normalizar(PREGUNTA_ADMINISTRATIVA)
+
+
 def intencion_exportacion_excel(pregunta: str) -> str | None:
+    if es_pregunta_administrativa(pregunta):
+        return INTENT_EXPORTACION_ADMIN_VENTAS_AYER
     productos = _cargar_datos()["productos"]
     deteccion = detectar(pregunta, productos)
     if deteccion is None:
@@ -806,6 +849,17 @@ def obtener_rango_periodo_ventas(
         return fecha, fecha, periodo
     if re.search(r"\b(este ano|ano actual|ano en curso)\b", consulta):
         return date(hoy.year, 1, 1), hoy, "este año"
+    if re.search(r"\b(ano pasado|ano anterior|ano previo)\b", consulta):
+        anio = hoy.year - 1
+        return date(anio, 1, 1), date(anio, 12, 31), "el año pasado"
+    if re.search(r"\bultimos?\s+\d+\s+anos?\b", consulta) or re.search(
+        r"\bultimos?\s+(?:uno|una|dos|tres|cuatro|cinco|seis|siete|"
+        r"ocho|nueve|diez)\s+anos?\b",
+        consulta,
+    ):
+        cantidad = _limite_anios(pregunta)
+        desde = _restar_anios(hoy, cantidad)
+        return desde, hoy, f"los últimos {cantidad} años"
     if re.search(r"\b(esta semana|semana actual)\b", consulta):
         desde = hoy - timedelta(days=hoy.weekday())
         return desde, hoy, "esta semana"
@@ -873,6 +927,35 @@ def obtener_rango_periodo_ventas(
             ) from exc
         return desde, hasta, f"{mes_explicito.group(1)} de {anio}"
 
+    mes_sin_anio = re.search(
+        rf"\b(?:mes\s+de|en|de|durante)\s+({meses})\b",
+        consulta,
+    )
+    if mes_sin_anio is not None:
+        numero_mes = _MESES[mes_sin_anio.group(1)]
+        anio = hoy.year if numero_mes <= hoy.month else hoy.year - 1
+        desde = date(anio, numero_mes, 1)
+        hasta = date(anio, numero_mes, monthrange(anio, numero_mes)[1])
+        return desde, hasta, f"{mes_sin_anio.group(1)} de {anio}"
+
+    anio_explicito = re.search(
+        r"\b(?:ano\s+(?:de\s+)?)?((?:19|20)\d{2})\b",
+        consulta,
+    )
+    if anio_explicito is not None:
+        anio = int(anio_explicito.group(1))
+        try:
+            desde = date(anio, 1, 1)
+            hasta = date(anio, 12, 31)
+            from app.services import estadisticas_ventas
+
+            estadisticas_ventas.validar_rango(desde, hasta)
+        except ValueError as exc:
+            raise ConsultaPeriodoInvalida(
+                "El año indicado no forma un período válido."
+            ) from exc
+        return desde, hasta, f"el año {anio}"
+
     if re.search(
         r"\b(semana|mes|ano|anos|trimestre|pasado|pasada|anterior|"
         r"desde|hasta|entre|hace)\b",
@@ -885,6 +968,67 @@ def obtener_rango_periodo_ventas(
 
     desde = hoy.replace(day=1)
     return desde, hoy, "este mes"
+
+
+def obtener_rango_ventas_administrativas(
+    pregunta: str,
+) -> tuple[date, date, str] | None:
+    if es_pregunta_administrativa(pregunta):
+        fecha_ayer = _fecha_actual_ventas() - timedelta(days=1)
+        return fecha_ayer, fecha_ayer, "ayer"
+
+    deteccion = detectar(pregunta, _cargar_datos()["productos"])
+    if deteccion is None or deteccion.clave != "productos_vendidos_periodo":
+        return None
+    return obtener_rango_periodo_ventas(deteccion, pregunta)
+
+
+def responder_ventas_administrativas(pregunta: str) -> dict[str, Any]:
+    try:
+        rango = obtener_rango_ventas_administrativas(pregunta)
+    except ConsultaPeriodoInvalida as exc:
+        return {
+            "intencion": "ventas_periodo_administrativa_invalido",
+            "respuesta": str(exc),
+            "fuente": ETIQUETA_FUENTE,
+            "estadisticas_disponibles": False,
+            "exportacion_disponible": False,
+        }
+    if rango is None:
+        return {
+            "intencion": "ventas_periodo_administrativa_no_reconocido",
+            "respuesta": (
+                "No pude interpretar el período. Prueba con una fecha "
+                "como 30/11/2026, un mes como noviembre 2026, "
+                "«últimos 3 meses», «este año», «año pasado» o "
+                "«últimos 3 años»."
+            ),
+            "fuente": ETIQUETA_FUENTE,
+            "estadisticas_disponibles": False,
+            "exportacion_disponible": False,
+        }
+
+    desde, hasta, periodo = rango
+    fecha_texto = (
+        desde.isoformat()
+        if desde == hasta
+        else f"{desde.isoformat()} a {hasta.isoformat()}"
+    )
+    intencion = (
+        INTENT_EXPORTACION_ADMIN_VENTAS_AYER
+        if es_pregunta_administrativa(pregunta)
+        else INTENT_EXPORTACION_ADMIN_VENTAS_PERIODO
+    )
+    return {
+        "intencion": intencion,
+        "respuesta": (
+            f"He preparado la lista de productos vendidos durante {periodo} "
+            f"({fecha_texto}). Descárgala con el botón «Descargar Excel»."
+        ),
+        "fuente": ETIQUETA_FUENTE,
+        "estadisticas_disponibles": False,
+        "exportacion_disponible": True,
+    }
 
 
 def es_intent_ventas(deteccion: DeteccionIntent | None) -> bool:
@@ -1346,6 +1490,8 @@ def _responder_intent(
 
 
 def _datos_consultados(intencion: str) -> str:
+    if intencion == INTENT_EXPORTACION_ADMIN_VENTAS_AYER:
+        return "ventas por línea del día anterior y existencias actuales"
     if intencion in _INTENTS_VENTAS or intencion in INTENTS_EXPORTACION_VENTAS_LISTA:
         if intencion == "productos_vendidos_stock_periodo":
             return "ventas del período y existencias actuales"
@@ -1358,6 +1504,21 @@ def _datos_consultados(intencion: str) -> str:
 def responder(pregunta: str) -> dict[str, Any]:
     """Clasifica una consulta y responde solo con datos de la copia DBISAM."""
     datos = _cargar_datos()
+    if es_pregunta_administrativa(pregunta):
+        fecha_ayer = _fecha_actual_ventas() - timedelta(days=1)
+        return {
+            "intencion": INTENT_EXPORTACION_ADMIN_VENTAS_AYER,
+            "respuesta": (
+                "He preparado la lista de productos vendidos el "
+                f"{fecha_ayer.isoformat()}. Descárgala con el botón "
+                "«Descargar Excel»."
+                f"\n\nDatos consultados: "
+                f"{_datos_consultados(INTENT_EXPORTACION_ADMIN_VENTAS_AYER)}."
+            ),
+            "fuente": ETIQUETA_FUENTE,
+            "estadisticas_disponibles": False,
+            "exportacion_disponible": True,
+        }
     deteccion = detectar(pregunta, datos["productos"])
     fuente = ETIQUETA_FUENTE
     if deteccion is None:
@@ -1549,13 +1710,15 @@ def responder(pregunta: str) -> dict[str, Any]:
     }
 
 
-def preguntas_sugeridas() -> list[dict[str, Any]]:
+def preguntas_sugeridas(
+    *, incluir_administrativa: bool = False
+) -> list[dict[str, Any]]:
     """Agrupa sugerencias compatibles con el catálogo y los intents disponibles."""
     productos = _cargar_datos()["productos"]
     con_existencia = _productos_con_existencia(productos)
     con_existencia.sort(key=lambda producto: producto["codigo"])
     producto = con_existencia[0] if con_existencia else productos[0]
-    return [
+    categorias = [
         {
             "nombre": "Inventario",
             "preguntas": [
@@ -1593,3 +1756,19 @@ def preguntas_sugeridas() -> list[dict[str, Any]]:
             ],
         },
     ]
+    if incluir_administrativa:
+        categorias.append(
+            {
+                "nombre": "Administrativa",
+                "preguntas": [
+                    PREGUNTA_ADMINISTRATIVA,
+                    "Dame una lista de productos que se vendieron hoy",
+                    "Dame una lista de productos que se vendieron esta semana",
+                    "Dame una lista de productos que se vendieron este mes",
+                    "Dame una lista de productos que se vendieron el mes pasado",
+                    "Dame una lista de productos que se vendieron los últimos 3 meses",
+                    "Dame una lista de productos que se vendieron el año pasado",
+                ],
+            }
+        )
+    return categorias

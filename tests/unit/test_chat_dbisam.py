@@ -1,3 +1,5 @@
+from datetime import date
+
 import pytest
 
 from app.services import chat_dbisam
@@ -403,6 +405,59 @@ def test_sugerencias_solo_usen_intents_y_entidades_de_la_copia(
             chat_dbisam.permite_estadisticas(deteccion)
             or chat_dbisam.exportacion_disponible(pregunta)
         )
+
+
+def test_categoria_administrativa_solo_se_agrega_bajo_solicitud(
+    datos_chat_dbisam, monkeypatch
+):
+    monkeypatch.setattr(
+        chat_dbisam,
+        "_fecha_actual_ventas",
+        lambda: date(2026, 12, 5),
+    )
+    sugerencias = chat_dbisam.preguntas_sugeridas(
+        incluir_administrativa=True
+    )
+
+    assert sugerencias[-1] == {
+        "nombre": "Administrativa",
+        "preguntas": [
+            "Dame una lista de productos que se vendieron ayer",
+            "Dame una lista de productos que se vendieron hoy",
+            "Dame una lista de productos que se vendieron esta semana",
+            "Dame una lista de productos que se vendieron este mes",
+            "Dame una lista de productos que se vendieron el mes pasado",
+            "Dame una lista de productos que se vendieron los últimos 3 meses",
+            "Dame una lista de productos que se vendieron el año pasado",
+        ],
+    }
+    for pregunta in sugerencias[-1]["preguntas"]:
+        assert chat_dbisam.intencion_exportacion_excel(pregunta) is not None
+        assert (
+            chat_dbisam.obtener_rango_ventas_administrativas(pregunta)
+            is not None
+        )
+
+
+def test_respuesta_administrativa_ofrece_excel_para_ayer(
+    datos_chat_dbisam, monkeypatch
+):
+    monkeypatch.setattr(
+        chat_dbisam,
+        "_fecha_actual_ventas",
+        lambda: date(2026, 12, 5),
+    )
+
+    resultado = chat_dbisam.responder(
+        "Dame una lista de productos que se vendieron ayer"
+    )
+
+    assert resultado["intencion"] == (
+        chat_dbisam.INTENT_EXPORTACION_ADMIN_VENTAS_AYER
+    )
+    assert "2026-12-04" in resultado["respuesta"]
+    assert "Descargar Excel" in resultado["respuesta"]
+    assert resultado["exportacion_disponible"] is True
 
 
 def test_falla_explicito_si_no_esta_montada_la_copia(monkeypatch, tmp_path):

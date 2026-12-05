@@ -161,6 +161,179 @@ def test_calcula_ventas_del_rango_y_excluye_anulaciones_y_cabeceras_vacias(
     ]
 
 
+def test_obtiene_lineas_del_dia_con_stock_y_precios_sin_incluir_anuladas(
+    monkeypatch, tmp_path
+):
+    (tmp_path / "Anulaciones").mkdir()
+    tablas = {
+        "SOperacionInv.dat": [
+            {
+                "FTI_AUTOINCREMENT": 1,
+                "FTI_DOCUMENTO": "F-1",
+                "FTI_TIPO": 11,
+                "FTI_STATUS": 1,
+                "FTI_VISIBLE": True,
+            },
+            {
+                "FTI_AUTOINCREMENT": 2,
+                "FTI_DOCUMENTO": "F-2",
+                "FTI_TIPO": 11,
+                "FTI_STATUS": 1,
+                "FTI_VISIBLE": True,
+            },
+            {
+                "FTI_AUTOINCREMENT": 3,
+                "FTI_DOCUMENTO": "F-3",
+                "FTI_TIPO": 11,
+                "FTI_STATUS": 1,
+                "FTI_VISIBLE": True,
+            },
+        ],
+        "SDetalleVenta.dat": [
+            {
+                "FDI_OPERACION_AUTOINCREMENT": 1,
+                "FDI_DOCUMENTO": "F-1",
+                "FDI_TIPOOPERACION": 11,
+                "FDI_STATUS": 1,
+                "FDI_CODIGO": "A-1",
+                "FDI_CANTIDAD": 2.0,
+                "FDI_FECHAOPERACION": date(2026, 12, 4),
+                "FDI_PRECIOSINDESCUENTO": 80.0,
+                "FDI_PRECIOCONDESCUENTO": 80.0,
+            },
+            {
+                "FDI_OPERACION_AUTOINCREMENT": 2,
+                "FDI_DOCUMENTO": "F-2",
+                "FDI_TIPOOPERACION": 11,
+                "FDI_STATUS": 1,
+                "FDI_CODIGO": "A-1",
+                "FDI_CANTIDAD": 5.0,
+                "FDI_FECHAOPERACION": date(2026, 12, 4),
+                "FDI_PRECIOSINDESCUENTO": 100.0,
+                "FDI_PRECIOCONDESCUENTO": 70.0,
+            },
+            {
+                "FDI_OPERACION_AUTOINCREMENT": 3,
+                "FDI_DOCUMENTO": "F-3",
+                "FDI_TIPOOPERACION": 11,
+                "FDI_STATUS": 1,
+                "FDI_CODIGO": "A-1",
+                "FDI_CANTIDAD": 3.0,
+                "FDI_FECHAOPERACION": date(2026, 12, 3),
+                "FDI_PRECIOSINDESCUENTO": 100.0,
+                "FDI_PRECIOCONDESCUENTO": 90.0,
+            },
+        ],
+        "a2InvCostosPrecios.dat": [
+            {
+                "FIC_CODEITEM": "A-1",
+                "FIC_P01PRECIOSINIMPUESTO": 100.0,
+            }
+        ],
+        "Anulaciones": [{"FTI_AUTOINCREMENT": 2, "FTI_TIPO": 11}],
+    }
+
+    def leer_tabla(ruta, _campos):
+        if ruta.parent.name == "Anulaciones":
+            return tablas["Anulaciones"]
+        return tablas[ruta.name]
+
+    monkeypatch.setattr(estadisticas_ventas, "RUTA_DBISAM", tmp_path)
+    monkeypatch.setattr(estadisticas_ventas, "leer_tabla_dbisam", leer_tabla)
+    monkeypatch.setattr(
+        chat_dbisam,
+        "obtener_catalogo_actual",
+        lambda: {
+            "productos": [
+                {
+                    "codigo": "A-1",
+                    "nombre": "Martillo",
+                    "stock": 7.0,
+                }
+            ]
+        },
+    )
+
+    ventas = estadisticas_ventas.obtener_ventas_detalladas_fecha(
+        date(2026, 12, 4)
+    )
+
+    assert ventas == [
+        {
+            "codigo": "A-1",
+            "nombre": "Martillo",
+            "cantidad_vendida": 2.0,
+            "cantidad_actual": 7.0,
+            "precio_venta": 100.0,
+            "precio_final": 80.0,
+            "porcentaje_descuento": 0.2,
+        }
+    ]
+    tablas["SDetalleVenta.dat"].append(
+        {
+            "FDI_OPERACION_AUTOINCREMENT": 1,
+            "FDI_DOCUMENTO": "F-1",
+            "FDI_TIPOOPERACION": 11,
+            "FDI_STATUS": 1,
+            "FDI_CODIGO": "A-1",
+            "FDI_CANTIDAD": 1.0,
+            "FDI_FECHAOPERACION": date(2026, 12, 4),
+            "FDI_PRECIOSINDESCUENTO": 100.0,
+            "FDI_PRECIOCONDESCUENTO": 110.0,
+        }
+    )
+    ventas_con_precio_superior = estadisticas_ventas.obtener_ventas_detalladas_fecha(
+        date(2026, 12, 4)
+    )
+    assert ventas_con_precio_superior[1]["porcentaje_descuento"] == pytest.approx(
+        -0.1
+    )
+
+    tablas["a2InvCostosPrecios.dat"][0]["FIC_P01PRECIOSINIMPUESTO"] = 0.0
+    ventas_sin_pvp = estadisticas_ventas.obtener_ventas_detalladas_fecha(
+        date(2026, 12, 4)
+    )
+    assert ventas_sin_pvp[0]["precio_venta"] is None
+    assert ventas_sin_pvp[0]["porcentaje_descuento"] is None
+
+    ventas_periodo = estadisticas_ventas.obtener_ventas_detalladas_periodo(
+        date(2026, 12, 3),
+        date(2026, 12, 4),
+    )
+    assert sorted(venta["cantidad_vendida"] for venta in ventas_periodo) == [
+        1.0,
+        2.0,
+        3.0,
+    ]
+
+
+def test_ventas_detalladas_falla_si_hay_varios_depositos(monkeypatch, tmp_path):
+    (tmp_path / "Anulaciones").mkdir()
+    monkeypatch.setattr(estadisticas_ventas, "RUTA_DBISAM", tmp_path)
+    monkeypatch.setattr(
+        estadisticas_ventas,
+        "leer_tabla_dbisam",
+        lambda *_args: [],
+    )
+
+    def varios_depositos():
+        raise chat_dbisam.FuenteDBISAMNoDisponible(
+            "La copia DBISAM contiene varios depósitos."
+        )
+
+    monkeypatch.setattr(
+        chat_dbisam, "obtener_catalogo_actual", varios_depositos
+    )
+
+    with pytest.raises(
+        chat_dbisam.FuenteDBISAMNoDisponible,
+        match="varios depósitos",
+    ):
+        estadisticas_ventas.obtener_ventas_detalladas_fecha(
+            date(2026, 12, 4)
+        )
+
+
 def test_incluye_unidades_por_todo_el_catalogo_solo_si_se_solicitan(
     fuentes_ventas,
 ):

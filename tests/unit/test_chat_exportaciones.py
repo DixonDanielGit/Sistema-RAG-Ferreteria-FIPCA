@@ -253,6 +253,127 @@ def test_genera_xlsx_de_productos_vendidos_en_periodo(
     }
 
 
+def test_genera_excel_administrativo_con_columnas_exactas_y_filas_por_linea(
+    monkeypatch,
+):
+    monkeypatch.setattr(
+        chat_dbisam,
+        "_fecha_actual_ventas",
+        lambda: date(2026, 12, 5),
+    )
+    monkeypatch.setattr(
+        estadisticas_ventas,
+        "obtener_ventas_detalladas_periodo",
+        lambda desde, hasta: [
+            {
+                "codigo": "A-1",
+                "nombre": '=HYPERLINK("https://example.invalid")',
+                "cantidad_vendida": 2.0,
+                "cantidad_actual": 7.0,
+                "precio_venta": 100.0,
+                "precio_final": 80.0,
+                "porcentaje_descuento": 0.2,
+            },
+            {
+                "codigo": "A-1",
+                "nombre": "Martillo",
+                "cantidad_vendida": 1.0,
+                "cantidad_actual": 7.0,
+                "precio_venta": None,
+                "precio_final": 95.0,
+                "porcentaje_descuento": None,
+            },
+        ],
+    )
+
+    archivo = chat_exportaciones.generar_excel(
+        "Dame una lista de productos que se vendieron ayer"
+    )
+    hoja = load_workbook(BytesIO(archivo.contenido), data_only=False)[
+        "Ventas de ayer"
+    ]
+
+    assert archivo.desde == date(2026, 12, 4)
+    assert archivo.hasta == date(2026, 12, 4)
+    assert archivo.filas == 2
+    assert [hoja.cell(1, columna).value for columna in range(1, 8)] == [
+        "Código",
+        "Nombre",
+        "Cantidad vendida",
+        "Cantidad actual",
+        "Precio de Venta",
+        "Precio Final",
+        "Porcentaje de descuento",
+    ]
+    assert [hoja.cell(2, columna).value for columna in range(1, 8)] == [
+        "A-1",
+        '=HYPERLINK("https://example.invalid")',
+        2,
+        7,
+        100,
+        80,
+        0.2,
+    ]
+    assert hoja["B2"].data_type == "s"
+    assert hoja["G2"].number_format == "0.00%"
+    assert hoja["E3"].value == "N/A"
+    assert hoja["G3"].value == "N/A"
+
+
+def test_genera_excel_administrativo_para_fecha_explicita(monkeypatch):
+    desde = date(2026, 11, 30)
+    monkeypatch.setattr(
+        chat_dbisam,
+        "obtener_rango_ventas_administrativas",
+        lambda _pregunta: (desde, desde, "el 2026-11-30"),
+    )
+    llamada = {}
+
+    def obtener_ventas(rango_desde, rango_hasta):
+        llamada.update(desde=rango_desde, hasta=rango_hasta)
+        return [
+            {
+                "codigo": "A-1",
+                "nombre": "Martillo",
+                "cantidad_vendida": 2.0,
+                "cantidad_actual": 7.0,
+                "precio_venta": 100.0,
+                "precio_final": 80.0,
+                "porcentaje_descuento": 0.2,
+            }
+        ]
+
+    monkeypatch.setattr(
+        estadisticas_ventas,
+        "obtener_ventas_detalladas_periodo",
+        obtener_ventas,
+    )
+    pregunta = "Dame una lista de productos que se vendieron el 30/11/26"
+
+    archivo = chat_exportaciones.generar_excel(
+        pregunta,
+        modo_administrativo=True,
+    )
+    hoja = load_workbook(BytesIO(archivo.contenido), data_only=False).active
+
+    assert llamada == {"desde": desde, "hasta": desde}
+    assert archivo.nombre.endswith("2026-11-30.xlsx")
+    assert archivo.desde == desde
+    assert archivo.hasta == desde
+    assert archivo.intencion == (
+        chat_dbisam.INTENT_EXPORTACION_ADMIN_VENTAS_PERIODO
+    )
+    assert [hoja.cell(1, columna).value for columna in range(1, 8)] == [
+        "Código",
+        "Nombre",
+        "Cantidad vendida",
+        "Cantidad actual",
+        "Precio de Venta",
+        "Precio Final",
+        "Porcentaje de descuento",
+    ]
+
+
 def test_genera_xlsx_solo_con_productos_solicitados_y_unidades_cero(
     monkeypatch, datos_chat_dbisam
 ):

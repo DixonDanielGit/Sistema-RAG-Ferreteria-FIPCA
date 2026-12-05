@@ -218,10 +218,14 @@ def chat(request: Request) -> HTMLResponse:
         "chat_fuente": chat_dbisam.ETIQUETA_FUENTE,
         "chat_error_fuente": None,
         "preguntas_sugeridas": [],
+        "chat_puede_administrar": False,
     }
     try:
-        contexto_chat["preguntas_sugeridas"] = (
-            chat_dbisam.preguntas_sugeridas()
+        contexto_chat["chat_puede_administrar"] = (
+            deps.puede_acceder_administrativa(usuario)
+        )
+        contexto_chat["preguntas_sugeridas"] = chat_dbisam.preguntas_sugeridas(
+            incluir_administrativa=contexto_chat["chat_puede_administrar"]
         )
         contexto_chat["dbisam_disponible"] = True
     except chat_dbisam.FuenteDBISAMNoDisponible as exc:
@@ -285,9 +289,23 @@ def usuarios(request: Request) -> HTMLResponse:
     cambio = _redirigir_por_cambio_obligatorio(usuario)
     if cambio is not None:
         return cambio
-    if "usuarios:gestionar" not in usuario.get("permisos", []):
+    puede_gestionar_usuarios = (
+        "usuarios:gestionar" in usuario.get("permisos", [])
+    )
+    puede_administrar_acceso = deps.es_cuenta_admin(usuario)
+    if not puede_gestionar_usuarios and not puede_administrar_acceso:
         return _redirigir("/dashboard")
-    return _html(request, "usuarios.html", _contexto(request, usuario))
+    return _html(
+        request,
+        "usuarios.html",
+        {
+            **_contexto(request, usuario),
+            "puede_gestionar_usuarios": puede_gestionar_usuarios,
+            "puede_administrar_acceso_administrativo": (
+                puede_administrar_acceso
+            ),
+        },
+    )
 
 
 @router.get("/roles", response_class=HTMLResponse, summary="Gestion de roles")

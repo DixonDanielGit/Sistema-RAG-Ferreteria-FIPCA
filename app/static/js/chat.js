@@ -3,6 +3,9 @@
 
   var compositor = document.getElementById("compositor-chat");
   var entrada = document.getElementById("entrada-chat");
+  var botonModoAdministrativo = document.getElementById(
+    "boton-modo-administrativo"
+  );
   var botonEnviar = document.getElementById("boton-enviar-chat");
   var estado = document.getElementById("estado-chat");
   var contador = document.getElementById("contador-chat");
@@ -62,6 +65,8 @@
   var eliminandoMensajesSeleccionados = false;
   var vaciandoMensajes = false;
   var seleccionandoMensajes = false;
+  var modoAdministrativoActivo = false;
+  var errorAlRestaurarModoAdministrativo = false;
   var mensajesSeleccionados = Object.create(null);
   var temporizadoresCopiar = new WeakMap();
   var conversacionesHistorial = [];
@@ -84,13 +89,95 @@
     estado.classList.toggle("fipca-campo__error", Boolean(esError));
   }
 
+  function leerModoAdministrativoGuardado() {
+    if (!botonModoAdministrativo) return false;
+    try {
+      return (
+        window.sessionStorage.getItem("fipca-chat-modo-administrativo") ===
+        "true"
+      );
+    } catch (error) {
+      errorAlRestaurarModoAdministrativo = true;
+      return false;
+    }
+  }
+
+  function guardarModoAdministrativo(activo) {
+    try {
+      if (activo) {
+        window.sessionStorage.setItem(
+          "fipca-chat-modo-administrativo",
+          "true"
+        );
+      } else {
+        window.sessionStorage.removeItem("fipca-chat-modo-administrativo");
+      }
+    } catch (error) {
+      mostrarEstadoMensaje(
+        "No se pudo guardar el modo Administrativo; el cambio no se " +
+          "mantendrá al recargar.",
+        true
+      );
+    }
+  }
+
   function actualizarEntrada() {
     botonEnviar.disabled = !entrada.value.trim() || enviando;
+    if (botonModoAdministrativo) {
+      botonModoAdministrativo.disabled = enviando;
+    }
     contador.textContent = entrada.value.length + " / 500";
     mostrarEstadoMensaje("", false);
     entrada.style.height = "auto";
     entrada.style.height = Math.min(entrada.scrollHeight, 150) + "px";
     actualizarPosicionControlesFlotantes();
+  }
+
+  function establecerModoAdministrativo(activo) {
+    modoAdministrativoActivo = activo;
+    if (botonModoAdministrativo) {
+      var descripcion = activo
+        ? "Desactivar Modo Administrativo. Las sugerencias y consultas se limitarán a Administración."
+        : "Activar Modo Administrativo. Exporta ventas por fecha, mes o año.";
+      botonModoAdministrativo.setAttribute("aria-pressed", String(activo));
+      botonModoAdministrativo.setAttribute(
+        "aria-label",
+        activo
+          ? "Desactivar Modo Administrativo"
+          : "Activar Modo Administrativo"
+      );
+      botonModoAdministrativo.title = descripcion;
+      botonModoAdministrativo.classList.toggle(
+        "chat__modo-administrativo-boton--activo",
+        activo
+      );
+    }
+    actualizarSugerenciasModo();
+  }
+
+  function actualizarSugerenciasModo() {
+    if (!panelSugerencias) return;
+    var modoVisible = modoAdministrativoActivo
+      ? "administrativo"
+      : "estandar";
+    var tieneSugerenciasVisibles = false;
+    panelSugerencias
+      .querySelectorAll("[data-modo-preguntas]")
+      .forEach(function (categoria) {
+        var visible = categoria.dataset.modoPreguntas === modoVisible;
+        categoria.hidden = !visible;
+        if (visible) {
+          tieneSugerenciasVisibles = true;
+        } else {
+          categoria.open = false;
+        }
+      });
+    if (botonSugerencias) {
+      botonSugerencias.hidden = !tieneSugerenciasVisibles;
+      if (!tieneSugerenciasVisibles) {
+        establecerSugerenciasAbiertas(false);
+      }
+    }
   }
 
   function actualizarPosicionControlesFlotantes() {
@@ -107,6 +194,18 @@
 
   entrada.addEventListener("input", actualizarEntrada);
   actualizarPosicionControlesFlotantes();
+
+  if (botonModoAdministrativo) {
+    botonModoAdministrativo.addEventListener("click", function () {
+      var activar =
+        botonModoAdministrativo.getAttribute("aria-pressed") !== "true";
+      entrada.value = "";
+      establecerModoAdministrativo(activar);
+      actualizarEntrada();
+      guardarModoAdministrativo(activar);
+      if (activar) entrada.focus();
+    });
+  }
 
   function actualizarBotonSesiones(abierto) {
     if (!botonAbrirSesiones) return;
@@ -1081,7 +1180,12 @@
     );
     return figura;
   }
-  async function descargarExportacionExcel(pregunta, boton, estadoDescarga) {
+  async function descargarExportacionExcel(
+    pregunta,
+    modoAdministrativo,
+    boton,
+    estadoDescarga
+  ) {
     boton.disabled = true;
     boton.textContent = "Preparando Excel…";
     establecerEstadoExportacion(
@@ -1095,7 +1199,10 @@
         "/api/v1/chat/exportaciones/xlsx",
         {
           metodo: "POST",
-          cuerpo: { pregunta: pregunta },
+          cuerpo: {
+            pregunta: pregunta,
+            modo_administrativo: Boolean(modoAdministrativo),
+          },
           cabeceras: {
             Accept:
               "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -1140,7 +1247,11 @@
     }
   }
 
-  function agregarControlExportacion(contenido, pregunta) {
+  function agregarControlExportacion(
+    contenido,
+    pregunta,
+    modoAdministrativo
+  ) {
     var estadoDescarga = document.createElement("p");
     estadoDescarga.className = "chat__exportacion-estado";
     estadoDescarga.hidden = true;
@@ -1152,7 +1263,12 @@
       "btn-fipca btn-fipca--fantasma chat__exportacion-accion";
     boton.textContent = "Descargar Excel";
     boton.addEventListener("click", function () {
-      descargarExportacionExcel(pregunta, boton, estadoDescarga);
+      descargarExportacionExcel(
+        pregunta,
+        modoAdministrativo,
+        boton,
+        estadoDescarga
+      );
     });
     contenido.appendChild(boton);
   }
@@ -1716,7 +1832,11 @@
     }
     contenido.appendChild(filaMensaje);
     if (!esUsuario && mensaje.exportacion_disponible && preguntaAsociada) {
-      agregarControlExportacion(contenido, preguntaAsociada);
+      agregarControlExportacion(
+        contenido,
+        preguntaAsociada,
+        mensaje.modo_administrativo
+      );
     }
 
     articulo.appendChild(avatar);
@@ -1972,7 +2092,10 @@
           "/consultar",
         {
           metodo: "POST",
-          cuerpo: { pregunta: pregunta },
+          cuerpo: {
+            pregunta: pregunta,
+            modo_administrativo: modoAdministrativoActivo,
+          },
           timeoutMs: 120000,
         }
       );
@@ -2016,6 +2139,8 @@
     });
   });
 
+  establecerModoAdministrativo(leerModoAdministrativoGuardado());
+
   async function iniciarChat() {
     var conversaciones = await cargarConversaciones();
     if (conversaciones && conversaciones.length) {
@@ -2028,4 +2153,11 @@
 
   inicializacionChat = iniciarChat();
   actualizarEntrada();
+  if (errorAlRestaurarModoAdministrativo) {
+    mostrarEstadoMensaje(
+      "No se pudo restaurar el modo Administrativo guardado; actívalo " +
+        "manualmente si lo necesitas.",
+      true
+    );
+  }
 })();

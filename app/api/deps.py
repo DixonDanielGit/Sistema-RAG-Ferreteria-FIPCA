@@ -137,6 +137,42 @@ def requiere_admin(
     return usuario
 
 
+def es_cuenta_admin(usuario: dict[str, Any]) -> bool:
+    """Identifica la cuenta protegida por su nombre, nunca por el rol."""
+    return str(usuario.get("usuario") or "").casefold() == "admin"
+
+
+def requiere_cuenta_admin(
+    usuario: dict[str, Any] = Depends(usuario_actual),
+) -> dict[str, Any]:
+    """Exige la cuenta cuyo username es admin, sin herencia por rol."""
+    if not es_cuenta_admin(usuario):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Solo la cuenta admin puede administrar este acceso",
+        )
+    return usuario
+
+
+def puede_acceder_administrativa(usuario: dict[str, Any]) -> bool:
+    """Comprueba el acceso directo a la funcionalidad confidencial."""
+    if es_cuenta_admin(usuario):
+        return True
+    return usuario_model.tiene_acceso_administrativo(int(usuario["id"]))
+
+
+def requiere_acceso_administrativa(
+    usuario: dict[str, Any] = Depends(usuario_actual),
+) -> dict[str, Any]:
+    """Exige acceso administrativo por identidad o concesion individual."""
+    if not puede_acceder_administrativa(usuario):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="No tiene permiso para consultar la sección Administrativa",
+        )
+    return usuario
+
+
 def requiere_permiso(clave: str):
     """Construye una dependencia que exige una capacidad vigente de la cuenta."""
 

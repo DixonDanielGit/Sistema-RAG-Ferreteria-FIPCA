@@ -166,6 +166,50 @@ class TestFiltros:
         assert respuesta.status_code == 200
         assert accion in [evento["accion"] for evento in respuesta.json()]
 
+    def test_pregunta_administrativa_se_guarda_pero_se_oculta_a_roles_admin(
+        self, cliente, crear_cuenta, token_de
+    ):
+        cuenta = crear_cuenta(rol="admin")
+        token = token_de(cuenta)
+        accion = (
+            'Se le preguntó al chatbot "Dame una lista de productos '
+            'que se vendieron ayer"'
+        )
+        bitacora.registrar(
+            id_usuario=cuenta["id"],
+            accion=accion,
+            modulo="chat",
+            detalle={
+                "intencion": "ventas_ayer_administrativa",
+                "modo_administrativo": True,
+            },
+        )
+        accion_historica = (
+            'Se le preguntó al chatbot "Dame una lista de productos '
+            'que se vendieron ayer"'
+        )
+        bitacora.registrar(
+            id_usuario=cuenta["id"],
+            accion=accion_historica,
+            modulo="chat",
+            detalle={"intencion": "ventas_ayer_administrativa"},
+        )
+
+        respuesta = cliente.get(RUTA, headers=_cabecera(token))
+
+        assert respuesta.status_code == 200
+        visibles = [evento["accion"] for evento in respuesta.json()]
+        assert accion not in visibles
+        assert accion_historica not in visibles
+        almacenadas = {
+            evento["accion"]
+            for evento in bitacora.listar(
+                limite=500,
+                incluir_eventos_administrativos=True,
+            )
+        }
+        assert {accion, accion_historica} <= almacenadas
+
     def test_filtra_por_fechas(self, cliente, crear_cuenta, token_de):
         cuenta = crear_cuenta(rol="admin")
         token = token_de(cuenta)

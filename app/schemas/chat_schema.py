@@ -62,6 +62,7 @@ class ConsultaChat(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     pregunta: str = Field(min_length=1, max_length=500)
+    modo_administrativo: bool = False
 
     @field_validator("pregunta")
     @classmethod
@@ -81,6 +82,7 @@ class Mensaje(BaseModel):
     creado_en: datetime
     estadisticas_disponibles: bool = False
     exportacion_disponible: bool = False
+    modo_administrativo: bool = False
 
 
 class DetalleConversacion(Conversacion):

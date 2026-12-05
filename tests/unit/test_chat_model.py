@@ -27,6 +27,7 @@ class _CursorFalso:
                     "contenido": parametros[2],
                     "creado_en": "2026-11-25T00:00:00+00:00",
                     "exportacion_disponible": parametros[3],
+                    "modo_administrativo": parametros[4],
                 }
             )
 
@@ -374,6 +375,7 @@ def test_guarda_interaccion_completa_y_actualiza_solo_conversacion_propietaria(
         "  ¿Cuánto   se vendió hoy? ",
         " Venta ficticia: $387.50 ",
         exportacion_disponible=True,
+        modo_administrativo=True,
     )
 
     assert [mensaje["rol"] for mensaje in mensajes] == ["usuario", "asistente"]
@@ -383,6 +385,10 @@ def test_guarda_interaccion_completa_y_actualiza_solo_conversacion_propietaria(
     ]
     assert [mensaje["exportacion_disponible"] for mensaje in mensajes] == [
         False,
+        True,
+    ]
+    assert [mensaje["modo_administrativo"] for mensaje in mensajes] == [
+        True,
         True,
     ]
     assert cursor.consultas[0][1] == (12, 45)

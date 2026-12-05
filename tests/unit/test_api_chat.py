@@ -2,6 +2,7 @@
 
 from datetime import datetime, timezone
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -10,10 +11,14 @@ from app.api.v1 import chat as chat_api
 from app.services import chat_exportaciones
 
 
-def _cliente():
+def _cliente(usuario=None):
     aplicacion = FastAPI()
     aplicacion.include_router(chat_api.router, prefix="/api/v1")
-    aplicacion.dependency_overrides[usuario_actual] = lambda: {"id": 17}
+    aplicacion.dependency_overrides[usuario_actual] = lambda: usuario or {
+        "id": 17,
+        "usuario": "ventas",
+        "rol": "ventas",
+    }
     return TestClient(aplicacion)
 
 
@@ -41,6 +46,7 @@ def test_consulta_dbisam_responde_y_persiste_los_dos_mensajes(monkeypatch):
         respuesta,
         *,
         exportacion_disponible,
+        modo_administrativo,
     ):
         persistidos.extend(
             [
@@ -49,6 +55,7 @@ def test_consulta_dbisam_responde_y_persiste_los_dos_mensajes(monkeypatch):
                 pregunta,
                 respuesta,
                 exportacion_disponible,
+                modo_administrativo,
             ]
         )
         return [
@@ -98,11 +105,13 @@ def test_consulta_dbisam_responde_y_persiste_los_dos_mensajes(monkeypatch):
         "¿Cuánto stock total está registrado?",
         "SinvDep registra 7 unidades.",
         True,
+        False,
     ]
     assert auditoria["accion"] == (
         'Se le preguntó al chatbot "¿Cuánto stock total está registrado?"'
     )
     assert "respuesta" not in auditoria["detalle"]
+    assert auditoria["detalle"]["modo_administrativo"] is False
 
 
 def test_no_consulta_una_conversacion_de_otro_usuario(monkeypatch):
@@ -362,7 +371,7 @@ def test_descarga_xlsx_usa_usuario_autenticado_y_audita(monkeypatch):
     monkeypatch.setattr(
         chat_api.chat_exportaciones,
         "generar_excel",
-        lambda _pregunta: chat_exportaciones.ArchivoExcelChat(
+        lambda _pregunta, **_kwargs: chat_exportaciones.ArchivoExcelChat(
             contenido=b"xlsx-content",
             nombre="reporte-chat-stock_total-2026-11-25.xlsx",
             desde=None,
@@ -399,6 +408,233 @@ def test_descarga_xlsx_usa_usuario_autenticado_y_audita(monkeypatch):
     assert auditoria["detalle"]["filas"] == 2
 
 
+def test_pregunta_administrativa_requiere_acceso_directo(monkeypatch):
+    monkeypatch.setattr(chat_api, "puede_acceder_administrativa", lambda _u: False)
+    monkeypatch.setattr(chat_api.chat_model, "obtener", lambda *_args: {})
+    monkeypatch.setattr(
+        chat_api.chat_dbisam,
+        "responder",
+        lambda _pregunta: pytest.fail("No debe consultar DBISAM sin permiso"),
+    )
+
+    respuesta = _cliente().post(
+        "/api/v1/chat/conversaciones/8/consultar",
+        json={
+            "pregunta": "Dame una lista de productos que se vendieron ayer"
+        },
+    )
+
+    assert respuesta.status_code == 403
+    assert "sección Administrativa" in respuesta.json()["detail"]
+
+
+def test_modo_administrativo_requiere_acceso_aunque_la_pregunta_no_sea_admin(
+    monkeypatch,
+):
+    monkeypatch.setattr(chat_api, "puede_acceder_administrativa", lambda _u: False)
+    monkeypatch.setattr(chat_api.chat_model, "obtener", lambda *_args: {})
+    monkeypatch.setattr(
+        chat_api.chat_dbisam,
+        "responder",
+        lambda _pregunta: pytest.fail("No debe consultar DBISAM sin permiso"),
+    )
+
+    respuesta = _cliente().post(
+        "/api/v1/chat/conversaciones/8/consultar",
+        json={
+            "pregunta": "¿Cuánto stock total está registrado?",
+            "modo_administrativo": True,
+        },
+    )
+
+    assert respuesta.status_code == 403
+    assert "sección Administrativa" in respuesta.json()["detail"]
+
+
+def test_modo_administrativo_avisa_y_registra_consulta_no_reconocida(
+    monkeypatch,
+):
+    momento = datetime(2026, 12, 5, tzinfo=timezone.utc)
+    auditoria = {}
+    monkeypatch.setattr(chat_api, "puede_acceder_administrativa", lambda _u: True)
+    monkeypatch.setattr(chat_api.chat_model, "obtener", lambda *_args: {})
+    monkeypatch.setattr(
+        chat_api.chat_dbisam,
+        "responder_ventas_administrativas",
+        lambda _pregunta: {
+            "intencion": "ventas_periodo_administrativa_no_reconocido",
+            "respuesta": "No pude reconocer la consulta administrativa.",
+            "fuente": chat_api.chat_dbisam.ETIQUETA_FUENTE,
+            "estadisticas_disponibles": False,
+            "exportacion_disponible": False,
+        },
+    )
+    monkeypatch.setattr(
+        chat_api.chat_model,
+        "guardar_interaccion",
+        lambda _usuario, _conversacion, pregunta, respuesta, **_kwargs: [
+            {
+                "id_mensaje": 10,
+                "rol": "usuario",
+                "contenido": pregunta,
+                "creado_en": momento,
+            },
+            {
+                "id_mensaje": 11,
+                "rol": "asistente",
+                "contenido": respuesta,
+                "creado_en": momento,
+            },
+        ],
+    )
+    monkeypatch.setattr(
+        chat_api,
+        "registrar_evento",
+        lambda _request, _accion, *, id_usuario, detalle: auditoria.update(
+            id_usuario=id_usuario, detalle=detalle
+        ),
+    )
+
+    respuesta = _cliente().post(
+        "/api/v1/chat/conversaciones/8/consultar",
+        json={
+            "pregunta": "¿Cuánto stock total está registrado?",
+            "modo_administrativo": True,
+        },
+    )
+
+    assert respuesta.status_code == 200
+    assert "No pude reconocer" in respuesta.json()["respuesta"]
+    assert respuesta.json()["exportacion_disponible"] is False
+    assert auditoria["detalle"]["modo_administrativo"] is True
+    assert auditoria["detalle"]["intencion"] == (
+        "ventas_periodo_administrativa_no_reconocido"
+    )
+
+
+def test_descarga_modo_administrativo_pasa_el_modo_al_exportador(monkeypatch):
+    monkeypatch.setattr(chat_api, "puede_acceder_administrativa", lambda _u: True)
+
+    def generar(_pregunta, *, modo_administrativo):
+        assert modo_administrativo is True
+        raise ValueError("No se pudo resolver el período de ventas.")
+
+    monkeypatch.setattr(
+        chat_api.chat_exportaciones,
+        "generar_excel",
+        generar,
+    )
+
+    respuesta = _cliente().post(
+        "/api/v1/chat/exportaciones/xlsx",
+        json={
+            "pregunta": "¿Cuánto stock total está registrado?",
+            "modo_administrativo": True,
+        },
+    )
+
+    assert respuesta.status_code == 422
+    assert "período de ventas" in respuesta.json()["detail"]
+
+
+def test_descarga_administrativa_requiere_acceso_directo(monkeypatch):
+    monkeypatch.setattr(chat_api, "puede_acceder_administrativa", lambda _u: False)
+    monkeypatch.setattr(
+        chat_api.chat_exportaciones,
+        "generar_excel",
+        lambda _pregunta: pytest.fail("No debe generar el Excel sin permiso"),
+    )
+
+    respuesta = _cliente().post(
+        "/api/v1/chat/exportaciones/xlsx",
+        json={
+            "pregunta": "Dame una lista de productos que se vendieron ayer"
+        },
+    )
+
+    assert respuesta.status_code == 403
+    assert "No tiene permiso" in respuesta.json()["detail"]
+
+
+def test_historial_oculta_descarga_administrativa_al_perder_acceso(monkeypatch):
+    momento = datetime(2026, 12, 5, tzinfo=timezone.utc)
+    detalle = {
+        "id_conversacion": 8,
+        "titulo": "Reporte administrativo",
+        "creada_en": momento,
+        "actualizada_en": momento,
+        "mensajes": [
+            {
+                "id_mensaje": 10,
+                "rol": "usuario",
+                "contenido": "Dame una lista de productos que se vendieron ayer",
+                "creado_en": momento,
+            },
+            {
+                "id_mensaje": 11,
+                "rol": "asistente",
+                "contenido": "Se preparó el Excel.",
+                "creado_en": momento,
+                "exportacion_disponible": True,
+            },
+        ],
+    }
+    monkeypatch.setattr(
+        chat_api, "puede_acceder_administrativa", lambda _usuario: False
+    )
+    monkeypatch.setattr(chat_api.chat_model, "obtener", lambda *_args: detalle)
+    monkeypatch.setattr(chat_api, "registrar_evento", lambda *_args, **_kwargs: None)
+
+    respuesta = _cliente().get("/api/v1/chat/conversaciones/8")
+
+    assert respuesta.status_code == 200
+    assert respuesta.json()["mensajes"][1]["exportacion_disponible"] is False
+
+
+def test_historial_oculta_descarga_administrativa_por_periodo_al_revocar(
+    monkeypatch,
+):
+    momento = datetime(2026, 12, 5, tzinfo=timezone.utc)
+    detalle = {
+        "id_conversacion": 8,
+        "titulo": "Ventas de noviembre",
+        "creada_en": momento,
+        "actualizada_en": momento,
+        "mensajes": [
+            {
+                "id_mensaje": 10,
+                "rol": "usuario",
+                "contenido": (
+                    "Dame una lista de productos que se vendieron "
+                    "en noviembre 2026"
+                ),
+                "creado_en": momento,
+                "modo_administrativo": True,
+            },
+            {
+                "id_mensaje": 11,
+                "rol": "asistente",
+                "contenido": "Se preparó el Excel.",
+                "creado_en": momento,
+                "exportacion_disponible": True,
+                "modo_administrativo": True,
+            },
+        ],
+    }
+    monkeypatch.setattr(
+        chat_api, "puede_acceder_administrativa", lambda _usuario: False
+    )
+    monkeypatch.setattr(chat_api.chat_model, "obtener", lambda *_args: detalle)
+    monkeypatch.setattr(
+        chat_api, "registrar_evento", lambda *_args, **_kwargs: None
+    )
+
+    respuesta = _cliente().get("/api/v1/chat/conversaciones/8")
+
+    assert respuesta.status_code == 200
+    assert respuesta.json()["mensajes"][1]["exportacion_disponible"] is False
+
+
 def test_consulta_lista_exportable_no_muestra_estadisticas(monkeypatch):
     momento = datetime(2026, 11, 25, tzinfo=timezone.utc)
     monkeypatch.setattr(chat_api.chat_model, "obtener", lambda *_args: {})
@@ -421,6 +657,7 @@ def test_consulta_lista_exportable_no_muestra_estadisticas(monkeypatch):
         respuesta,
         *,
         exportacion_disponible,
+        modo_administrativo,
     ):
         return [
             {
@@ -435,6 +672,7 @@ def test_consulta_lista_exportable_no_muestra_estadisticas(monkeypatch):
                 "contenido": respuesta,
                 "creado_en": momento,
                 "exportacion_disponible": exportacion_disponible,
+                "modo_administrativo": modo_administrativo,
             },
         ]
 
@@ -455,6 +693,169 @@ def test_consulta_lista_exportable_no_muestra_estadisticas(monkeypatch):
     assert respuesta.json()["estadisticas_disponibles"] is False
     assert respuesta.json()["exportacion_disponible"] is True
     assert respuesta.json()["mensajes"][1]["exportacion_disponible"] is True
+
+
+def test_pregunta_administrativa_se_marca_en_la_bitacora(monkeypatch):
+    momento = datetime(2026, 12, 5, tzinfo=timezone.utc)
+    auditoria = {}
+    monkeypatch.setattr(chat_api, "puede_acceder_administrativa", lambda _u: True)
+    monkeypatch.setattr(chat_api.chat_model, "obtener", lambda *_args: {})
+    monkeypatch.setattr(
+        chat_api.chat_dbisam,
+        "responder_ventas_administrativas",
+        lambda _pregunta: {
+            "intencion": chat_api.chat_dbisam.INTENT_EXPORTACION_ADMIN_VENTAS_AYER,
+            "respuesta": "Reporte preparado.",
+            "fuente": chat_api.chat_dbisam.ETIQUETA_FUENTE,
+            "estadisticas_disponibles": False,
+            "exportacion_disponible": True,
+        },
+    )
+    monkeypatch.setattr(
+        chat_api.chat_model,
+        "guardar_interaccion",
+        lambda _usuario, _conversacion, pregunta, respuesta, **_kwargs: [
+            {
+                "id_mensaje": 10,
+                "rol": "usuario",
+                "contenido": pregunta,
+                "creado_en": momento,
+            },
+            {
+                "id_mensaje": 11,
+                "rol": "asistente",
+                "contenido": respuesta,
+                "creado_en": momento,
+                "exportacion_disponible": True,
+            },
+        ],
+    )
+
+    def registrar(_request, accion, *, id_usuario, detalle):
+        auditoria.update(accion=accion, id_usuario=id_usuario, detalle=detalle)
+
+    monkeypatch.setattr(chat_api, "registrar_evento", registrar)
+
+    respuesta = _cliente().post(
+        "/api/v1/chat/conversaciones/8/consultar",
+        json={
+            "pregunta": "Dame una lista de productos que se vendieron ayer",
+            "modo_administrativo": True,
+        },
+    )
+
+    assert respuesta.status_code == 200
+    assert auditoria["detalle"]["modo_administrativo"] is True
+    assert (
+        auditoria["detalle"]["intencion"]
+        == chat_api.chat_dbisam.INTENT_EXPORTACION_ADMIN_VENTAS_AYER
+    )
+
+
+def test_modo_administrativo_responde_consulta_por_fecha_y_persiste_marca(
+    monkeypatch,
+):
+    momento = datetime(2026, 12, 1, tzinfo=timezone.utc)
+    auditoria = {}
+    guardado = {}
+    monkeypatch.setattr(chat_api, "puede_acceder_administrativa", lambda _u: True)
+    monkeypatch.setattr(chat_api.chat_model, "obtener", lambda *_args: {})
+    monkeypatch.setattr(
+        chat_api.chat_dbisam,
+        "responder_ventas_administrativas",
+        lambda pregunta: {
+            "intencion": (
+                chat_api.chat_dbisam.INTENT_EXPORTACION_ADMIN_VENTAS_PERIODO
+            ),
+            "respuesta": f"Excel preparado para {pregunta}.",
+            "fuente": chat_api.chat_dbisam.ETIQUETA_FUENTE,
+            "estadisticas_disponibles": False,
+            "exportacion_disponible": True,
+        },
+    )
+
+    def guardar(_usuario, _conversacion, pregunta, respuesta, **kwargs):
+        guardado.update(kwargs)
+        return [
+            {
+                "id_mensaje": 10,
+                "rol": "usuario",
+                "contenido": pregunta,
+                "creado_en": momento,
+            },
+            {
+                "id_mensaje": 11,
+                "rol": "asistente",
+                "contenido": respuesta,
+                "creado_en": momento,
+                "exportacion_disponible": kwargs["exportacion_disponible"],
+                "modo_administrativo": kwargs["modo_administrativo"],
+            },
+        ]
+
+    monkeypatch.setattr(chat_api.chat_model, "guardar_interaccion", guardar)
+    monkeypatch.setattr(
+        chat_api,
+        "registrar_evento",
+        lambda _request, _accion, *, id_usuario, detalle: auditoria.update(
+            id_usuario=id_usuario, detalle=detalle
+        ),
+    )
+
+    respuesta = _cliente().post(
+        "/api/v1/chat/conversaciones/8/consultar",
+        json={
+            "pregunta": "Dame una lista de productos que se vendieron el 30/11/26",
+            "modo_administrativo": True,
+        },
+    )
+
+    assert respuesta.status_code == 200
+    assert respuesta.json()["exportacion_disponible"] is True
+    assert respuesta.json()["mensajes"][1]["modo_administrativo"] is True
+    assert guardado["modo_administrativo"] is True
+    assert auditoria["detalle"]["modo_administrativo"] is True
+    assert auditoria["detalle"]["intencion"] == (
+        chat_api.chat_dbisam.INTENT_EXPORTACION_ADMIN_VENTAS_PERIODO
+    )
+
+
+def test_descarga_administrativa_por_periodo_se_audita(monkeypatch):
+    auditoria = {}
+    pregunta = "Dame una lista de productos que se vendieron en noviembre 2026"
+    monkeypatch.setattr(chat_api, "puede_acceder_administrativa", lambda _u: True)
+
+    def generar(pregunta_recibida, *, modo_administrativo):
+        assert pregunta_recibida == pregunta
+        assert modo_administrativo is True
+        return chat_exportaciones.ArchivoExcelChat(
+            contenido=b"xlsx",
+            nombre="ventas-administrativas-2026-11.xlsx",
+            desde=None,
+            hasta=None,
+            filas=2,
+            intencion=(
+                chat_api.chat_dbisam.INTENT_EXPORTACION_ADMIN_VENTAS_PERIODO
+            ),
+        )
+
+    monkeypatch.setattr(chat_api.chat_exportaciones, "generar_excel", generar)
+    monkeypatch.setattr(
+        chat_api,
+        "registrar_evento",
+        lambda _request, _accion, *, id_usuario, detalle: auditoria.update(
+            id_usuario=id_usuario, detalle=detalle
+        ),
+    )
+
+    respuesta = _cliente().post(
+        "/api/v1/chat/exportaciones/xlsx",
+        json={"pregunta": pregunta, "modo_administrativo": True},
+    )
+
+    assert respuesta.status_code == 200
+    assert respuesta.content == b"xlsx"
+    assert auditoria["detalle"]["modo_administrativo"] is True
 
 
 def test_conversacion_restaurada_recupera_marcador_de_exportacion(monkeypatch):

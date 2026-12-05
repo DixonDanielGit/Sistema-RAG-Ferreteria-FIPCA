@@ -332,3 +332,189 @@ def obtener_estadisticas(
             )
         ]
     return resultado
+
+
+def obtener_ventas_detalladas_periodo(
+    desde: date,
+    hasta: date,
+) -> list[dict[str, Any]]:
+    """Devuelve líneas vigentes del rango y el stock actual del catálogo."""
+    validar_rango(desde, hasta)
+    if not RUTA_DBISAM.is_dir():
+        raise chat_dbisam.FuenteDBISAMNoDisponible(
+            "No está montada la copia DBISAM para consultar ventas."
+        )
+
+    try:
+        operaciones = leer_tabla_dbisam(
+            RUTA_DBISAM / "SOperacionInv.dat",
+            (
+                "FTI_AUTOINCREMENT",
+                "FTI_DOCUMENTO",
+                "FTI_TIPO",
+                "FTI_STATUS",
+                "FTI_VISIBLE",
+            ),
+        )
+        detalles = leer_tabla_dbisam(
+            RUTA_DBISAM / "SDetalleVenta.dat",
+            (
+                "FDI_OPERACION_AUTOINCREMENT",
+                "FDI_DOCUMENTO",
+                "FDI_TIPOOPERACION",
+                "FDI_STATUS",
+                "FDI_CODIGO",
+                "FDI_CANTIDAD",
+                "FDI_FECHAOPERACION",
+                "FDI_PRECIOCONDESCUENTO",
+            ),
+        )
+        precios_lista = leer_tabla_dbisam(
+            RUTA_DBISAM / "a2InvCostosPrecios.dat",
+            ("FIC_CODEITEM", "FIC_P01PRECIOSINIMPUESTO"),
+        )
+        anulaciones = leer_tabla_dbisam(
+            RUTA_DBISAM / "Anulaciones" / "SOperacionInv.dat",
+            ("FTI_AUTOINCREMENT", "FTI_TIPO"),
+        )
+        inventario = chat_dbisam.obtener_catalogo_actual()["productos"]
+    except (OSError, ValueError) as exc:
+        raise chat_dbisam.FuenteDBISAMNoDisponible(
+            "No se pudieron leer las tablas necesarias para el reporte "
+            "administrativo de ventas."
+        ) from exc
+
+    productos = {producto["codigo"]: producto for producto in inventario}
+    precios_por_codigo: dict[str, Any] = {}
+    for fila in precios_lista:
+        codigo = _texto(fila["FIC_CODEITEM"])
+        if not codigo:
+            continue
+        if codigo in precios_por_codigo:
+            raise chat_dbisam.FuenteDBISAMNoDisponible(
+                "a2InvCostosPrecios contiene códigos de producto duplicados."
+            )
+        precios_por_codigo[codigo] = fila["FIC_P01PRECIOSINIMPUESTO"]
+
+    ventas_por_clave: dict[tuple[int, int], dict[str, Any]] = {}
+    for operacion in operaciones:
+        if operacion["FTI_TIPO"] != TIPO_OPERACION_VENTA:
+            continue
+        identificador = operacion["FTI_AUTOINCREMENT"]
+        if identificador is None:
+            raise chat_dbisam.FuenteDBISAMNoDisponible(
+                "SOperacionInv contiene una venta sin identificador."
+            )
+        clave = (int(identificador), TIPO_OPERACION_VENTA)
+        if clave in ventas_por_clave:
+            raise chat_dbisam.FuenteDBISAMNoDisponible(
+                "SOperacionInv contiene identificadores de venta duplicados."
+            )
+        ventas_por_clave[clave] = operacion
+
+    anuladas: set[tuple[int, int]] = set()
+    for anulacion in anulaciones:
+        if anulacion["FTI_TIPO"] != TIPO_OPERACION_VENTA:
+            continue
+        identificador = anulacion["FTI_AUTOINCREMENT"]
+        if identificador is None:
+            raise chat_dbisam.FuenteDBISAMNoDisponible(
+                "Anulaciones contiene una operación sin identificador."
+            )
+        anuladas.add((int(identificador), TIPO_OPERACION_VENTA))
+
+    resultado: list[dict[str, Any]] = []
+    fechas_por_venta: dict[tuple[int, int], date] = {}
+    for detalle in detalles:
+        if (
+            detalle["FDI_TIPOOPERACION"] != TIPO_OPERACION_VENTA
+            or detalle["FDI_STATUS"] != ESTADO_VIGENTE
+        ):
+            continue
+
+        identificador = detalle["FDI_OPERACION_AUTOINCREMENT"]
+        if identificador is None:
+            raise chat_dbisam.FuenteDBISAMNoDisponible(
+                "SDetalleVenta contiene una línea sin identificador de operación."
+            )
+        clave = (int(identificador), TIPO_OPERACION_VENTA)
+        if clave in anuladas:
+            continue
+        operacion = ventas_por_clave.get(clave)
+        if operacion is None:
+            raise chat_dbisam.FuenteDBISAMNoDisponible(
+                "SDetalleVenta contiene una línea sin cabecera de venta coincidente."
+            )
+        if _texto(detalle["FDI_DOCUMENTO"]) != _texto(
+            operacion["FTI_DOCUMENTO"]
+        ):
+            raise chat_dbisam.FuenteDBISAMNoDisponible(
+                "El documento de una línea de venta no coincide con su cabecera."
+            )
+        if (
+            operacion["FTI_STATUS"] != ESTADO_VIGENTE
+            or operacion["FTI_VISIBLE"] is not True
+        ):
+            continue
+
+        fecha_operacion = detalle["FDI_FECHAOPERACION"]
+        if (
+            not isinstance(fecha_operacion, date)
+            or fecha_operacion == FECHA_DBISAM_SIN_VALOR
+        ):
+            raise chat_dbisam.FuenteDBISAMNoDisponible(
+                "Una línea de venta vigente no tiene fecha de operación válida."
+            )
+        fecha_previa = fechas_por_venta.setdefault(clave, fecha_operacion)
+        if fecha_previa != fecha_operacion:
+            raise chat_dbisam.FuenteDBISAMNoDisponible(
+                "Las líneas de una venta tienen fechas de operación distintas."
+            )
+        if not desde <= fecha_operacion <= hasta:
+            continue
+
+        cantidad = _numero(detalle["FDI_CANTIDAD"], "FDI_CANTIDAD")
+        if cantidad <= 0:
+            continue
+        codigo = _texto(detalle["FDI_CODIGO"])
+        producto = productos.get(codigo)
+        if not codigo or producto is None:
+            raise chat_dbisam.FuenteDBISAMNoDisponible(
+                "Una línea de venta no coincide con un producto del catálogo."
+            )
+
+        precio_lista_raw = precios_por_codigo.get(codigo)
+        precio_lista = (
+            None
+            if precio_lista_raw is None
+            else _numero(precio_lista_raw, "FIC_P01PRECIOSINIMPUESTO")
+        )
+        if precio_lista is not None and precio_lista <= 0:
+            precio_lista = None
+        precio_final = _numero(
+            detalle["FDI_PRECIOCONDESCUENTO"],
+            "FDI_PRECIOCONDESCUENTO",
+        )
+        # P01 es actual; el resultado no confirma el descuento histórico.
+        descuento = (
+            None
+            if precio_lista is None
+            else (precio_lista - precio_final) / precio_lista
+        )
+        resultado.append(
+            {
+                "codigo": codigo,
+                "nombre": producto["nombre"],
+                "cantidad_vendida": cantidad,
+                "cantidad_actual": producto["stock"],
+                "precio_venta": precio_lista,
+                "precio_final": precio_final,
+                "porcentaje_descuento": descuento,
+            }
+        )
+    return resultado
+
+
+def obtener_ventas_detalladas_fecha(fecha: date) -> list[dict[str, Any]]:
+    """Devuelve las líneas vigentes de una fecha y mantiene compatibilidad."""
+    return obtener_ventas_detalladas_periodo(fecha, fecha)

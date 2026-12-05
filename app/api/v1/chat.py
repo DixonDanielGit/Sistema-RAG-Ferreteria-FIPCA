@@ -4,7 +4,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 
-from app.api.deps import usuario_actual
+from app.api.deps import puede_acceder_administrativa, usuario_actual
 from app.core.logging import registrar_evento
 from app.models import chat as chat_model
 from app.services import chat_dbisam, chat_exportaciones
@@ -24,14 +24,39 @@ from app.schemas.chat_schema import (
 router = APIRouter(prefix="/chat", tags=["Conversaciones"])
 
 
+def _validar_consulta_administrativa(
+    datos: ConsultaChat,
+    usuario: dict[str, Any],
+    *,
+    descarga: bool = False,
+) -> bool:
+    es_pregunta_administrativa = chat_dbisam.es_pregunta_administrativa(
+        datos.pregunta
+    )
+    if not (datos.modo_administrativo or es_pregunta_administrativa):
+        return False
+    if not puede_acceder_administrativa(usuario):
+        detalle = (
+            "No tiene permiso para descargar el reporte Administrativo"
+            if descarga
+            else "No tiene permiso para consultar la sección Administrativa"
+        )
+        raise HTTPException(status_code=403, detail=detalle)
+    return es_pregunta_administrativa
+
+
 @router.post("/exportaciones/xlsx")
 def descargar_exportacion_excel(
     datos: ConsultaChat,
     request: Request,
     usuario: dict[str, Any] = Depends(usuario_actual),
 ) -> Response:
+    _validar_consulta_administrativa(datos, usuario, descarga=True)
     try:
-        archivo = chat_exportaciones.generar_excel(datos.pregunta)
+        archivo = chat_exportaciones.generar_excel(
+            datos.pregunta,
+            modo_administrativo=datos.modo_administrativo,
+        )
     except chat_dbisam.FuenteDBISAMNoDisponible as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except ValueError as exc:
@@ -43,6 +68,13 @@ def descargar_exportacion_excel(
         detalle={
             "intencion": archivo.intencion,
             "filas": archivo.filas,
+            "modo_administrativo": (
+                archivo.intencion
+                in {
+                    chat_dbisam.INTENT_EXPORTACION_ADMIN_VENTAS_AYER,
+                    chat_dbisam.INTENT_EXPORTACION_ADMIN_VENTAS_PERIODO,
+                }
+            ),
         },
     )
     return Response(
@@ -128,6 +160,22 @@ def obtener_conversacion(
     detalle = chat_model.obtener(usuario["id"], id_conversacion)
     if detalle is None:
         raise HTTPException(status_code=404, detail="Conversacion no encontrada")
+    pregunta_restringida = False
+    mensajes_restringidos = []
+    pregunta_asociada = None
+    for mensaje in detalle["mensajes"]:
+        if mensaje["rol"] == "usuario":
+            pregunta_asociada = mensaje["contenido"]
+        elif mensaje["rol"] == "asistente":
+            if mensaje.get("modo_administrativo") or chat_dbisam.es_pregunta_administrativa(
+                pregunta_asociada or ""
+            ):
+                pregunta_restringida = True
+                mensajes_restringidos.append(mensaje)
+            pregunta_asociada = None
+    if pregunta_restringida and not puede_acceder_administrativa(usuario):
+        for mensaje in mensajes_restringidos:
+            mensaje["exportacion_disponible"] = False
     registrar_evento(
         request,
         "consulto una conversacion del chat",
@@ -269,10 +317,26 @@ def consultar_chat(
 
     if chat_model.obtener(usuario["id"], id_conversacion) is None:
         raise HTTPException(status_code=404, detail="Conversacion no encontrada")
+    _validar_consulta_administrativa(datos, usuario)
     try:
-        resultado = chat_dbisam.responder(datos.pregunta)
+        if datos.modo_administrativo:
+            resultado = chat_dbisam.responder_ventas_administrativas(
+                datos.pregunta
+            )
+        else:
+            resultado = chat_dbisam.responder(datos.pregunta)
     except chat_dbisam.FuenteDBISAMNoDisponible as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+    es_modo_administrativo = (
+        datos.modo_administrativo
+        or resultado["intencion"]
+        in {
+            chat_dbisam.INTENT_EXPORTACION_ADMIN_VENTAS_AYER,
+            chat_dbisam.INTENT_EXPORTACION_ADMIN_VENTAS_PERIODO,
+            "ventas_periodo_administrativa_invalido",
+            "ventas_periodo_administrativa_no_reconocido",
+        }
+    )
     try:
         mensajes = chat_model.guardar_interaccion(
             usuario["id"],
@@ -282,6 +346,7 @@ def consultar_chat(
             exportacion_disponible=bool(
                 resultado.get("exportacion_disponible", False)
             ),
+            modo_administrativo=es_modo_administrativo,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -292,7 +357,9 @@ def consultar_chat(
         if mensaje["rol"] == "asistente":
             mensaje["estadisticas_disponibles"] = False
             mensaje["exportacion_disponible"] = exportacion_disponible
-
+            mensaje["modo_administrativo"] = es_modo_administrativo
+        elif es_modo_administrativo:
+            mensaje["modo_administrativo"] = True
     registrar_evento(
         request,
         f'Se le preguntó al chatbot "{datos.pregunta}"',
@@ -301,6 +368,7 @@ def consultar_chat(
             "id_conversacion": id_conversacion,
             "intencion": resultado["intencion"],
             "fuente": resultado["fuente"],
+            "modo_administrativo": es_modo_administrativo,
         },
     )
     return RespuestaConsultaChat(**resultado, mensajes=mensajes)

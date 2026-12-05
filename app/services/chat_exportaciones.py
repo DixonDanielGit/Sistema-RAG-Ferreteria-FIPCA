@@ -11,7 +11,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill
 from openpyxl.worksheet.worksheet import Worksheet
 
-from app.services import chat_dbisam, chat_estadisticas
+from app.services import chat_dbisam, chat_estadisticas, estadisticas_ventas
 
 TIPO_XLSX = (
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -420,6 +420,98 @@ def _generar_excel_productos_vendidos_periodo(
     )
 
 
+def _generar_excel_ventas_administrativa(pregunta: str) -> ArchivoExcelChat:
+    rango = chat_dbisam.obtener_rango_ventas_administrativas(pregunta)
+    if rango is None:
+        raise ValueError(
+            "La consulta no contiene un período de ventas administrativo válido."
+        )
+    desde, hasta, periodo = rango
+    lineas = estadisticas_ventas.obtener_ventas_detalladas_periodo(
+        desde, hasta
+    )
+    libro = Workbook()
+    hoja = libro.active
+    hoja.title = (
+        "Ventas de ayer"
+        if desde == hasta and periodo == "ayer"
+        else "Ventas del período"
+    )
+    hoja.append(
+        [
+            "Código",
+            "Nombre",
+            "Cantidad vendida",
+            "Cantidad actual",
+            "Precio de Venta",
+            "Precio Final",
+            "Porcentaje de descuento",
+        ]
+    )
+    for linea in lineas:
+        hoja.append(
+            [
+                linea["codigo"],
+                linea["nombre"],
+                linea["cantidad_vendida"],
+                (
+                    linea["cantidad_actual"]
+                    if linea["cantidad_actual"] is not None
+                    else "Sin registro"
+                ),
+                (
+                    linea["precio_venta"]
+                    if linea["precio_venta"] is not None
+                    else "N/A"
+                ),
+                linea["precio_final"],
+                (
+                    linea["porcentaje_descuento"]
+                    if linea["porcentaje_descuento"] is not None
+                    else "N/A"
+                ),
+            ]
+        )
+    _estilizar_encabezado(hoja, 1)
+    for indice in range(2, hoja.max_row + 1):
+        hoja.cell(indice, 3).number_format = "0.##"
+        hoja.cell(indice, 4).number_format = "0.##"
+        hoja.cell(indice, 5).number_format = "#,##0.00;[Red]-#,##0.00"
+        hoja.cell(indice, 6).number_format = "#,##0.00;[Red]-#,##0.00"
+        if isinstance(hoja.cell(indice, 7).value, (int, float)):
+            hoja.cell(indice, 7).number_format = "0.00%"
+    hoja.freeze_panes = "A2"
+    hoja.auto_filter.ref = f"A1:G{max(1, hoja.max_row)}"
+    for columna, ancho in {
+        "A": 22,
+        "B": 42,
+        "C": 20,
+        "D": 18,
+        "E": 20,
+        "F": 20,
+        "G": 26,
+    }.items():
+        hoja.column_dimensions[columna].width = ancho
+    sufijo = (
+        desde.isoformat()
+        if desde == hasta
+        else f"{desde.isoformat()}_{hasta.isoformat()}"
+    )
+    intencion = (
+        chat_dbisam.INTENT_EXPORTACION_ADMIN_VENTAS_AYER
+        if chat_dbisam.es_pregunta_administrativa(pregunta)
+        else chat_dbisam.INTENT_EXPORTACION_ADMIN_VENTAS_PERIODO
+    )
+    return _guardar_libro(
+        libro,
+        f"ventas-administrativas_{sufijo}.xlsx",
+        filas=len(lineas),
+        intencion=intencion,
+        desde=desde,
+        hasta=hasta,
+    )
+
+
 def _generar_excel_informe(informe: dict[str, Any]) -> ArchivoExcelChat:
     libro = Workbook()
     resumen = libro.active
@@ -502,10 +594,18 @@ def _generar_excel_informe(informe: dict[str, Any]) -> ArchivoExcelChat:
     )
 
 
-def generar_excel(pregunta: str) -> ArchivoExcelChat:
+def generar_excel(
+    pregunta: str,
+    *,
+    modo_administrativo: bool = False,
+) -> ArchivoExcelChat:
+    if modo_administrativo:
+        return _generar_excel_ventas_administrativa(pregunta)
     intencion = chat_dbisam.intencion_exportacion_excel(pregunta)
     if intencion is None:
         raise ValueError("La consulta no tiene una exportación Excel disponible.")
+    if intencion == chat_dbisam.INTENT_EXPORTACION_ADMIN_VENTAS_AYER:
+        return _generar_excel_ventas_administrativa(pregunta)
     if intencion == "listar_productos":
         return _generar_excel_catalogo()
     if intencion == chat_dbisam.INTENT_EXPORTACION_VENTAS_STOCK_BAJO:

@@ -893,6 +893,62 @@ Aplíquela en `ferreteria_usuarios`:
 venv\Scripts\python.exe scripts\aplicar_migracion.py 29_0
 ```
 
+La migración `30_0` crea las concesiones individuales de la categoría
+Administrativa. Aplíquela en `ferreteria_usuarios` antes de desplegar esta
+funcionalidad:
+
+```powershell
+venv\Scripts\python.exe scripts\aplicar_migracion.py 30_0
+```
+
+La cuenta cuyo username sea `admin` (sin distinguir mayúsculas) tiene acceso
+directo y es la única que puede concederlo o revocarlo desde **Usuarios**. Las
+concesiones no pertenecen a los roles ni se heredan. En **Chatbot**, las cuentas
+autorizadas pueden activar **Modo Administrativo** para consultar ventas por
+período. El campo queda vacío al cambiar de modo; abre **Preguntas sugeridas** y
+elige una consulta administrativa para cargarla. Después de enviarla, usa
+**Descargar Excel** en la respuesta. Mientras el modo esté activo, solo están
+disponibles las consultas administrativas; desactívalo para volver al chat
+normal. La categoría
+administrativa ofrece seis ejemplos adicionales: hoy, esta semana, este mes, el
+mes pasado, los últimos tres meses y el año pasado. Al activar o desactivar el
+modo, el campo de consulta queda vacío; selecciona una sugerencia para cargar
+la pregunta que quieras enviar. El Excel contiene una fila por línea vigente de
+venta con las columnas Código, Nombre, Cantidad vendida, Cantidad actual, Precio
+de Venta, Precio Final y Porcentaje de descuento. Se excluyen operaciones
+anuladas; cuando falta la fila de stock se muestra “Sin registro” y si la copia
+contiene varios depósitos la exportación falla explícitamente.
+
+Las preguntas y descargas de esta intención se conservan en la bitácora con el
+marcador `modo_administrativo`; solo el username `admin` puede ver esas filas
+desde la API y sus filtros de módulos. La visibilidad no depende del rol ni de
+la concesión para usar la función. Aplique también la migración `31_0` en
+`ferreteria_usuarios` para conservar la marca administrativa en los mensajes
+del chat y volver a comprobar el permiso antes de ofrecer una descarga al
+restaurar una conversación:
+
+```powershell
+venv\Scripts\python.exe scripts\aplicar_migracion.py 31_0
+```
+
+En **Modo Administrativo** se pueden pedir productos vendidos para una fecha
+(`30/11/2026`), un mes (`noviembre 2026`), el mes actual o pasado, los últimos
+N meses, el año actual hasta hoy, el año pasado completo, un año calendario
+explícito o los últimos N años. Los rangos de «últimos N meses/años» son
+móviles; `año pasado` y un año explícito son años calendario. El Excel conserva
+las siete columnas administrativas descritas arriba y toma la existencia
+actual de la copia DBISAM, no una existencia histórica.
+
+En el Excel administrativo, el PVP se toma de
+`a2InvCostosPrecios.FIC_P01PRECIOSINIMPUESTO` (lista P01 actual), relacionado
+por `FIC_CODEITEM` con `SDetalleVenta.FDI_CODIGO`; el PVF es
+`FDI_PRECIOCONDESCUENTO`. El porcentaje usa
+`((PVP actual - PVF) / PVP actual) * 100`; compara el precio de lista de hoy con
+el precio de una venta pasada y no representa necesariamente el descuento
+histórico aplicado en esa venta. Si P01 falta o no es positivo, tanto el precio
+de referencia como el porcentaje aparecen como `N/A`. La copia no permite
+confirmar por estos campos la forma real de pago en USD.
+
 Después, un administrador puede configurar en **Configuración → Reposición**
 el período completo de ventas que se analizará (día, semana, mes o año), los
 días de cobertura objetivo, la frecuencia de los avisos y el depósito. El valor

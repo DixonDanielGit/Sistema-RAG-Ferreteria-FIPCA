@@ -1,47 +1,101 @@
 {% extends "base.html" %} {% block titulo %}Usuarios{% endblock %} {% block
 estilos_extra %}
+{% if puede_gestionar_usuarios %}
 <link rel="stylesheet" href="/static/vendor/datatables.dataTables.min.css" />
+{% endif %}
 {% endblock %} {% block navegacion %} {% set activo = 'usuarios' %} {% include
 "_navbar.html" %} {% endblock %} {% block contenido %}
 <div
   class="cuenta-pagina"
   data-usuario-id="{{ usuario.id }}"
   data-usuario-rol="{{ usuario.rol }}"
+  data-puede-gestionar-usuarios="{{ '1' if puede_gestionar_usuarios else '0' }}"
+  data-puede-administrar-acceso="{{ '1' if puede_administrar_acceso_administrativo else '0' }}"
 >
   <header class="cuenta-cabecera cuenta-cabecera--acciones">
     <div>
       <h1>Usuarios</h1>
-      <p>Administre las cuentas y sus permisos de acceso.</p>
+      <p>
+        {% if puede_gestionar_usuarios %}
+          Administre las cuentas y sus permisos de acceso.
+        {% else %}
+          Administre el acceso individual a la sección confidencial.
+        {% endif %}
+      </p>
     </div>
-    {# <button class="btn-fipca" id="abrir-modal-usuario" type="button">
-      <svg
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="1.8"
-        stroke-linecap="round"
-        aria-hidden="true"
-      >
-        <path d="M12 5v14M5 12h14" />
-      </svg>
-      Crear usuario
-    </button> #}
-
-    <!-- Button trigger modal -->
     <div class="cuenta-cabecera__acciones-ayuda">
-      <button
-        type="button"
-        class="btn-fipca"
-        id="abrir-modal-usuario"
-        data-tour="usuarios-crear"
-      >
-        Registrar usuario
-      </button>
-      {% set tour_name = 'usuarios' %}
-      {% include "_tour_button.html" %}
+      {% if puede_gestionar_usuarios %}
+        <button
+          type="button"
+          class="btn-fipca"
+          id="abrir-modal-usuario"
+          data-tour="usuarios-crear"
+        >
+          Registrar usuario
+        </button>
+      {% endif %}
+      {% if puede_gestionar_usuarios %}
+        {% set tour_name = 'usuarios' %}
+        {% include "_tour_button.html" %}
+      {% endif %}
     </div>
   </header>
 
+  {% if puede_administrar_acceso_administrativo %}
+    <section
+      class="cuenta-seccion"
+      id="panel-acceso-administrativo"
+      aria-labelledby="acceso-administrativo-titulo"
+      data-tour="usuarios-acceso-administrativo"
+    >
+      <div class="cuenta-seccion__cabecera cuenta-cabecera--acciones">
+        <div>
+          <h2 id="acceso-administrativo-titulo">Acceso Administrativo</h2>
+          <p>
+            Conceda o revoque el acceso por cuenta. Este permiso no se hereda
+            del rol y solo la cuenta admin puede modificarlo.
+          </p>
+        </div>
+        {% set tour_name = 'usuarios-administrativa' %}
+        {% include "_tour_button.html" %}
+      </div>
+      <p
+        class="acceso-administrativo__estado"
+        id="estado-acceso-administrativo"
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+      >
+        Cargando cuentas…
+      </p>
+      <div
+        class="acceso-administrativo__tabla-contenedor"
+        role="region"
+        aria-label="Permisos de acceso a la sección Administrativa"
+        tabindex="0"
+      >
+        <table class="cuenta-tabla acceso-administrativo__tabla">
+          <thead>
+            <tr>
+              <th scope="col">Usuario</th>
+              <th scope="col">Persona</th>
+              <th scope="col">Estado</th>
+              <th scope="col">Acceso Administrativo</th>
+            </tr>
+          </thead>
+          <tbody id="filas-acceso-administrativo">
+            <tr>
+              <td class="cuenta-tabla__estado" colspan="4">
+                Cargando cuentas…
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  {% endif %}
+
+  {% if puede_gestionar_usuarios %}
   <section
     class="cuenta-seccion cuenta-seccion--lista"
     aria-labelledby="lista-usuarios-titulo"
@@ -75,8 +129,10 @@ estilos_extra %}
       </div>
     </div>
   </section>
+  {% endif %}
 </div>
 
+{% if puede_gestionar_usuarios %}
 <div
   class="modal fade"
   id="modal-usuario"
@@ -487,11 +543,20 @@ estilos_extra %}
     </div>
   </div>
 </div>
+{% endif %}
 
 {% endblock %} {% block scripts %}
+{% if puede_gestionar_usuarios %}
 <script src="/static/vendor/jquery.min.js" defer></script>
 <script src="/static/vendor/datatables.core.min.js" defer></script>
 <script src="/static/vendor/datatables.dataTables.min.js" defer></script>
 <script type="module" src="/static/js/usuarios.js?v={{ version }}" defer></script>
+{% endif %}
+{% if puede_administrar_acceso_administrativo %}
+<script
+  src="/static/js/usuarios-administrativa.js?v={{ version }}&amp;rev=acceso-administrativo-1"
+  defer
+></script>
+{% endif %}
 
 {% endblock %}

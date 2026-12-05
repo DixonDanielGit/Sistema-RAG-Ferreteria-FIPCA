@@ -263,6 +263,36 @@ def test_tolera_errores_en_consultas_de_ventas_sin_mencionarlos(
             "este año",
         ),
         (
+            "Ventas año pasado",
+            date(2025, 1, 1),
+            date(2025, 12, 31),
+            "el año pasado",
+        ),
+        (
+            "Ventas año 2026",
+            date(2026, 1, 1),
+            date(2026, 12, 31),
+            "el año 2026",
+        ),
+        (
+            "Ventas los últimos 3 años",
+            date(2023, 4, 10),
+            date(2026, 4, 10),
+            "los últimos 3 años",
+        ),
+        (
+            "Productos vendidos en noviembre 2026",
+            date(2026, 11, 1),
+            date(2026, 11, 30),
+            "noviembre de 2026",
+        ),
+        (
+            "Productos vendidos en marzo",
+            date(2026, 3, 1),
+            date(2026, 3, 31),
+            "marzo de 2026",
+        ),
+        (
             "Ventas de los últimos 7 días",
             date(2026, 4, 4),
             date(2026, 4, 10),
@@ -349,6 +379,39 @@ def test_periodo_no_interpretado_se_explica_y_no_ofrece_excel(
     assert respuesta["intencion"] == "productos_mas_vendidos"
     assert "No pude interpretar ese período" in respuesta["respuesta"]
     assert respuesta["exportacion_disponible"] is False
+
+
+def test_modo_administrativo_resuelve_fecha_especifica_para_excel(
+    monkeypatch, datos_chat_dbisam
+):
+    monkeypatch.setattr(
+        chat_dbisam,
+        "_fecha_actual_ventas",
+        lambda: date(2026, 12, 5),
+    )
+    pregunta = "Dame una lista de productos que se vendieron el 30/11/26"
+
+    resultado = chat_dbisam.responder_ventas_administrativas(pregunta)
+
+    assert resultado["intencion"] == (
+        chat_dbisam.INTENT_EXPORTACION_ADMIN_VENTAS_PERIODO
+    )
+    assert "2026-11-30" in resultado["respuesta"]
+    assert resultado["exportacion_disponible"] is True
+
+
+def test_modo_administrativo_rechaza_fecha_invalida_sin_exportacion(
+    datos_chat_dbisam,
+):
+    resultado = chat_dbisam.responder_ventas_administrativas(
+        "Dame una lista de productos que se vendieron el 31/11/26"
+    )
+
+    assert resultado["intencion"] == (
+        "ventas_periodo_administrativa_invalido"
+    )
+    assert "fecha indicada no es válida" in resultado["respuesta"]
+    assert resultado["exportacion_disponible"] is False
 
 
 def test_responde_unidades_del_producto_en_el_mes_actual(

@@ -276,7 +276,7 @@
         element: '[data-tour="chat-sugerencias"]',
         popover: {
           title: "Preguntas sugeridas",
-          description: "Los ejemplos están agrupados por inventario, ventas y producto. Abra una categoría para elegir una pregunta.",
+          description: "En modo estándar, los ejemplos se agrupan por inventario, ventas y producto. Al activar el Modo Administrativo, solo se muestran sus preguntas.",
         },
       },
       {
@@ -284,6 +284,13 @@
         popover: {
           title: "Escriba una consulta",
           description: "Puede consultar el catálogo, las existencias, ventas del día o del mes y unidades vendidas por producto. Los mínimos y productos agotados aún no están disponibles.",
+        },
+      },
+      {
+        element: '[data-tour="chat-modo-administrativo"]',
+        popover: {
+          title: "Modo Administrativo",
+          description: "Solo las cuentas autorizadas ven este icono. Al activarlo, el chat y las preguntas sugeridas se limitan a reportes administrativos de ventas; desactívelo para volver a las consultas normales.",
         },
       },
       {
@@ -353,6 +360,15 @@
         popover: {
           title: "Registrar usuario",
           description: "Abra el formulario para crear una cuenta. Los campos obligatorios y el rol determinan su acceso.",
+        },
+      },
+    ],
+    "usuarios-administrativa": [
+      {
+        element: '[data-tour="usuarios-acceso-administrativo"]',
+        popover: {
+          title: "Acceso Administrativo",
+          description: "Solo la cuenta admin controla estas concesiones individuales. Ningún rol las otorga ni las hereda.",
         },
       },
     ],

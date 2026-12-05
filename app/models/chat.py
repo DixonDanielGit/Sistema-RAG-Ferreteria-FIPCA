@@ -84,7 +84,7 @@ def obtener(id_usuario: int, id_conversacion: int) -> dict | None:
         cursor.execute(
             """
             SELECT id_mensaje, rol, contenido, creado_en,
-                   exportacion_disponible
+                   exportacion_disponible, modo_administrativo
               FROM chat_mensajes
              WHERE id_conversacion = %s
              ORDER BY creado_en ASC, id_mensaje ASC
@@ -359,6 +359,7 @@ def guardar_interaccion(
     respuesta: str,
     *,
     exportacion_disponible: bool = False,
+    modo_administrativo: bool = False,
 ) -> list[dict] | None:
     """Guarda pregunta y respuesta de forma atomica en una conversacion propia."""
     _validar_usuario(id_usuario)
@@ -395,13 +396,20 @@ def guardar_interaccion(
                     id_conversacion,
                     rol,
                     contenido,
-                    exportacion_disponible
+                    exportacion_disponible,
+                    modo_administrativo
                 )
-                VALUES (%s, %s, %s, %s)
+                VALUES (%s, %s, %s, %s, %s)
                 RETURNING id_mensaje, rol, contenido, creado_en,
-                          exportacion_disponible
+                          exportacion_disponible, modo_administrativo
                 """,
-                (id_conversacion, rol, contenido, exportable),
+                (
+                    id_conversacion,
+                    rol,
+                    contenido,
+                    exportable,
+                    modo_administrativo,
+                ),
             )
             mensajes.append(cursor.fetchone())
 

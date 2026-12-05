@@ -14,6 +14,7 @@ validada en diciembre de 2026; no son valores de registros comerciales.
 | `SFixed` | `FX_TIPO` texto(10), `FX_CODIGO` texto(50), `FX_EXISTENCIA` float64, `FX_EXISTENCIAMINIMA` float64 | Campos candidatos para mínimos; no habilitan alertas |
 | `SOperacionInv` | `FTI_AUTOINCREMENT` autoincremental, `FTI_DOCUMENTO` texto(15), `FTI_TIPO` entero, `FTI_STATUS` entero, `FTI_VISIBLE` booleano, `FTI_TOTALNETO` float64 | Cabeceras de operaciones |
 | `SDetalleVenta` | `FDI_OPERACION_AUTOINCREMENT` entero, `FDI_TIPOOPERACION` entero, `FDI_DOCUMENTO` texto(20), `FDI_CODIGO` texto(40), `FDI_CANTIDAD` float64, `FDI_STATUS` entero, `FDI_FECHAOPERACION` fecha | Líneas y fechas de operación |
+| `a2InvCostosPrecios` | `FIC_CODEITEM` texto(50), `FIC_P01PRECIOSINIMPUESTO` float64 | PVP de lista P01 actual para la exportación administrativa |
 | `Anulaciones/SOperacionInv` | `FTI_AUTOINCREMENT` autoincremental, `FTI_TIPO` entero | Referencias candidatas a operaciones anuladas |
 
 El validador contrasta tipo y longitud de los campos requeridos y el lector
@@ -65,6 +66,7 @@ tipo, no por número de documento.
   interpretación contable y el significado de estados deben contrastarse con
   A2 antes de tomar cifras como oficiales. El importe neto no equivale al
   dinero cobrado.
+- El Excel administrativo compara el P01 actual (`a2InvCostosPrecios.FIC_P01PRECIOSINIMPUESTO`) con el precio final de línea (`SDetalleVenta.FDI_PRECIOCONDESCUENTO`) mediante `((PVP actual - PVF) / PVP actual) * 100`. P01 no conserva el precio histórico, así que el resultado es una comparación indicativa, no necesariamente el descuento aplicado al momento de la venta. Si P01 falta o no es positivo, el porcentaje queda `N/A`.
 - `SFixed` se ha inspeccionado estructuralmente, pero no se infiere su
   semántica de mínimos. Los mínimos y agotados siguen deshabilitados.
 - Cuentas, roles, permisos, bitácora e historial permanecen en PostgreSQL.

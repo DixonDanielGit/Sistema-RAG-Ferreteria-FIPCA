@@ -250,6 +250,107 @@ def listar_usuarios() -> list[dict[str, Any]]:
     )
 
 
+def tiene_acceso_administrativo(id_usuario: int) -> bool:
+    fila = consultar_uno(
+        """
+        SELECT EXISTS (
+            SELECT 1
+              FROM acceso_administrativo_usuario a
+              JOIN usuarios u ON u.id = a.id_usuario
+             WHERE a.id_usuario = %s
+               AND u.activo
+        ) AS permitido
+        """,
+        (id_usuario,),
+    )
+    return bool(fila and fila["permitido"])
+
+
+def listar_accesos_administrativos() -> list[dict[str, Any]]:
+    return consultar_todos(
+        """
+        SELECT u.id, u.usuario, u.nombre, u.apellido, u.activo,
+               (LOWER(u.usuario) = 'admin'
+                    OR a.id_usuario IS NOT NULL) AS acceso
+          FROM usuarios u
+          LEFT JOIN acceso_administrativo_usuario a ON a.id_usuario = u.id
+         ORDER BY LOWER(u.apellido), LOWER(u.nombre), u.id
+        """
+    )
+
+
+def actualizar_acceso_administrativo(
+    id_usuario: int,
+    acceso: bool,
+    *,
+    id_actor: int,
+) -> dict[str, Any]:
+    """Crea o revoca una concesion individual sin modificar el rol."""
+    with cursor_usuarios() as cur:
+        cur.execute(
+            """
+            SELECT u.usuario, u.nombre, u.apellido, u.activo,
+                   (LOWER(u.usuario) = 'admin'
+                        OR a.id_usuario IS NOT NULL) AS acceso
+              FROM usuarios u
+              LEFT JOIN acceso_administrativo_usuario a
+                     ON a.id_usuario = u.id
+             WHERE u.id = %s
+             FOR UPDATE OF u
+            """,
+            (id_usuario,),
+        )
+        actual = cur.fetchone()
+        if actual is None:
+            return {"estado": "no_encontrado"}
+        if str(actual["usuario"]).casefold() == "admin":
+            return {
+                "estado": "admin_protegido",
+                "usuario": actual["usuario"],
+                "acceso": True,
+            }
+
+        acceso_anterior = bool(actual["acceso"])
+        if acceso_anterior == acceso:
+            return {
+                "estado": "sin_cambios",
+                "usuario": actual["usuario"],
+                "nombre": actual["nombre"],
+                "apellido": actual["apellido"],
+                "activo": actual["activo"],
+                "acceso_anterior": acceso_anterior,
+                "acceso": acceso,
+            }
+
+        if acceso:
+            cur.execute(
+                """
+                INSERT INTO acceso_administrativo_usuario
+                    (id_usuario, concedido_por)
+                VALUES (%s, %s)
+                ON CONFLICT (id_usuario) DO NOTHING
+                """,
+                (id_usuario, id_actor),
+            )
+        else:
+            cur.execute(
+                """
+                DELETE FROM acceso_administrativo_usuario
+                 WHERE id_usuario = %s
+                """,
+                (id_usuario,),
+            )
+        return {
+            "estado": "actualizado",
+            "usuario": actual["usuario"],
+            "nombre": actual["nombre"],
+            "apellido": actual["apellido"],
+            "activo": actual["activo"],
+            "acceso_anterior": acceso_anterior,
+            "acceso": acceso,
+        }
+
+
 def actualizar_perfil(
     id_usuario: int,
     *,

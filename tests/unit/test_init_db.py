@@ -34,7 +34,13 @@ CONNECTION = {
 }
 
 TABLAS_RAG = {"archivos_subidos", "proveedores", "categoria", "productos"}
-TABLAS_USUARIOS = {"rol", "usuarios", "bitacora", "historial_busquedas"}
+TABLAS_USUARIOS = {
+    "rol",
+    "usuarios",
+    "bitacora",
+    "historial_busquedas",
+    "acceso_administrativo_usuario",
+}
 
 
 def _connect(dbname):
@@ -338,6 +344,25 @@ def test_migracion_25_0_crea_preferencia_personal_de_estadisticas():
         assert "fecha_hasta - fecha_desde <= 3660" in sql
         assert "grant select, insert, update" in sql
     assert '"25_0": ("database_url_usuarios", "ferreteria_usuarios")' in aplicador
+
+
+def test_migracion_31_0_persiste_marca_administrativa_del_chat():
+    raiz = Path(__file__).resolve().parents[2]
+    esquema = (raiz / "init.sql").read_text(encoding="utf-8").lower()
+    migracion = (raiz / "scripts" / "migracion_31_0.sql").read_text(
+        encoding="utf-8"
+    ).lower()
+    aplicador = (raiz / "scripts" / "aplicar_migracion.py").read_text(
+        encoding="utf-8"
+    )
+
+    declaracion = "modo_administrativo boolean not null default false"
+    assert declaracion in esquema
+    assert (
+        "add column if not exists modo_administrativo "
+        "boolean not null default false"
+    ) in migracion
+    assert '"31_0": ("database_url_usuarios", "ferreteria_usuarios")' in aplicador
 
 
 def test_migracion_17_0_agrega_la_ubicacion_del_producto():

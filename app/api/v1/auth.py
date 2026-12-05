@@ -29,7 +29,13 @@ from psycopg2 import Error as ErrorPostgres
 from psycopg2.errors import UniqueViolation
 from starlette.responses import Response as StarletteResponse
 
-from app.api.deps import puede_registrar, requiere_admin, requiere_permiso, usuario_actual
+from app.api.deps import (
+    puede_registrar,
+    requiere_admin,
+    requiere_cuenta_admin,
+    requiere_permiso,
+    usuario_actual,
+)
 from app.core import sesion
 from app.core.jwt import crear_token
 from app.core.logging import ip_de_peticion, registrar_evento
@@ -45,6 +51,8 @@ from app.db.session import BaseDeDatosNoDisponible, consultar_uno
 from app.schemas.usuario_schema import (
     CambioPasswordRequest,
     ConfirmacionPasswordRequest,
+    AccesoAdministrativoActualizar,
+    AccesoAdministrativoUsuario,
     EstadoCuentaActualizar,
     LoginRequest,
     MensajeRespuesta,
@@ -506,6 +514,71 @@ def listar_usuarios(
     usuario: dict[str, Any] = Depends(requiere_permiso("usuarios:gestionar")),
 ) -> list[UsuarioSalida]:
     return [UsuarioSalida(**fila) for fila in usuario_model.listar_usuarios()]
+
+
+@router.get(
+    "/usuarios/acceso-administrativo",
+    response_model=list[AccesoAdministrativoUsuario],
+    summary="Listar concesiones individuales de acceso administrativo",
+)
+def listar_accesos_administrativos(
+    administrador: dict[str, Any] = Depends(requiere_cuenta_admin),
+) -> list[AccesoAdministrativoUsuario]:
+    return [
+        AccesoAdministrativoUsuario(**fila)
+        for fila in usuario_model.listar_accesos_administrativos()
+    ]
+
+
+@router.put(
+    "/usuarios/{id_usuario}/acceso-administrativo",
+    response_model=AccesoAdministrativoUsuario,
+    summary="Conceder o revocar acceso administrativo individual",
+)
+def actualizar_acceso_administrativo(
+    id_usuario: int,
+    datos: AccesoAdministrativoActualizar,
+    request: Request,
+    administrador: dict[str, Any] = Depends(requiere_cuenta_admin),
+) -> AccesoAdministrativoUsuario:
+    if id_usuario < 1:
+        raise HTTPException(status_code=400, detail="El usuario no es valido")
+    resultado = usuario_model.actualizar_acceso_administrativo(
+        id_usuario,
+        datos.acceso,
+        id_actor=int(administrador["id"]),
+    )
+    if resultado["estado"] == "no_encontrado":
+        raise HTTPException(status_code=404, detail="Usuario no encontrado")
+    if resultado["estado"] == "admin_protegido":
+        raise HTTPException(
+            status_code=409,
+            detail="El acceso de la cuenta admin se determina por su username",
+        )
+    if resultado["estado"] == "actualizado":
+        registrar_evento(
+            request,
+            (
+                "concedio acceso a la sección Administrativa"
+                if datos.acceso
+                else "revoco acceso a la sección Administrativa"
+            ),
+            id_usuario=int(administrador["id"]),
+            detalle={
+                "id_usuario_objetivo": id_usuario,
+                "usuario_objetivo": resultado["usuario"],
+                "acceso_anterior": resultado["acceso_anterior"],
+                "acceso_nuevo": resultado["acceso"],
+            },
+        )
+    return AccesoAdministrativoUsuario(
+        id=id_usuario,
+        usuario=str(resultado["usuario"]),
+        nombre=str(resultado.get("nombre", "")),
+        apellido=str(resultado.get("apellido", "")),
+        activo=bool(resultado.get("activo", False)),
+        acceso=bool(resultado["acceso"]),
+    )
 
 
 @router.put(

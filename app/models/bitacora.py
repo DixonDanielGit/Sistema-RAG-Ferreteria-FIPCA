@@ -39,6 +39,14 @@ _FILTRO_EVENTOS_VISIBLES = """
 )
 """
 
+_FILTRO_OCULTAR_EVENTOS_ADMINISTRATIVOS = """
+(
+    COALESCE(b.detalle ->> 'modo_administrativo', 'false') <> 'true'
+    AND COALESCE(b.detalle ->> 'intencion', '')
+        <> 'ventas_ayer_administrativa'
+)
+"""
+
 
 def registrar(
     *,
@@ -83,11 +91,14 @@ def listar(
     ip: str | None = None,
     limite: int = 100,
     solo_eventos_visibles: bool = False,
+    incluir_eventos_administrativos: bool = False,
 ) -> list[dict[str, Any]]:
     """Consulta la bitacora con los filtros del visor de auditoria (RF-05.2)."""
     condiciones: list[str] = []
     parametros: list[Any] = []
 
+    if not incluir_eventos_administrativos:
+        condiciones.append(_FILTRO_OCULTAR_EVENTOS_ADMINISTRATIVOS)
     if solo_eventos_visibles:
         condiciones.append(_FILTRO_EVENTOS_VISIBLES)
     if desde:
@@ -128,14 +139,17 @@ def listar(
     )
 
 
-def modulos() -> list[str]:
+def modulos(*, incluir_eventos_administrativos: bool = False) -> list[str]:
     """Modulos con eventos visibles, para el filtro del visor."""
+    filtros = [_FILTRO_EVENTOS_VISIBLES]
+    if not incluir_eventos_administrativos:
+        filtros.append(_FILTRO_OCULTAR_EVENTOS_ADMINISTRATIVOS)
     filas = consultar_todos(
         f"""
         SELECT DISTINCT modulo
           FROM bitacora b
          WHERE modulo IS NOT NULL
-           AND {_FILTRO_EVENTOS_VISIBLES}
+           AND {' AND '.join(filtros)}
          ORDER BY modulo
         """
     )

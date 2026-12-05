@@ -29,7 +29,8 @@ def _peticion(ruta: str = "/chat") -> Request:
 def _usuario():
     return {
         "id": 1,
-        "rol": "admin",
+        "usuario": "vendedor",
+        "rol": "ventas",
         "nombre": "Ada",
         "apellido": "Lovelace",
         "permisos": [],
@@ -50,12 +51,16 @@ def test_chat_muestra_origen_dbisam_y_sugerencias_de_la_copia(
     monkeypatch, datos_chat_dbisam
 ):
     monkeypatch.setattr(web, "_sesion", lambda _request: _usuario())
+    monkeypatch.setattr(
+        web.deps, "puede_acceder_administrativa", lambda _usuario: False
+    )
 
     respuesta = web.chat(_peticion())
     html = respuesta.body.decode("utf-8")
 
     assert respuesta.status_code == 200
     assert 'id="compositor-chat"' in html
+    assert 'id="boton-modo-administrativo"' not in html
     assert "Consulta catálogo, existencias y ventas de la copia DBISAM." in html
     assert 'id="chat-mensajes"' in html
     assert 'id="chat-cargando"' in html
@@ -171,8 +176,11 @@ def test_chat_muestra_origen_dbisam_y_sugerencias_de_la_copia(
 
 def test_chat_muestra_error_claro_si_falta_la_copia(monkeypatch):
     monkeypatch.setattr(web, "_sesion", lambda _request: _usuario())
+    monkeypatch.setattr(
+        web.deps, "puede_acceder_administrativa", lambda _usuario: False
+    )
 
-    def sin_copia():
+    def sin_copia(**_kwargs):
         raise chat_dbisam.FuenteDBISAMNoDisponible(
             "Configure DBISAM_DATA_PATH y monte la copia."
         )
@@ -188,6 +196,93 @@ def test_chat_muestra_error_claro_si_falta_la_copia(monkeypatch):
     assert "Configure DBISAM_DATA_PATH" in html
     assert 'id="boton-sugerencias-chat"' not in html
     assert 'data-chat-sugerencia="' not in html
+
+
+def test_chat_incluye_categoria_administrativa_solo_con_permiso(
+    monkeypatch, datos_chat_dbisam
+):
+    monkeypatch.setattr(web, "_sesion", lambda _request: _usuario())
+    monkeypatch.setattr(
+        web.deps, "puede_acceder_administrativa", lambda _usuario: True
+    )
+
+    respuesta = web.chat(_peticion())
+    html = respuesta.body.decode("utf-8")
+
+    assert respuesta.status_code == 200
+    assert "Dame una lista de productos que se vendieron ayer" in html
+    assert "Dame una lista de productos que se vendieron hoy" in html
+    assert "Dame una lista de productos que se vendieron esta semana" in html
+    assert "Dame una lista de productos que se vendieron este mes" in html
+    assert "Dame una lista de productos que se vendieron el mes pasado" in html
+    assert (
+        "Dame una lista de productos que se vendieron los últimos 3 meses"
+        in html
+    )
+    assert "Dame una lista de productos que se vendieron el año pasado" in html
+    assert "7 ejemplos" in html
+    assert html.count('class="chat__sugerencias-categoria"') == 4
+    assert re.search(
+        r'data-modo-preguntas="administrativo"[^>]*hidden',
+        html,
+    )
+    assert 'data-modo-preguntas="estandar"' in html
+    assert 'id="boton-modo-administrativo"' in html
+    assert 'aria-label="Activar Modo Administrativo"' in html
+    assert re.search(
+        r'id="boton-modo-administrativo"[^>]*>\s*<svg',
+        html,
+    )
+    assert 'aria-pressed="false"' in html
+
+
+def test_chat_js_envia_estado_del_modo_administrativo():
+    raiz = Path(__file__).resolve().parents[2]
+    script = (raiz / "app" / "static" / "js" / "chat.js").read_text(
+        encoding="utf-8"
+    )
+
+    assert 'id="boton-modo-administrativo"' in (
+        (raiz / "templates" / "chat.html").read_text(encoding="utf-8")
+    )
+    assert "modo_administrativo: modoAdministrativoActivo" in script
+    assert "modo_administrativo: Boolean(modoAdministrativo)" in script
+    assert "establecerModoAdministrativo(activar)" in script
+    assert "categoria.dataset.modoPreguntas" in script
+    assert "categoria.hidden = !visible" in script
+
+
+def test_chat_js_vacia_entrada_al_cambiar_modo_administrativo():
+    raiz = Path(__file__).resolve().parents[2]
+    script = (raiz / "app" / "static" / "js" / "chat.js").read_text(
+        encoding="utf-8"
+    )
+    manejador = script.split(
+        'if (botonModoAdministrativo) {', 1
+    )[1].split("function actualizarBotonSesiones", 1)[0]
+
+    assert 'entrada.value = "";' in manejador
+    assert "actualizarEntrada();" in manejador
+    assert "preguntaAdministrativaPrecargada" not in script
+
+
+def test_chat_js_conserva_modo_administrativo_al_recargar():
+    raiz = Path(__file__).resolve().parents[2]
+    script = (raiz / "app" / "static" / "js" / "chat.js").read_text(
+        encoding="utf-8"
+    )
+
+    assert '"fipca-chat-modo-administrativo"' in script
+    assert (
+        'window.sessionStorage.getItem("fipca-chat-modo-administrativo")'
+        in script
+    )
+    assert (
+        "establecerModoAdministrativo(leerModoAdministrativoGuardado())"
+        in script
+    )
+    assert "window.sessionStorage.setItem(" in script
+    assert "window.sessionStorage.removeItem(" in script
 
 
 def test_chat_redirige_al_perfil_si_el_cambio_de_clave_es_obligatorio(

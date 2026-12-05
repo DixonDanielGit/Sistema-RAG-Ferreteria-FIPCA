@@ -34,8 +34,9 @@
        data-tour="nav-configuracion"
        {% if activo == 'configuracion' %}aria-current="page"{% endif %}>Configuración</a>
     {% set puede_gestionar_usuarios = usuario and 'usuarios:gestionar' in usuario.permisos %}
+    {% set puede_administrar_acceso = usuario and usuario.usuario|lower == 'admin' %}
     {% set puede_gestionar_roles = usuario and usuario.rol == 'admin' %}
-    {% if puede_gestionar_usuarios or puede_gestionar_roles %}
+    {% if puede_gestionar_usuarios or puede_gestionar_roles or puede_administrar_acceso %}
     <details
       id="submenu-roles-usuarios"
       class="fipca-nav__grupo{% if activo in ['usuarios', 'roles'] %} fipca-nav__grupo--activo{% endif %}"
@@ -57,7 +58,7 @@
         </svg>
       </summary>
       <div class="fipca-nav__submenu">
-        {% if puede_gestionar_usuarios %}
+        {% if puede_gestionar_usuarios or puede_administrar_acceso %}
         <a class="fipca-nav__enlace" href="/usuarios"
            {% if activo == 'usuarios' %}aria-current="page"{% endif %}>Usuarios</a>
         {% endif %}

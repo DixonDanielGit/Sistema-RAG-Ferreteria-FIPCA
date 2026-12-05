@@ -655,6 +655,21 @@ CREATE TABLE usuarios (
 CREATE UNIQUE INDEX uq_usuarios_usuario_lower ON usuarios (LOWER(usuario));
 CREATE UNIQUE INDEX uq_usuarios_cedula_lower ON usuarios (LOWER(cedula));
 
+-- Acceso confidencial a la categoría Administrativa: solo concesiones por
+-- cuenta; nunca se hereda de rol_permiso.
+CREATE TABLE acceso_administrativo_usuario (
+    id_usuario INT PRIMARY KEY,
+    concedido_por INT NOT NULL,
+    creado_en TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT fk_acceso_administrativo_usuario
+        FOREIGN KEY (id_usuario) REFERENCES usuarios(id) ON DELETE CASCADE,
+    CONSTRAINT fk_acceso_administrativo_concedido_por
+        FOREIGN KEY (concedido_por) REFERENCES usuarios(id) ON DELETE RESTRICT,
+    CONSTRAINT chk_acceso_administrativo_sin_autoconcesion
+        CHECK (id_usuario <> concedido_por)
+);
+
 -- Preferencia personal del período inicial de estadísticas de ventas.
 CREATE TABLE preferencias_estadisticas_ventas (
     id_usuario INT PRIMARY KEY,
@@ -792,6 +807,7 @@ CREATE TABLE chat_mensajes (
     contenido VARCHAR(5000) NOT NULL CHECK (length(trim(contenido)) > 0),
     creado_en TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     exportacion_disponible BOOLEAN NOT NULL DEFAULT FALSE,
+    modo_administrativo BOOLEAN NOT NULL DEFAULT FALSE,
 
     CONSTRAINT fk_chat_mensajes_conversacion
         FOREIGN KEY (id_conversacion) REFERENCES chat_conversaciones(id_conversacion)
@@ -889,6 +905,8 @@ GRANT SELECT, INSERT, DELETE ON rol_permiso TO app_ferreteria;
 -- Usuarios: alta y modificacion. Sin DELETE: las cuentas se desactivan
 -- (activo = FALSE) para conservar la trazabilidad de la auditoria.
 GRANT SELECT, INSERT, UPDATE ON usuarios TO app_ferreteria;
+GRANT SELECT, INSERT, DELETE
+    ON acceso_administrativo_usuario TO app_ferreteria;
 
 -- Preferencias personales del período inicial de estadísticas de ventas.
 GRANT SELECT, INSERT, UPDATE ON preferencias_estadisticas_ventas TO app_ferreteria;

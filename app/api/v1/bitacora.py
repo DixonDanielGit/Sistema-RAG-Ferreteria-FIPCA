@@ -11,7 +11,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
-from app.api.deps import requiere_permiso
+from app.api.deps import es_cuenta_admin, requiere_permiso
 from app.models import bitacora as bitacora_model
 from app.schemas.bitacora_schema import EventoBitacora
 
@@ -36,7 +36,7 @@ def consultar(
     modulo: str | None = Query(default=None, max_length=50),
     ip: str | None = Query(default=None, max_length=45),
     limite: int = Query(default=10, ge=1, le=500),
-    _: dict[str, Any] = Depends(requiere_permiso(CAPACIDAD)),
+    usuario_actual: dict[str, Any] = Depends(requiere_permiso(CAPACIDAD)),
 ) -> list[dict[str, Any]]:
     """Devuelve los eventos mas recientes que cumplen los filtros."""
     if desde and hasta and desde > hasta:
@@ -54,6 +54,7 @@ def consultar(
         ip=ip,
         limite=limite,
         solo_eventos_visibles=True,
+        incluir_eventos_administrativos=es_cuenta_admin(usuario_actual),
     )
 
 
@@ -63,7 +64,9 @@ def consultar(
     summary="Modulos registrados en la bitacora",
 )
 def modulos(
-    _: dict[str, Any] = Depends(requiere_permiso(CAPACIDAD)),
+    usuario_actual: dict[str, Any] = Depends(requiere_permiso(CAPACIDAD)),
 ) -> list[str]:
     """Alimenta el filtro de modulo del visor."""
-    return bitacora_model.modulos()
+    return bitacora_model.modulos(
+        incluir_eventos_administrativos=es_cuenta_admin(usuario_actual)
+    )

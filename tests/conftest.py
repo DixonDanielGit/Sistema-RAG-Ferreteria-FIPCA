@@ -119,6 +119,8 @@ def bases_de_prueba():
                     "27_0",
                     "28_0",
                     "29_0",
+                    "30_0",
+                    "31_0",
                 ):
                     migracion = RAIZ / "scripts" / f"migracion_{version}.sql"
                     cur.execute(migracion.read_text(encoding="utf-8"))
