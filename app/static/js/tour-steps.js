@@ -594,6 +594,50 @@
         },
       },
     ],
+    notificaciones: [
+      {
+        element: '[data-tour="notificaciones-intro"]',
+        popover: {
+          title: "Centro de notificaciones",
+          description: "Revise en una sola bandeja los avisos reales de Seguridad y Reposición.",
+        },
+      },
+      {
+        element: '[data-tour="notificaciones-bandejas"]',
+        popover: {
+          title: "Bandejas",
+          description: "La bandeja de entrada, los avisos pospuestos y los completados son estados distintos.",
+        },
+      },
+      {
+        element: '[data-tour="notificaciones-motivos"]',
+        popover: {
+          title: "Motivo",
+          description: "Filtre la bandeja por avisos de Seguridad o sugerencias de Reposición.",
+        },
+      },
+      {
+        element: '[data-tour="notificaciones-acciones"]',
+        popover: {
+          title: "Acciones de selección",
+          description: "Seleccione avisos para completarlos o marcarlos como leídos. Leer no los completa.",
+        },
+      },
+      {
+        element: '[data-tour="notificaciones-no-leidas"]',
+        popover: {
+          title: "Solo no leídas",
+          description: "Active este filtro para revisar únicamente los avisos que todavía no ha leído.",
+        },
+      },
+      {
+        element: '[data-tour="notificaciones-lista"]',
+        popover: {
+          title: "Lista cronológica",
+          description: "El punto azul y el título en negrita indican un aviso no leído. Puede completarlo o posponerlo hasta mañana.",
+        },
+      },
+    ],
     perfil: [
       {
         element: '[data-tour="perfil-resumen"]',
@@ -702,13 +746,6 @@
         popover: {
           title: "Cómo se calcula",
           description: "Las sugerencias comparan ventas históricas con las existencias del depósito elegido; no modifican el inventario.",
-        },
-      },
-      {
-        element: '[data-tour="config-reposicion-historial"]',
-        popover: {
-          title: "Historial de sugerencias",
-          description: "Expanda un aviso para buscar productos y recorrerlos en páginas de 10, 20, 50 o 100 filas. Desde la campana puede abrir directamente el aviso más reciente.",
         },
       },
       {

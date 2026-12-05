@@ -459,7 +459,7 @@
         );
         boton.addEventListener("click", async function () {
           if (inicializacionChat) await inicializacionChat;
-          cargarConversacion(conversacion.id_conversacion);
+          await cargarConversacion(conversacion.id_conversacion);
         });
 
         var botonEliminar = document.createElement("button");
@@ -1731,7 +1731,8 @@
     establecerModoSeleccionMensajes(false);
     try {
       var detalle = await Fipca.pedir(
-        "/api/v1/chat/conversaciones/" + encodeURIComponent(id)
+        "/api/v1/chat/conversaciones/" + encodeURIComponent(id),
+        { timeoutMs: 30000 }
       );
       establecerModoSeleccionMensajes(false);
       conversacionActiva = detalle.id_conversacion;
@@ -1757,7 +1758,7 @@
       if (opciones.enfocarEntrada !== false) entrada.focus();
       return true;
     } catch (error) {
-      mostrarError();
+      mostrarError(error);
       return false;
     }
   }
@@ -1972,6 +1973,7 @@
         {
           metodo: "POST",
           cuerpo: { pregunta: pregunta },
+          timeoutMs: 120000,
         }
       );
       if (chatCargando) chatCargando.hidden = true;

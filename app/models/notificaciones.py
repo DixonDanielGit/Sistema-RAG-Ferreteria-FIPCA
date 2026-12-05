@@ -61,8 +61,15 @@ def listar(
     id_destinatario: int,
     *,
     limite: int = 10,
+    solo_activas: bool = True,
 ) -> dict[str, Any]:
     limite = max(1, min(int(limite), 50))
+    condicion_activa = (
+        "AND completada_en IS NULL "
+        "AND (pospuesta_hasta IS NULL OR pospuesta_hasta <= CURRENT_TIMESTAMP)"
+        if solo_activas
+        else ""
+    )
     ejecutar(
         """
         DELETE FROM notificaciones_seguridad
@@ -70,23 +77,25 @@ def listar(
         """
     )
     notificaciones = consultar_todos(
-        """
+        f"""
         SELECT id_notificacion, tipo, titulo, resumen, creada_en, leida_en
           FROM notificaciones_seguridad
          WHERE id_destinatario = %s
            AND creada_en >= CURRENT_TIMESTAMP - INTERVAL '180 days'
+           {condicion_activa}
          ORDER BY creada_en DESC, id_notificacion DESC
          LIMIT %s
         """,
         (id_destinatario, limite),
     )
     conteo = consultar_uno(
-        """
+        f"""
         SELECT COUNT(*) AS pendientes
           FROM notificaciones_seguridad
          WHERE id_destinatario = %s
            AND leida_en IS NULL
            AND creada_en >= CURRENT_TIMESTAMP - INTERVAL '180 days'
+           {condicion_activa}
         """,
         (id_destinatario,),
     )
@@ -124,15 +133,26 @@ def marcar_leida(id_destinatario: int, id_notificacion: int) -> bool:
     return fila is not None
 
 
-def marcar_todas_leidas(id_destinatario: int) -> int:
+def marcar_todas_leidas(
+    id_destinatario: int,
+    *,
+    solo_activas: bool = False,
+) -> int:
+    condicion_activa = (
+        "AND completada_en IS NULL "
+        "AND (pospuesta_hasta IS NULL OR pospuesta_hasta <= CURRENT_TIMESTAMP)"
+        if solo_activas
+        else ""
+    )
     with cursor_usuarios() as cur:
         cur.execute(
-            """
+            f"""
             UPDATE notificaciones_seguridad
                SET leida_en = CURRENT_TIMESTAMP
              WHERE id_destinatario = %s
                AND leida_en IS NULL
                AND creada_en >= CURRENT_TIMESTAMP - INTERVAL '180 days'
+               {condicion_activa}
             """,
             (id_destinatario,),
         )

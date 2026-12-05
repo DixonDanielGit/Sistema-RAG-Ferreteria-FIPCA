@@ -28,6 +28,7 @@ _HORAS_FRECUENCIA = {
     "diaria_2": (time(9), time(15)),
     "diaria_3": (time(9), time(13), time(17)),
 }
+MAX_PRODUCTOS_NOTIFICACION = 5
 
 
 def rango_periodo(periodo: str, hoy: date) -> tuple[date, date]:
@@ -253,6 +254,73 @@ def _slot_programado(
     return None
 
 
+def _ordenar_productos_prioritarios(
+    productos: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    return sorted(
+        productos,
+        key=lambda producto: (
+            -float(producto["unidades_vendidas"]),
+            not producto["urgente"],
+            str(producto["nombre"]).casefold(),
+            str(producto["codigo"]),
+        ),
+    )
+
+
+def _seleccionar_productos_prioritarios(
+    productos: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    return _ordenar_productos_prioritarios(productos)[:MAX_PRODUCTOS_NOTIFICACION]
+
+
+def productos_para_exportar(
+    detalle: dict[str, Any],
+) -> list[dict[str, Any]]:
+    productos = detalle.get("productos_exportacion")
+    if isinstance(productos, list):
+        return productos
+
+    deposito = detalle.get("deposito")
+    if not isinstance(deposito, dict):
+        raise ValueError("La notificación no contiene datos del depósito.")
+    deposito_codigo = deposito.get("codigo")
+    dias_cobertura = detalle.get("dias_cobertura")
+    periodo = detalle.get("periodo")
+    try:
+        desde = date.fromisoformat(detalle["desde"])
+        hasta = date.fromisoformat(detalle["hasta"])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ValueError(
+            "La notificación no contiene un período válido para exportar."
+        ) from exc
+    if (
+        isinstance(deposito_codigo, bool)
+        or not isinstance(deposito_codigo, int)
+        or deposito_codigo < 0
+        or isinstance(dias_cobertura, bool)
+        or not isinstance(dias_cobertura, int)
+        or not isinstance(periodo, str)
+    ):
+        raise ValueError(
+            "La notificación no contiene parámetros válidos para exportar."
+        )
+
+    calculo = calcular_recomendaciones(
+        {
+            "periodo_ventas": periodo,
+            "dias_cobertura": dias_cobertura,
+            "deposito_codigo": deposito_codigo,
+        },
+        hoy=hasta + timedelta(days=1),
+    )
+    if calculo["desde"] != desde or calculo["hasta"] != hasta:
+        raise ValueError(
+            "No se pudo reconstruir el período original de esta notificación."
+        )
+    return _ordenar_productos_prioritarios(calculo["productos"])
+
+
 def procesar_slot(slot: str, hoy: date | None = None) -> int:
     configuracion = alertas_model.obtener_configuracion()
     if (
@@ -264,11 +332,13 @@ def procesar_slot(slot: str, hoy: date | None = None) -> int:
 
     calculo = calcular_recomendaciones(configuracion, hoy=hoy)
     depositos_codigo = int(configuracion["deposito_codigo"])
-    recomendaciones = alertas_model.preparar_estado(
-        depositos_codigo,
-        calculo["productos"],
-        slot,
-        calculo["codigos_evaluados"],
+    recomendaciones = _seleccionar_productos_prioritarios(
+        alertas_model.preparar_estado(
+            depositos_codigo,
+            calculo["productos"],
+            slot,
+            calculo["codigos_evaluados"],
+        )
     )
     destinatarios = notificaciones_model.ids_admins_activos()
     notificaciones: list[dict[str, Any]] = []
@@ -286,6 +356,9 @@ def procesar_slot(slot: str, hoy: date | None = None) -> int:
             "dias_cobertura": calculo["dias_cobertura"],
             "deposito": calculo["deposito"],
             "productos": recomendaciones,
+            "productos_exportacion": _ordenar_productos_prioritarios(
+                calculo["productos"]
+            ),
         }
         notificaciones = alertas_model.crear_para_destinatarios(
             destinatarios,

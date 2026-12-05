@@ -83,7 +83,8 @@ def obtener(id_usuario: int, id_conversacion: int) -> dict | None:
             return None
         cursor.execute(
             """
-            SELECT id_mensaje, rol, contenido, creado_en
+            SELECT id_mensaje, rol, contenido, creado_en,
+                   exportacion_disponible
               FROM chat_mensajes
              WHERE id_conversacion = %s
              ORDER BY creado_en ASC, id_mensaje ASC
@@ -352,7 +353,12 @@ def vaciar_mensajes(id_usuario: int, id_conversacion: int) -> int | None:
 
 
 def guardar_interaccion(
-    id_usuario: int, id_conversacion: int, pregunta: str, respuesta: str
+    id_usuario: int,
+    id_conversacion: int,
+    pregunta: str,
+    respuesta: str,
+    *,
+    exportacion_disponible: bool = False,
 ) -> list[dict] | None:
     """Guarda pregunta y respuesta de forma atomica en una conversacion propia."""
     _validar_usuario(id_usuario)
@@ -379,14 +385,23 @@ def guardar_interaccion(
             return None
 
         mensajes = []
-        for rol, contenido in (("usuario", pregunta), ("asistente", respuesta)):
+        for rol, contenido, exportable in (
+            ("usuario", pregunta, False),
+            ("asistente", respuesta, exportacion_disponible),
+        ):
             cursor.execute(
                 """
-                INSERT INTO chat_mensajes (id_conversacion, rol, contenido)
-                VALUES (%s, %s, %s)
-                RETURNING id_mensaje, rol, contenido, creado_en
+                INSERT INTO chat_mensajes (
+                    id_conversacion,
+                    rol,
+                    contenido,
+                    exportacion_disponible
+                )
+                VALUES (%s, %s, %s, %s)
+                RETURNING id_mensaje, rol, contenido, creado_en,
+                          exportacion_disponible
                 """,
-                (id_conversacion, rol, contenido),
+                (id_conversacion, rol, contenido, exportable),
             )
             mensajes.append(cursor.fetchone())
 

@@ -11,6 +11,7 @@ from fastapi import (
     Path,
     Query,
     Request,
+    Response,
     status,
 )
 
@@ -25,6 +26,7 @@ from app.schemas.alertas_reposicion_schema import (
     MensajeReposicion,
 )
 from app.services import alertas_reposicion as alertas_service
+from app.services import reportes_excel
 from app.services.chat_dbisam import FuenteDBISAMNoDisponible
 
 router = APIRouter(
@@ -100,10 +102,66 @@ def guardar_configuracion(
 def listar_notificaciones(
     limite: int = Query(default=50, ge=1, le=100),
     antes_de: int | None = Query(default=None, gt=0),
+    solo_activas: bool = Query(default=False),
     usuario: dict[str, Any] = Depends(requiere_admin),
 ) -> dict[str, Any]:
     return alertas_model.listar(
-        int(usuario["id"]), limite=limite, antes_de=antes_de
+        int(usuario["id"]),
+        limite=limite,
+        antes_de=antes_de,
+        solo_activas=solo_activas,
+    )
+
+
+@router.get(
+    "/notificaciones/{id_notificacion}/xlsx",
+    summary="Descargar todos los productos de una sugerencia en Excel",
+)
+def descargar_excel_notificacion(
+    request: Request,
+    id_notificacion: int = Path(..., gt=0),
+    usuario: dict[str, Any] = Depends(requiere_admin),
+) -> Response:
+    detalle = alertas_model.obtener_detalle_exportacion(
+        int(usuario["id"]), id_notificacion
+    )
+    if detalle is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Sugerencia no encontrada.",
+        )
+    exportacion_recalculada = not isinstance(
+        detalle.get("productos_exportacion"), list
+    )
+    try:
+        productos = alertas_service.productos_para_exportar(detalle)
+        if exportacion_recalculada:
+            detalle = {**detalle, "exportacion_recalculada": True}
+        archivo = reportes_excel.generar_excel_reposicion(
+            id_notificacion,
+            detalle,
+            productos,
+        )
+    except FuenteDBISAMNoDisponible as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    registrar_evento(
+        request,
+        "descargo el detalle completo de una sugerencia de reposición en Excel",
+        id_usuario=usuario["id"],
+        detalle={
+            "id_notificacion": id_notificacion,
+            "productos": archivo.filas,
+        },
+    )
+    return Response(
+        content=archivo.contenido,
+        media_type=reportes_excel.TIPO_XLSX,
+        headers={
+            "Content-Disposition": f'attachment; filename="{archivo.nombre}"'
+        },
     )
 
 
@@ -113,9 +171,12 @@ def listar_notificaciones(
     summary="Marcar las sugerencias como leídas",
 )
 def marcar_todas_leidas(
+    solo_activas: bool = Query(default=False),
     usuario: dict[str, Any] = Depends(requiere_admin),
 ) -> MensajeReposicion:
-    actualizadas = alertas_model.marcar_todas_leidas(int(usuario["id"]))
+    actualizadas = alertas_model.marcar_todas_leidas(
+        int(usuario["id"]), solo_activas=solo_activas
+    )
     return MensajeReposicion(
         mensaje="Sugerencias marcadas como leídas.",
         actualizadas=actualizadas,

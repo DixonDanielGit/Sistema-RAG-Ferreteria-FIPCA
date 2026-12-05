@@ -60,6 +60,61 @@ def test_genera_xlsx_con_todo_el_catalogo_y_distingue_fila_faltante(
     assert hoja.auto_filter.ref == "A4:F6"
 
 
+def test_exporta_generadores_electricos_solo_del_catalogo(monkeypatch):
+    productos = [
+        {
+            "codigo": "GE-1",
+            "nombre": "Generador eléctrico 5 kW",
+            "categoria": "Equipos",
+            "marca": "FuerzaPro",
+            "stock": 2.0,
+        },
+        {
+            "codigo": "GE-2",
+            "nombre": "Generador eléctrico portátil",
+            "categoria": "Equipos",
+            "marca": "OtraMarca",
+            "stock": None,
+        },
+        {
+            "codigo": "GG-1",
+            "nombre": "Generador a gasolina",
+            "categoria": "Equipos",
+            "marca": "OtraMarca",
+            "stock": 1.0,
+        },
+        {
+            "codigo": "ME-1",
+            "nombre": "Motor eléctrico",
+            "categoria": "Equipos",
+            "marca": "OtraMarca",
+            "stock": 3.0,
+        },
+    ]
+    monkeypatch.setattr(
+        chat_dbisam,
+        "_cargar_datos",
+        lambda: {"productos": productos},
+    )
+    pregunta = (
+        "NECESITO LOS GENERADORES ELECTRICOS QUE ESTAN DISPONIBLESEN "
+        "LOS CATALOGOSCARGADOS Y MELOSEXPORTES A EXCEL"
+    )
+
+    archivo = chat_exportaciones.generar_excel(pregunta)
+    libro = load_workbook(BytesIO(archivo.contenido), data_only=False)
+    hoja = libro["Catálogo filtrado"]
+    codigos = [
+        hoja.cell(fila, 1).value
+        for fila in range(5, hoja.max_row + 1)
+    ]
+
+    assert archivo.intencion == "productos_generadores"
+    assert archivo.filas == 2
+    assert codigos == ["GE-1", "GE-2"]
+    assert hoja["F6"].value == "Sin fila"
+
+
 def test_genera_xlsx_filtrado_por_stock_y_excluye_filas_ausentes(
     datos_chat_dbisam,
 ):

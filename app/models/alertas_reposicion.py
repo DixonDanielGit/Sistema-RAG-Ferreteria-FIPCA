@@ -199,19 +199,56 @@ def crear_para_destinatarios(
     return filas
 
 
+def obtener_detalle_exportacion(
+    id_destinatario: int, id_notificacion: int
+) -> dict[str, Any] | None:
+    with cursor_usuarios(commit=False) as cur:
+        cur.execute(
+            """
+            SELECT detalle
+              FROM notificaciones_reposicion
+             WHERE id_destinatario = %s
+               AND id_notificacion = %s
+            """,
+            (id_destinatario, id_notificacion),
+        )
+        fila = cur.fetchone()
+    if fila is None:
+        return None
+    detalle = fila["detalle"]
+    return dict(detalle) if isinstance(detalle, dict) else {}
+
+
 def listar(
     id_destinatario: int,
     limite: int = 50,
     antes_de: int | None = None,
+    *,
+    solo_activas: bool = False,
 ) -> dict[str, Any]:
     limite = max(1, min(int(limite), 100))
+    condicion_activa = (
+        "AND completada_en IS NULL "
+        "AND (pospuesta_hasta IS NULL OR pospuesta_hasta <= CURRENT_TIMESTAMP)"
+        if solo_activas
+        else ""
+    )
+    condicion_pendientes = (
+        "AND completada_en IS NULL "
+        "AND (pospuesta_hasta IS NULL OR pospuesta_hasta <= CURRENT_TIMESTAMP)"
+        if solo_activas
+        else ""
+    )
     with cursor_usuarios(commit=False) as cur:
         cur.execute(
-            """
-            SELECT id_notificacion, titulo, resumen, detalle, creada_en, leida_en
+            f"""
+            SELECT id_notificacion, titulo, resumen,
+                   detalle - 'productos_exportacion' AS detalle,
+                   creada_en, leida_en
               FROM notificaciones_reposicion
              WHERE id_destinatario = %s
                AND (%s IS NULL OR id_notificacion < %s)
+               {condicion_activa}
              ORDER BY id_notificacion DESC
              LIMIT %s
             """,
@@ -219,11 +256,12 @@ def listar(
         )
         filas = [dict(fila) for fila in cur.fetchall()]
         cur.execute(
-            """
+            f"""
             SELECT COUNT(*) AS pendientes
               FROM notificaciones_reposicion
              WHERE id_destinatario = %s
                AND leida_en IS NULL
+               {condicion_pendientes}
             """,
             (id_destinatario,),
         )
@@ -241,14 +279,25 @@ def listar(
     }
 
 
-def marcar_todas_leidas(id_destinatario: int) -> int:
+def marcar_todas_leidas(
+    id_destinatario: int,
+    *,
+    solo_activas: bool = False,
+) -> int:
+    condicion_activa = (
+        "AND completada_en IS NULL "
+        "AND (pospuesta_hasta IS NULL OR pospuesta_hasta <= CURRENT_TIMESTAMP)"
+        if solo_activas
+        else ""
+    )
     with cursor_usuarios() as cur:
         cur.execute(
-            """
+            f"""
             UPDATE notificaciones_reposicion
                SET leida_en = CURRENT_TIMESTAMP
              WHERE id_destinatario = %s
                AND leida_en IS NULL
+               {condicion_activa}
             """,
             (id_destinatario,),
         )

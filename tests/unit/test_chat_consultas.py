@@ -28,6 +28,11 @@ VARIANTES_INTENTS = (
     ("¿Cuántos generadores tenemos?", "cantidad_generadores"),
     ("¿Cuántos generadores hay?", "cantidad_generadores"),
     ("Número de generadores", "cantidad_generadores"),
+    (
+        "NECESITO LOS GENERADORES ELECTRICOS QUE ESTAN DISPONIBLESEN "
+        "LOS CATALOGOSCARGADOS Y MELOSEXPORTES A EXCEL",
+        "productos_generadores",
+    ),
     ("¿Qué producto tiene más stock?", "producto_mas_stock"),
     ("¿Qué artículo tiene menos existencias?", "producto_menos_stock"),
     ("¿Cuánto se vendió hoy?", "ventas_hoy"),
@@ -238,6 +243,50 @@ def test_lista_completa_del_catalogo_ofrece_excel(datos_chat_dbisam):
     assert resultado["estadisticas_disponibles"] is False
     assert resultado["exportacion_disponible"] is True
     assert chat_dbisam.intencion_exportacion_excel(pregunta) == "listar_productos"
+
+
+def test_lista_generadores_electricos_ofrece_excel(datos_chat_dbisam):
+    datos_chat_dbisam["productos"] = [
+        {
+            "codigo": "GE-1",
+            "nombre": "Generador eléctrico 5 kW",
+            "categoria": "Equipos",
+            "marca": "FuerzaPro",
+            "stock": 2.0,
+        },
+        {
+            "codigo": "GG-1",
+            "nombre": "Generador a gasolina",
+            "categoria": "Equipos",
+            "marca": "OtraMarca",
+            "stock": 1.0,
+        },
+        {
+            "codigo": "ME-1",
+            "nombre": "Motor eléctrico",
+            "categoria": "Equipos",
+            "marca": "OtraMarca",
+            "stock": None,
+        },
+    ]
+    pregunta = (
+        "NECESITO LOS GENERADORES ELECTRICOS QUE ESTAN DISPONIBLESEN "
+        "LOS CATALOGOSCARGADOS Y MELOSEXPORTES A EXCEL"
+    )
+
+    resultado = chat_dbisam.responder(pregunta)
+
+    assert resultado["intencion"] == "productos_generadores"
+    assert "Encontré 1 producto del catálogo de generadores eléctricos" in (
+        resultado["respuesta"]
+    )
+    assert "una fila faltante no confirma stock cero" in resultado["respuesta"]
+    assert "Puedes descargar el listado en Excel." in resultado["respuesta"]
+    assert resultado["exportacion_disponible"] is True
+    assert (
+        chat_dbisam.intencion_exportacion_excel(pregunta)
+        == "productos_generadores"
+    )
 
 
 def test_consulta_stock_por_codigo_usa_la_existencia_registrada(

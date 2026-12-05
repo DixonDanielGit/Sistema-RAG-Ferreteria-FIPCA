@@ -34,8 +34,23 @@ def test_consulta_dbisam_responde_y_persiste_los_dos_mensajes(monkeypatch):
         },
     )
 
-    def guardar(id_usuario, id_conversacion, pregunta, respuesta):
-        persistidos.extend([id_usuario, id_conversacion, pregunta, respuesta])
+    def guardar(
+        id_usuario,
+        id_conversacion,
+        pregunta,
+        respuesta,
+        *,
+        exportacion_disponible,
+    ):
+        persistidos.extend(
+            [
+                id_usuario,
+                id_conversacion,
+                pregunta,
+                respuesta,
+                exportacion_disponible,
+            ]
+        )
         return [
             {
                 "id_mensaje": 10,
@@ -48,6 +63,7 @@ def test_consulta_dbisam_responde_y_persiste_los_dos_mensajes(monkeypatch):
                 "rol": "asistente",
                 "contenido": respuesta,
                 "creado_en": momento,
+                "exportacion_disponible": exportacion_disponible,
             },
         ]
 
@@ -81,6 +97,7 @@ def test_consulta_dbisam_responde_y_persiste_los_dos_mensajes(monkeypatch):
         8,
         "¿Cuánto stock total está registrado?",
         "SinvDep registra 7 unidades.",
+        True,
     ]
     assert auditoria["accion"] == (
         'Se le preguntó al chatbot "¿Cuánto stock total está registrado?"'
@@ -396,10 +413,16 @@ def test_consulta_lista_exportable_no_muestra_estadisticas(monkeypatch):
             "exportacion_disponible": True,
         },
     )
-    monkeypatch.setattr(
-        chat_api.chat_model,
-        "guardar_interaccion",
-        lambda _usuario, _conversacion, pregunta, respuesta: [
+
+    def guardar(
+        _usuario,
+        _conversacion,
+        pregunta,
+        respuesta,
+        *,
+        exportacion_disponible,
+    ):
+        return [
             {
                 "id_mensaje": 10,
                 "rol": "usuario",
@@ -411,9 +434,11 @@ def test_consulta_lista_exportable_no_muestra_estadisticas(monkeypatch):
                 "rol": "asistente",
                 "contenido": respuesta,
                 "creado_en": momento,
+                "exportacion_disponible": exportacion_disponible,
             },
-        ],
-    )
+        ]
+
+    monkeypatch.setattr(chat_api.chat_model, "guardar_interaccion", guardar)
     monkeypatch.setattr(chat_api, "registrar_evento", lambda *_args, **_kwargs: None)
 
     respuesta = _cliente().post(
@@ -457,12 +482,18 @@ def test_conversacion_restaurada_recupera_marcador_de_exportacion(monkeypatch):
                     "rol": "asistente",
                     "contenido": "Encontré 2 productos.",
                     "creado_en": momento,
+                    "exportacion_disponible": True,
                 },
             ],
         },
     )
+    def no_debe_recalcular(_pregunta):
+        raise AssertionError(
+            "El historial no debe analizar la pregunta en DBISAM"
+        )
+
     monkeypatch.setattr(
-        chat_api.chat_dbisam, "exportacion_disponible", lambda _pregunta: True
+        chat_api.chat_dbisam, "exportacion_disponible", no_debe_recalcular
     )
     monkeypatch.setattr(chat_api, "registrar_evento", lambda *_args, **_kwargs: None)
 

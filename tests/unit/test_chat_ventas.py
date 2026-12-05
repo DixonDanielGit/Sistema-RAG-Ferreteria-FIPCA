@@ -127,8 +127,16 @@ def test_responde_ventas_de_ayer_con_fecha_local_y_total_neto(
     assert llamada["hasta"] == date(2026, 4, 9)
 
 
-def test_responde_ventas_de_grupo_de_productos_en_fecha_corta(monkeypatch):
-    pregunta = "NECESITO LAS VENTAS DE TUBOS LAMINADOS DEL DIA 25/11/26"
+@pytest.mark.parametrize(
+    "pregunta",
+    [
+        "NECESITO LAS VENTAS DE TUBOS LAMINADOS DEL DIA 25/11/26",
+        "CUANTOS TUBOS LAMMINADOS SE VENDIERON EL 25/11/26",
+    ],
+)
+def test_responde_ventas_de_grupo_de_productos_en_fecha_corta(
+    monkeypatch, pregunta
+):
     productos = [
         {
             "codigo": "TL-1",

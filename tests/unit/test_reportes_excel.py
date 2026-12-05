@@ -269,3 +269,46 @@ def test_reporte_ventas_rechaza_seccion_desconocida(monkeypatch):
             date(2026, 11, 30),
             "desconocida",
         )
+
+
+def test_reporte_reposicion_exporta_todos_los_productos():
+    productos = [
+        {
+            "codigo": f"P-{indice:04d}",
+            "nombre": f"Producto {indice:04d}",
+            "existencia_actual": 0,
+            "unidades_vendidas": 1000 - indice,
+            "promedio_diario": 1,
+            "objetivo_cobertura": 14,
+            "cantidad_sugerida": 14,
+            "urgente": False,
+        }
+        for indice in range(1000)
+    ]
+
+    archivo = reportes_excel.generar_excel_reposicion(
+        10,
+        {
+            "desde": "2026-11-01",
+            "hasta": "2026-11-30",
+            "dias_cobertura": 14,
+            "deposito": {"descripcion": "Principal"},
+        },
+        productos,
+    )
+    hoja = _abrir(archivo)
+
+    assert archivo.filas == 1000
+    assert hoja.max_row == 1004
+    assert list(hoja.values)[3] == (
+        "Código",
+        "Producto",
+        "Existencia actual",
+        "Unidades vendidas",
+        "Promedio diario",
+        "Objetivo de cobertura",
+        "Cantidad sugerida",
+        "Estado",
+    )
+    assert hoja.cell(row=5, column=1).value == "P-0000"
+    assert hoja.cell(row=1004, column=1).value == "P-0999"

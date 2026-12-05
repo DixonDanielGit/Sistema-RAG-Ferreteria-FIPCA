@@ -31,6 +31,8 @@ Puedes preguntar, por ejemplo:
 - cuántas unidades hay de una marca o categoría;
 - qué producto tiene más o menos stock;
 - cuántas referencias de generadores aparecen en el catálogo;
+- qué generadores eléctricos aparecen en los catálogos cargados y descargar
+  el listado en Excel;
 - cuánto se vendió hoy o durante el mes actual;
 - cuántas ventas válidas hubo en esos períodos;
 - qué productos se vendieron más o menos;
@@ -112,6 +114,10 @@ numéricos; las consultas de lista incluyen sus productos o filas. Por ejemplo,
 “Dame una lista de todos los productos del inventario” exporta el catálogo
 completo con código, producto, marca, categoría y existencia registrada. Si
 falta la fila de existencia, el Excel lo indica como **Sin fila**, no como cero.
+También puedes pedir “Necesito los generadores eléctricos de los catálogos
+cargados y expórtalos a Excel”. El listado se filtra por las descripciones del
+catálogo y muestra la existencia actual cuando está registrada; no presume que
+una referencia sin fila tenga stock cero.
 
 Puedes preguntar, por ejemplo, “¿Cuánto se vendió ayer?”, “¿Cuántas facturas
 hubo la semana pasada?”, “Top 10 productos más vendidos en los últimos 7 días”
@@ -140,12 +146,12 @@ incluye negativos próximos a cero, pero no valores menores que -15. No
 reconstruye el stock que había en la fecha de venta.
 
 También puedes consultar las ventas de una familia o descripción, por ejemplo:
-“Necesito las ventas de tubos laminados del día 25/11/26”. El chat busca las
-referencias cuyo nombre o categoría coincida con los términos indicados, muestra
-hasta cinco referencias con sus unidades netas y permite descargar el detalle
-completo en Excel. Las fechas numéricas aceptan año de dos o cuatro cifras. Si
-no hay coincidencias en el catálogo, el chat lo indica en vez de mostrar las
-ventas generales del día.
+“Necesito las ventas de tubos laminados del día 25/11/26” o “¿Cuántos tubos
+laminados se vendieron el 25/11/26?”. El chat busca las referencias cuyo nombre
+o categoría coincida con los términos indicados, muestra hasta cinco referencias
+con sus unidades netas y permite descargar el detalle completo en Excel. Las
+fechas numéricas aceptan año de dos o cuatro cifras. Si no hay coincidencias en
+el catálogo, el chat lo indica en vez de mostrar las ventas generales del día.
 
 También puedes preguntar “¿Cuántas unidades se vendieron del código A-1 este
 año?” o “¿Cuántas unidades se vendieron de A-1 y B-2 este año?”. Para varios

@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+from datetime import datetime, time, timedelta
+from zoneinfo import ZoneInfo
+
 import pytest
 from starlette.websockets import WebSocketDisconnect
 
 from app.config import get_settings
 from app.db.session import cursor_usuarios
+from app.models import alertas_reposicion as alertas_reposicion_model
 from app.models import usuario as usuario_model
 from app.services import notificaciones_service
 
@@ -214,3 +218,167 @@ def test_la_bandeja_elimina_notificaciones_mayores_a_180_dias(
     assert actualizado.status_code == 200
     assert actualizado.json()["notificaciones"] == []
     assert actualizado.json()["pendientes"] == 0
+
+
+def test_centro_separa_lectura_completado_y_restauracion(
+    cliente, crear_cuenta, token_de
+):
+    admin = crear_cuenta(usuario="admin.centro.estados")
+    otro_admin = crear_cuenta(usuario="admin.centro.ajeno")
+    vendedor = crear_cuenta(usuario="ventas.centro.estados", rol="ventas")
+    notificaciones_service.crear_para_admins("cambio de rol de una cuenta")
+    reposicion = alertas_reposicion_model.crear_para_destinatarios(
+        [admin["id"], otro_admin["id"]],
+        slot="centro:estados:2026-12-03",
+        titulo="Sugerencias de reposición · 1 producto",
+        resumen="1 producto requiere revisión en Depósito principal.",
+        detalle={"productos": [{"codigo": "P-1", "nombre": "Producto"}]},
+    )
+    id_reposicion = next(
+        fila["id_notificacion"]
+        for fila in reposicion
+        if fila["id_destinatario"] == admin["id"]
+    )
+    cabeceras = _cabecera(token_de(admin))
+    inicial = cliente.get(
+        "/api/v1/notificaciones/centro", headers=cabeceras
+    )
+    ids = {
+        fila["origen"]: fila["id_notificacion"]
+        for fila in inicial.json()["notificaciones"]
+    }
+
+    marcadas = cliente.patch(
+        "/api/v1/notificaciones/centro/leidas",
+        json={
+            "notificaciones": [
+                {"origen": "seguridad", "id_notificacion": ids["seguridad"]},
+                {"origen": "reposicion", "id_notificacion": id_reposicion},
+            ]
+        },
+        headers=cabeceras,
+    )
+    leidas = cliente.get(
+        "/api/v1/notificaciones/centro?solo_no_leidas=true",
+        headers=cabeceras,
+    )
+    completadas = cliente.patch(
+        "/api/v1/notificaciones/centro/completadas",
+        json={
+            "notificaciones": [
+                {"origen": "seguridad", "id_notificacion": ids["seguridad"]},
+                {"origen": "reposicion", "id_notificacion": id_reposicion},
+            ]
+        },
+        headers=cabeceras,
+    )
+    historial = cliente.get(
+        "/api/v1/notificaciones/centro?vista=completadas",
+        headers=cabeceras,
+    )
+
+    assert inicial.status_code == 200
+    assert inicial.json()["totales"]["bandeja"] == 2
+    assert marcadas.status_code == 200
+    assert marcadas.json()["actualizadas"] == 2
+    assert leidas.json()["notificaciones"] == []
+    assert completadas.status_code == 200
+    assert completadas.json()["actualizadas"] == 2
+    assert historial.json()["totales"]["completadas"] == 2
+    assert all(fila["leida_en"] for fila in historial.json()["notificaciones"])
+    assert cliente.get(
+        "/api/v1/notificaciones", headers=cabeceras
+    ).json()["notificaciones"] == []
+    assert cliente.get(
+        "/api/v1/alertas-reposicion/notificaciones?solo_activas=true",
+        headers=cabeceras,
+    ).json()["notificaciones"] == []
+
+    restaurada = cliente.patch(
+        f"/api/v1/notificaciones/centro/seguridad/{ids['seguridad']}/bandeja",
+        headers=cabeceras,
+    )
+    ajena = cliente.patch(
+        f"/api/v1/notificaciones/centro/reposicion/{id_reposicion}/bandeja",
+        headers=_cabecera(token_de(otro_admin)),
+    )
+    sin_permiso = cliente.get(
+        "/api/v1/notificaciones/centro",
+        headers=_cabecera(token_de(vendedor)),
+    )
+
+    assert restaurada.status_code == 200
+    assert ajena.status_code == 404
+    assert sin_permiso.status_code == 403
+    assert cliente.get(
+        "/api/v1/notificaciones/centro", headers=cabeceras
+    ).json()["totales"]["bandeja"] == 1
+
+
+def test_posponer_reaparece_a_medianoche_de_caracas(
+    cliente, crear_cuenta, token_de
+):
+    admin = crear_cuenta(usuario="admin.centro.posponer")
+    notificaciones_service.crear_para_admins("cambio de rol de una cuenta")
+    alertas_reposicion_model.crear_para_destinatarios(
+        [admin["id"]],
+        slot="centro:posponer:2026-12-03",
+        titulo="Sugerencias de reposición · 1 producto",
+        resumen="1 producto requiere revisión en Depósito principal.",
+        detalle={"productos": []},
+    )
+    cabeceras = _cabecera(token_de(admin))
+    inicial = cliente.get(
+        "/api/v1/notificaciones/centro", headers=cabeceras
+    ).json()["notificaciones"]
+
+    for fila in inicial:
+        respuesta = cliente.patch(
+            f"/api/v1/notificaciones/centro/{fila['origen']}/"
+            f"{fila['id_notificacion']}/posponer",
+            headers=cabeceras,
+        )
+        assert respuesta.status_code == 200
+
+    pospuestas = cliente.get(
+        "/api/v1/notificaciones/centro?vista=pospuestas",
+        headers=cabeceras,
+    )
+    zona = ZoneInfo("America/Caracas")
+    manana = datetime.combine(
+        datetime.now(zona).date() + timedelta(days=1),
+        time.min,
+        tzinfo=zona,
+    )
+    assert pospuestas.status_code == 200
+    assert len(pospuestas.json()["notificaciones"]) == 2
+    for fila in pospuestas.json()["notificaciones"]:
+        fecha_pospuesta = datetime.fromisoformat(
+            fila["pospuesta_hasta"].replace("Z", "+00:00")
+        ).astimezone(zona)
+        assert fecha_pospuesta == manana
+
+    with cursor_usuarios() as cur:
+        cur.execute(
+            """
+            UPDATE notificaciones_seguridad
+               SET pospuesta_hasta = CURRENT_TIMESTAMP - INTERVAL '1 minute'
+             WHERE id_destinatario = %s
+            """,
+            (admin["id"],),
+        )
+        cur.execute(
+            """
+            UPDATE notificaciones_reposicion
+               SET pospuesta_hasta = CURRENT_TIMESTAMP - INTERVAL '1 minute'
+             WHERE id_destinatario = %s
+            """,
+            (admin["id"],),
+        )
+    bandeja = cliente.get(
+        "/api/v1/notificaciones/centro", headers=cabeceras
+    )
+
+    assert bandeja.status_code == 200
+    assert bandeja.json()["totales"]["bandeja"] == 2
+    assert bandeja.json()["totales"]["pospuestas"] == 0

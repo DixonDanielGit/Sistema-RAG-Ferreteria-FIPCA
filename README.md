@@ -875,6 +875,24 @@ venv\Scripts\python.exe scripts\aplicar_migracion.py 26_0
 venv\Scripts\python.exe scripts\aplicar_migracion.py 27_0
 ```
 
+La migración `28_0` agrega estados independientes de completado y posposición
+para Seguridad y Reposición. Aplíquela después de `27_0` en
+`ferreteria_usuarios` para habilitar el centro `/notificaciones`:
+
+```powershell
+venv\Scripts\python.exe scripts\aplicar_migracion.py 28_0
+```
+
+La migración `29_0` guarda junto con cada respuesta del chat si tiene una
+exportación disponible. Así, abrir conversaciones no vuelve a analizar el
+catálogo DBISAM para reconstruir el botón de Excel. Los mensajes guardados antes
+de esta migración conservan su contenido, pero no tendrán el botón de descarga.
+Aplíquela en `ferreteria_usuarios`:
+
+```powershell
+venv\Scripts\python.exe scripts\aplicar_migracion.py 29_0
+```
+
 Después, un administrador puede configurar en **Configuración → Reposición**
 el período completo de ventas que se analizará (día, semana, mes o año), los
 días de cobertura objetivo, la frecuencia de los avisos y el depósito. El valor
@@ -883,10 +901,10 @@ resumen diario. Las ventas se leen de la copia DBISAM sin escribir en ella. Si
 falta la copia, un depósito o información válida de ventas/existencia, el
 sistema no debe inferir valores y registrará el error para su diagnóstico.
 Stock negativo se marca como urgente; los avisos son sugerencias, no órdenes de
-compra. La campana suma las sugerencias pendientes al contador de avisos y las
-marca como leídas al abrir la sección Reposición. Las sugerencias se pueden
-quitar de la bandeja del administrador sin eliminar las notificaciones de
-seguridad ni reiniciar la deduplicación.
+compra. La campana suma las sugerencias pendientes al contador de avisos y cada
+bandeja ofrece **Marcar como leídas** para limpiar el contador sin borrar la
+sugerencia. Las sugerencias se pueden quitar de la bandeja del administrador sin
+eliminar las notificaciones de seguridad ni reiniciar la deduplicación.
 
 La migración `16_0` agrega `bitacora.detalle` (JSONB) para conservar el estado
 anterior y posterior de las operaciones sensibles sobre cuentas y roles. La

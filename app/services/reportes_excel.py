@@ -345,3 +345,71 @@ def generar_excel_estadisticas(
         [14, 22, 48, 22],
         {4: "#,##0.##"},
     )
+
+
+def generar_excel_reposicion(
+    id_notificacion: int,
+    detalle: dict[str, Any],
+    productos: list[dict[str, Any]],
+) -> ArchivoExcelReporte:
+    deposito = detalle.get("deposito") or {}
+    descripcion_deposito = deposito.get("descripcion") or "Depósito"
+    desde = str(detalle["desde"])
+    hasta = str(detalle["hasta"])
+    dias_cobertura = int(detalle["dias_cobertura"])
+    nota_recalculo = (
+        " Aviso anterior: las existencias se recalcularon al descargar."
+        if detalle.get("exportacion_recalculada")
+        else ""
+    )
+    filas = []
+    for producto in productos:
+        estado = (
+            "Existencia negativa"
+            if producto["urgente"]
+            else "Sin existencias"
+            if float(producto["existencia_actual"]) <= 0
+            else "Bajo cobertura"
+        )
+        filas.append(
+            [
+                str(producto["codigo"]),
+                str(producto["nombre"]),
+                producto["existencia_actual"],
+                producto["unidades_vendidas"],
+                producto["promedio_diario"],
+                producto["objetivo_cobertura"],
+                producto["cantidad_sugerida"],
+                estado,
+            ]
+        )
+
+    return _crear_excel(
+        f"sugerencias-reposicion-{id_notificacion}.xlsx",
+        "Sugerencias de reposición",
+        (
+            f"Período: {desde} a {hasta}. "
+            f"Depósito: {descripcion_deposito}. "
+            f"Cobertura: {dias_cobertura} días. "
+            f"Productos incluidos: {len(filas)}.{nota_recalculo}"
+        ),
+        [
+            "Código",
+            "Producto",
+            "Existencia actual",
+            "Unidades vendidas",
+            "Promedio diario",
+            "Objetivo de cobertura",
+            "Cantidad sugerida",
+            "Estado",
+        ],
+        filas,
+        [20, 42, 20, 20, 18, 24, 20, 22],
+        {
+            3: "#,##0.##",
+            4: "#,##0.##",
+            5: "#,##0.####",
+            6: "#,##0.##",
+            7: "#,##0.##",
+        },
+    )

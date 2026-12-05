@@ -61,6 +61,7 @@ INTENTS_EXPORTACION_CATALOGO_FILTRADO = frozenset(
         "productos_stock_rango",
         "productos_categoria",
         "productos_marca",
+        "productos_generadores",
     }
 )
 INTENTS_EXPORTACION_VENTAS_LISTA = frozenset(
@@ -298,6 +299,10 @@ def obtener_productos_catalogo_filtrados(
             for producto in productos
             if producto["marca"].casefold() == deteccion.marca.casefold()
         ]
+    if deteccion.clave == "productos_generadores":
+        productos = _productos_generadores(productos)
+        if deteccion.solo_electricos:
+            productos = productos_por_descripcion("electrico", productos)
     if deteccion.clave in {
         "stock_agotado",
         "productos_stock_cercano_cero",
@@ -1259,6 +1264,12 @@ def _responder_intent(
             filtro = f"de la categoría “{deteccion.categoria}”"
         elif clave == "productos_marca":
             filtro = f"de la marca “{deteccion.marca}”"
+        elif clave == "productos_generadores":
+            filtro = (
+                "del catálogo de generadores eléctricos"
+                if deteccion.solo_electricos
+                else "del catálogo de generadores"
+            )
         elif deteccion.stock_minimo == deteccion.stock_maximo:
             filtro = f"con existencia registrada de {_cantidad(deteccion.stock_minimo)}"
         else:
@@ -1272,8 +1283,13 @@ def _responder_intent(
         respuesta = (
             f"Encontré {len(seleccion)} "
             f"{_nombre_cantidad_productos(len(seleccion))} {filtro}. "
-            "Puedes descargar el listado en Excel."
         )
+        if clave == "productos_generadores":
+            respuesta += (
+                "El Excel muestra la existencia actual registrada; una fila "
+                "faltante no confirma stock cero. "
+            )
+        respuesta += "Puedes descargar el listado en Excel."
         if clave in {
             "stock_agotado",
             "productos_stock_cercano_cero",

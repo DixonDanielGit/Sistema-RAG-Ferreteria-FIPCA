@@ -11,6 +11,7 @@ from fastapi import (
     APIRouter,
     Depends,
     HTTPException,
+    Path,
     Query,
     WebSocket,
     WebSocketDisconnect,
@@ -21,11 +22,21 @@ from starlette.concurrency import run_in_threadpool
 from app.api.deps import requiere_admin, usuario_de_token
 from app.config import get_settings
 from app.models import notificaciones as notificaciones_model
+from app.models.centro_notificaciones import AccionNotificacion
 from app.schemas.notificaciones_schema import (
     MensajeNotificaciones,
     NotificacionDetalle,
     NotificacionesRespuesta,
 )
+from app.schemas.centro_notificaciones_schema import (
+    CambioLoteNotificaciones,
+    CentroNotificacionesRespuesta,
+    MensajeCentroNotificaciones,
+    OrigenNotificacion,
+    ReferenciaNotificacion,
+    VistaNotificaciones,
+)
+from app.services import centro_notificaciones as centro_notificaciones_service
 from app.services.notificaciones_realtime import gestor_notificaciones
 
 router = APIRouter(prefix="/notificaciones", tags=["Notificaciones"])
@@ -42,6 +53,181 @@ def listar(
     usuario: dict[str, Any] = Depends(requiere_admin),
 ) -> dict[str, Any]:
     return notificaciones_model.listar(usuario["id"], limite=limite)
+
+
+@router.get(
+    "/centro",
+    response_model=CentroNotificacionesRespuesta,
+    summary="Listar notificaciones del centro",
+)
+def listar_centro(
+    vista: VistaNotificaciones = Query(default="bandeja"),
+    motivo: OrigenNotificacion | None = Query(default=None),
+    solo_no_leidas: bool = Query(default=False),
+    limite: int = Query(default=50, ge=1, le=100),
+    desplazamiento: int = Query(default=0, ge=0, le=5000),
+    usuario: dict[str, Any] = Depends(requiere_admin),
+) -> dict[str, Any]:
+    return centro_notificaciones_service.listar(
+        int(usuario["id"]),
+        vista,
+        motivo=motivo,
+        solo_no_leidas=solo_no_leidas,
+        limite=limite,
+        desplazamiento=desplazamiento,
+    )
+
+
+def _actualizar_centro(
+    id_destinatario: int,
+    referencias: list[ReferenciaNotificacion],
+    accion: AccionNotificacion,
+) -> int:
+    return centro_notificaciones_service.actualizar(
+        id_destinatario,
+        referencias,
+        accion,
+    )
+
+
+@router.patch(
+    "/centro/leidas",
+    response_model=MensajeCentroNotificaciones,
+    summary="Marcar notificaciones seleccionadas como leídas",
+)
+def marcar_centro_leidas(
+    datos: CambioLoteNotificaciones,
+    usuario: dict[str, Any] = Depends(requiere_admin),
+) -> MensajeCentroNotificaciones:
+    actualizadas = _actualizar_centro(
+        int(usuario["id"]), datos.notificaciones, "leer"
+    )
+    return MensajeCentroNotificaciones(
+        mensaje="Notificaciones marcadas como leídas.",
+        actualizadas=actualizadas,
+    )
+
+
+@router.patch(
+    "/centro/completadas",
+    response_model=MensajeCentroNotificaciones,
+    summary="Completar notificaciones seleccionadas",
+)
+def completar_centro(
+    datos: CambioLoteNotificaciones,
+    usuario: dict[str, Any] = Depends(requiere_admin),
+) -> MensajeCentroNotificaciones:
+    actualizadas = _actualizar_centro(
+        int(usuario["id"]), datos.notificaciones, "completar"
+    )
+    return MensajeCentroNotificaciones(
+        mensaje="Notificaciones completadas.",
+        actualizadas=actualizadas,
+    )
+
+
+@router.patch(
+    "/centro/{origen}/{id_notificacion}/leida",
+    response_model=MensajeCentroNotificaciones,
+    summary="Marcar una notificación del centro como leída",
+)
+def marcar_centro_leida(
+    origen: OrigenNotificacion,
+    id_notificacion: int = Path(..., gt=0),
+    usuario: dict[str, Any] = Depends(requiere_admin),
+) -> MensajeCentroNotificaciones:
+    actualizadas = _actualizar_centro(
+        int(usuario["id"]),
+        [ReferenciaNotificacion(origen=origen, id_notificacion=id_notificacion)],
+        "leer",
+    )
+    if not actualizadas:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Notificación no encontrada.",
+        )
+    return MensajeCentroNotificaciones(
+        mensaje="Notificación marcada como leída.",
+        actualizadas=actualizadas,
+    )
+
+
+@router.patch(
+    "/centro/{origen}/{id_notificacion}/completada",
+    response_model=MensajeCentroNotificaciones,
+    summary="Completar una notificación del centro",
+)
+def completar_centro_una(
+    origen: OrigenNotificacion,
+    id_notificacion: int = Path(..., gt=0),
+    usuario: dict[str, Any] = Depends(requiere_admin),
+) -> MensajeCentroNotificaciones:
+    actualizadas = _actualizar_centro(
+        int(usuario["id"]),
+        [ReferenciaNotificacion(origen=origen, id_notificacion=id_notificacion)],
+        "completar",
+    )
+    if not actualizadas:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Notificación no encontrada o ya completada.",
+        )
+    return MensajeCentroNotificaciones(
+        mensaje="Notificación completada.",
+        actualizadas=actualizadas,
+    )
+
+
+@router.patch(
+    "/centro/{origen}/{id_notificacion}/posponer",
+    response_model=MensajeCentroNotificaciones,
+    summary="Posponer una notificación hasta mañana",
+)
+def posponer_centro(
+    origen: OrigenNotificacion,
+    id_notificacion: int = Path(..., gt=0),
+    usuario: dict[str, Any] = Depends(requiere_admin),
+) -> MensajeCentroNotificaciones:
+    actualizadas = _actualizar_centro(
+        int(usuario["id"]),
+        [ReferenciaNotificacion(origen=origen, id_notificacion=id_notificacion)],
+        "posponer",
+    )
+    if not actualizadas:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Notificación no encontrada o ya completada.",
+        )
+    return MensajeCentroNotificaciones(
+        mensaje="Notificación pospuesta hasta mañana.",
+        actualizadas=actualizadas,
+    )
+
+
+@router.patch(
+    "/centro/{origen}/{id_notificacion}/bandeja",
+    response_model=MensajeCentroNotificaciones,
+    summary="Devolver una notificación a la bandeja",
+)
+def devolver_a_bandeja(
+    origen: OrigenNotificacion,
+    id_notificacion: int = Path(..., gt=0),
+    usuario: dict[str, Any] = Depends(requiere_admin),
+) -> MensajeCentroNotificaciones:
+    actualizadas = _actualizar_centro(
+        int(usuario["id"]),
+        [ReferenciaNotificacion(origen=origen, id_notificacion=id_notificacion)],
+        "bandeja",
+    )
+    if not actualizadas:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Notificación no encontrada.",
+        )
+    return MensajeCentroNotificaciones(
+        mensaje="Notificación devuelta a la bandeja.",
+        actualizadas=actualizadas,
+    )
 
 
 @router.get(
@@ -68,9 +254,12 @@ def consultar_detalle(
     summary="Marcar todas las notificaciones como leidas",
 )
 def marcar_todas_leidas(
+    solo_activas: bool = Query(default=False),
     usuario: dict[str, Any] = Depends(requiere_admin),
 ) -> MensajeNotificaciones:
-    actualizadas = notificaciones_model.marcar_todas_leidas(usuario["id"])
+    actualizadas = notificaciones_model.marcar_todas_leidas(
+        usuario["id"], solo_activas=solo_activas
+    )
     return MensajeNotificaciones(
         mensaje="Notificaciones marcadas como leidas",
         actualizadas=actualizadas,

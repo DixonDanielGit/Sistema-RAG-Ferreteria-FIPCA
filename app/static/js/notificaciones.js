@@ -17,9 +17,6 @@
   var listaReposicion = raiz.querySelector(
     "[data-notificaciones-reposicion-lista]"
   );
-  var enlaceReposicion = raiz.querySelector(
-    "[data-notificaciones-reposicion-enlace]"
-  );
   var leerReposicion = raiz.querySelector(
     "[data-notificaciones-reposicion-leer]"
   );
@@ -143,7 +140,6 @@
 
   function mostrarReposicion(datos) {
     listaReposicion.replaceChildren();
-    enlaceReposicion.hidden = true;
     pendientesReposicion = Number(datos.pendientes) || 0;
     actualizarContador();
 
@@ -160,9 +156,20 @@
       notificacion.detalle &&
       Array.isArray(notificacion.detalle.productos)
         ? notificacion.detalle.productos
+            .slice()
+            .sort(function (primero, segundo) {
+              var ventas = Number(segundo.unidades_vendidas || 0) -
+                Number(primero.unidades_vendidas || 0);
+              if (ventas !== 0) return ventas;
+              return String(primero.nombre || primero.codigo || "").localeCompare(
+                String(segundo.nombre || segundo.codigo || ""),
+                "es"
+              );
+            })
+            .slice(0, 5)
         : [];
     estadoReposicion.textContent = notificacion.resumen;
-    productos.slice(0, 3).forEach(function (producto) {
+    productos.forEach(function (producto) {
       var fila = document.createElement("li");
       var nombre = document.createElement("strong");
       var existencias = document.createElement("span");
@@ -170,19 +177,11 @@
         (producto.nombre || "Producto") + " · " + (producto.codigo || "—");
       existencias.textContent =
         "Existencia " + formatoCantidad(producto.existencia_actual) +
-        " · sugerencia " + formatoCantidad(producto.cantidad_sugerida) +
-        " unidades" +
-        (producto.urgente ? " · urgente" : "");
+        " · ventas " + formatoCantidad(producto.unidades_vendidas);
       fila.className = "fipca-nav__reposicion-producto";
       fila.append(nombre, existencias);
       listaReposicion.appendChild(fila);
     });
-
-    enlaceReposicion.href =
-      "/configuracion?seccion=reposicion&alerta=" +
-      encodeURIComponent(notificacion.id_notificacion) +
-      "#historial-alertas-reposicion";
-    enlaceReposicion.hidden = false;
   }
 
   async function sincronizarReposicion() {
@@ -193,7 +192,7 @@
     cargandoReposicion = true;
     try {
       var datos = await window.Fipca.pedir(
-        "/api/v1/alertas-reposicion/notificaciones?limite=1"
+        "/api/v1/alertas-reposicion/notificaciones?limite=1&solo_activas=true"
       );
       mostrarReposicion(datos);
     } catch (error) {
@@ -216,7 +215,7 @@
     leerReposicion.disabled = true;
     try {
       await window.Fipca.pedir(
-        "/api/v1/alertas-reposicion/notificaciones/leidas",
+        "/api/v1/alertas-reposicion/notificaciones/leidas?solo_activas=true",
         { metodo: "PATCH" }
       );
       window.dispatchEvent(
@@ -281,9 +280,12 @@
     if (leerTodas.disabled) return;
     leerTodas.disabled = true;
     try {
-      await window.Fipca.pedir("/api/v1/notificaciones/leidas", {
-        metodo: "PATCH",
-      });
+      await window.Fipca.pedir(
+        "/api/v1/notificaciones/leidas?solo_activas=true",
+        {
+          metodo: "PATCH",
+        }
+      );
       await sincronizar();
     } catch (error) {
       if (error.message !== "Sesion expirada") {

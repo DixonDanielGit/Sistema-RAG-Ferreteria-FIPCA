@@ -135,6 +135,29 @@ class TestSesionWeb:
         assert respuesta.status_code == 303
         assert respuesta.headers["location"] == "/login"
 
+    def test_centro_notificaciones_es_solo_para_administradores(
+        self, navegador, crear_cuenta
+    ):
+        sin_sesion = navegador.get("/notificaciones", follow_redirects=False)
+        admin = crear_cuenta(usuario="admin.web.notificaciones")
+        _entrar(navegador, admin)
+        pagina = navegador.get("/notificaciones")
+        navegador.cookies.clear()
+        vendedor = crear_cuenta(
+            usuario="ventas.web.notificaciones", rol="ventas"
+        )
+        _entrar(navegador, vendedor)
+        sin_permiso = navegador.get("/notificaciones", follow_redirects=False)
+
+        assert sin_sesion.status_code == 303
+        assert sin_sesion.headers["location"] == "/login"
+        assert pagina.status_code == 200
+        assert "Notificaciones" in pagina.text
+        assert 'data-tour-start="notificaciones"' in pagina.text
+        assert "/static/js/notificaciones-pagina.js" in pagina.text
+        assert sin_permiso.status_code == 303
+        assert sin_permiso.headers["location"] == "/dashboard"
+
     def test_el_panel_muestra_el_nombre_con_sesion(self, navegador, crear_cuenta):
         cuenta = crear_cuenta(nombre="Ana")
         _entrar(navegador, cuenta)

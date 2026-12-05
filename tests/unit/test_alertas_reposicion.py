@@ -147,6 +147,173 @@ def test_calculo_usa_promedio_diario_y_cobertura(monkeypatch):
     assert calculo["productos"][1]["cantidad_sugerida"] == 4.0
 
 
+def test_notificacion_selecciona_los_cinco_productos_con_mas_ventas():
+    productos = [
+        {
+            "codigo": codigo,
+            "nombre": codigo,
+            "unidades_vendidas": ventas,
+            "urgente": urgente,
+        }
+        for codigo, ventas, urgente in [
+            ("A1", 15, False),
+            ("B2", 40, False),
+            ("C3", 20, False),
+            ("D4", 20, True),
+            ("E5", 10, False),
+            ("F6", 5, True),
+        ]
+    ]
+
+    resultado = alertas_reposicion._seleccionar_productos_prioritarios(productos)
+
+    assert [producto["codigo"] for producto in resultado] == [
+        "B2",
+        "D4",
+        "C3",
+        "A1",
+        "E5",
+    ]
+    assert [producto["codigo"] for producto in productos] == [
+        "A1",
+        "B2",
+        "C3",
+        "D4",
+        "E5",
+        "F6",
+    ]
+
+
+def test_notificacion_conserva_todos_los_productos_para_exportar(monkeypatch):
+    productos = [
+        {
+            "codigo": f"P-{indice:04d}",
+            "nombre": f"Producto {indice:04d}",
+            "unidades_vendidas": 1000 - indice,
+            "urgente": False,
+        }
+        for indice in range(1000)
+    ]
+    calculo = {
+        "desde": date(2026, 11, 1),
+        "hasta": date(2026, 11, 30),
+        "periodo": "mensual",
+        "dias_cobertura": 14,
+        "deposito": {"codigo": 2, "descripcion": "Principal"},
+        "productos": productos,
+        "codigos_evaluados": {item["codigo"] for item in productos},
+    }
+    guardado = {}
+    monkeypatch.setattr(
+        alertas_reposicion.alertas_model,
+        "obtener_configuracion",
+        lambda: {
+            "habilitada": True,
+            "deposito_codigo": 2,
+            "ultimo_slot_ejecutado": None,
+        },
+    )
+    monkeypatch.setattr(
+        alertas_reposicion,
+        "calcular_recomendaciones",
+        lambda *_args, **_kwargs: calculo,
+    )
+    monkeypatch.setattr(
+        alertas_reposicion.alertas_model,
+        "preparar_estado",
+        lambda _deposito, recomendaciones, _slot, _codigos: recomendaciones,
+    )
+    monkeypatch.setattr(
+        alertas_reposicion.notificaciones_model,
+        "ids_admins_activos",
+        lambda: [7],
+    )
+
+    def crear_notificacion(_destinatarios, *, detalle, **_kwargs):
+        guardado["detalle"] = detalle
+        return [{"id_destinatario": 7, "id_notificacion": 10}]
+
+    monkeypatch.setattr(
+        alertas_reposicion.alertas_model,
+        "crear_para_destinatarios",
+        crear_notificacion,
+    )
+    monkeypatch.setattr(
+        alertas_reposicion.alertas_model,
+        "marcar_productos_notificados",
+        lambda *_args: None,
+    )
+    monkeypatch.setattr(
+        alertas_reposicion.alertas_model,
+        "marcar_slot_ejecutado",
+        lambda *_args: None,
+    )
+    monkeypatch.setattr(
+        alertas_reposicion.gestor_notificaciones,
+        "publicar",
+        lambda *_args, **_kwargs: None,
+    )
+
+    assert alertas_reposicion.procesar_slot("slot-prueba") == 1
+    assert len(guardado["detalle"]["productos"]) == 5
+    assert len(guardado["detalle"]["productos_exportacion"]) == 1000
+    assert [
+        item["codigo"]
+        for item in guardado["detalle"]["productos_exportacion"][:5]
+    ] == [f"P-{indice:04d}" for indice in range(5)]
+
+
+def test_exportacion_de_notificacion_antigua_recalcula_todo_el_periodo(
+    monkeypatch,
+):
+    productos = [
+        {
+            "codigo": "B2",
+            "nombre": "Tubo",
+            "unidades_vendidas": 20,
+            "urgente": False,
+        },
+        {
+            "codigo": "A1",
+            "nombre": "Codo",
+            "unidades_vendidas": 35,
+            "urgente": False,
+        },
+    ]
+    llamada = {}
+
+    def calcular(configuracion, hoy):
+        llamada["configuracion"] = configuracion
+        llamada["hoy"] = hoy
+        return {
+            "desde": date(2026, 11, 1),
+            "hasta": date(2026, 11, 30),
+            "productos": productos,
+        }
+
+    monkeypatch.setattr(
+        alertas_reposicion, "calcular_recomendaciones", calcular
+    )
+    detalle = {
+        "desde": "2026-11-01",
+        "hasta": "2026-11-30",
+        "periodo": "mensual",
+        "dias_cobertura": 14,
+        "deposito": {"codigo": 2, "descripcion": "Principal"},
+        "productos": productos[:1],
+    }
+
+    resultado = alertas_reposicion.productos_para_exportar(detalle)
+
+    assert llamada["configuracion"] == {
+        "periodo_ventas": "mensual",
+        "dias_cobertura": 14,
+        "deposito_codigo": 2,
+    }
+    assert llamada["hoy"] == date(2026, 12, 1)
+    assert [producto["codigo"] for producto in resultado] == ["A1", "B2"]
+
+
 def test_lectura_stock_rechaza_codigo_deposito_fraccionario(
     monkeypatch, tmp_path
 ):

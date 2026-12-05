@@ -128,20 +128,6 @@ def obtener_conversacion(
     detalle = chat_model.obtener(usuario["id"], id_conversacion)
     if detalle is None:
         raise HTTPException(status_code=404, detail="Conversacion no encontrada")
-    pregunta_pendiente = None
-    for mensaje in detalle["mensajes"]:
-        if mensaje["rol"] == "usuario":
-            pregunta_pendiente = mensaje["contenido"]
-        elif mensaje["rol"] == "asistente":
-            try:
-                mensaje["exportacion_disponible"] = (
-                    chat_dbisam.exportacion_disponible(
-                        pregunta_pendiente or ""
-                    )
-                )
-            except chat_dbisam.FuenteDBISAMNoDisponible:
-                mensaje["exportacion_disponible"] = False
-            pregunta_pendiente = None
     registrar_evento(
         request,
         "consulto una conversacion del chat",
@@ -293,14 +279,15 @@ def consultar_chat(
             id_conversacion,
             datos.pregunta,
             resultado["respuesta"],
+            exportacion_disponible=bool(
+                resultado.get("exportacion_disponible", False)
+            ),
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     if mensajes is None:
         raise HTTPException(status_code=404, detail="Conversacion no encontrada")
-    exportacion_disponible = bool(
-        resultado.get("exportacion_disponible", False)
-    )
+    exportacion_disponible = bool(resultado.get("exportacion_disponible", False))
     for mensaje in mensajes:
         if mensaje["rol"] == "asistente":
             mensaje["estadisticas_disponibles"] = False

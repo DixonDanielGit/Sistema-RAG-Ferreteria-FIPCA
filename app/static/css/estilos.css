@@ -585,32 +585,6 @@ textarea {
   color: var(--texto-suave);
 }
 
-.fipca-nav__reposicion-enlace {
-  display: inline-flex;
-  min-height: 40px;
-  align-items: center;
-  margin-top: var(--esp-2);
-  color: var(--accion-texto-suave);
-  font-size: 0.82rem;
-  font-weight: 700;
-  text-decoration: underline;
-  text-underline-offset: 0.18em;
-}
-
-.fipca-nav__reposicion-enlace:hover {
-  color: var(--texto);
-}
-
-.fipca-nav__reposicion-enlace:focus-visible {
-  outline: 3px solid var(--anillo);
-  outline-offset: 2px;
-  border-radius: var(--radio-sm);
-}
-
-.fipca-nav__reposicion-enlace[hidden] {
-  display: none;
-}
-
 .fipca-nav__seguridad {
   padding-top: var(--esp-3);
 }
@@ -648,6 +622,37 @@ textarea {
   font-size: 0.78rem;
   font-weight: 650;
   cursor: pointer;
+}
+
+.fipca-nav__notificaciones-centro {
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  margin: var(--esp-3) var(--esp-4);
+  padding: 10px var(--esp-3);
+  border: 1px solid var(--accion-borde);
+  border-radius: var(--radio-sm);
+  background: var(--accion-suave);
+  color: var(--accion-texto-suave);
+  font-size: 0.88rem;
+  font-weight: 700;
+  text-align: center;
+  text-decoration: none;
+  transition:
+    background var(--transicion),
+    border-color var(--transicion),
+    color var(--transicion);
+}
+
+.fipca-nav__notificaciones-centro:hover {
+  border-color: var(--accion-superficie);
+  background: var(--superficie-alt);
+}
+
+.fipca-nav__notificaciones-centro:focus-visible {
+  outline: 3px solid var(--anillo);
+  outline-offset: -3px;
 }
 
 .fipca-nav__notificaciones-leer:disabled {

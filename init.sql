@@ -791,6 +791,7 @@ CREATE TABLE chat_mensajes (
     rol VARCHAR(20) NOT NULL CHECK (rol IN ('usuario', 'asistente', 'sistema')),
     contenido VARCHAR(5000) NOT NULL CHECK (length(trim(contenido)) > 0),
     creado_en TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    exportacion_disponible BOOLEAN NOT NULL DEFAULT FALSE,
 
     CONSTRAINT fk_chat_mensajes_conversacion
         FOREIGN KEY (id_conversacion) REFERENCES chat_conversaciones(id_conversacion)

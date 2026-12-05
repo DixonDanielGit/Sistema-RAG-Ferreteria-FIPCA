@@ -42,6 +42,7 @@ class DeteccionIntent:
     stock_maximo: float | None = None
     productos: tuple[dict[str, Any], ...] = ()
     filtro_producto: str | None = None
+    solo_electricos: bool = False
 
 
 # Reglas deterministas para consultas de catálogo, existencias y ventas.
@@ -134,6 +135,13 @@ CATALOGO_INTENTS = (
         (
             r"\b(cuantos|cantidad|numero)\b.*\b(generador(?:es)?)\b",
             r"\btotal\b.*\b(generador(?:es)?)\b",
+        ),
+    ),
+    Intent(
+        "productos_generadores",
+        (
+            r"\b(generador(?:es)?)\b.*\b(catalogo|excel|lista|listar)\b",
+            r"\b(catalogo|excel|lista|listar)\b.*\b(generador(?:es)?)\b",
         ),
     ),
     Intent(
@@ -834,6 +842,21 @@ def _buscar_productos_por_terminos(
     formas_terminos = [
         _formas_termino_categoria(termino) for termino in terminos
     ]
+
+    def coincide_con_palabra(
+        formas_termino: set[str], palabra: str
+    ) -> bool:
+        formas_producto = _formas_termino_categoria(palabra)
+        if formas_termino.intersection(formas_producto):
+            return True
+        return any(
+            len(forma) >= 5
+            and len(forma_producto) >= 5
+            and _una_edicion(forma, forma_producto)
+            for forma in formas_termino
+            for forma_producto in formas_producto
+        )
+
     coincidencias = []
     for producto in productos:
         palabras_producto = set(
@@ -843,15 +866,54 @@ def _buscar_productos_por_terminos(
         )
         if all(
             any(
-                formas_termino.intersection(
-                    _formas_termino_categoria(palabra)
-                )
+                coincide_con_palabra(formas_termino, palabra)
                 for palabra in palabras_producto
             )
             for formas_termino in formas_terminos
         ):
             coincidencias.append(producto)
     return tuple(coincidencias)
+
+
+def _corregir_terminos_catalogo(
+    terminos: tuple[str, ...],
+    productos: list[dict[str, Any]],
+) -> tuple[str, ...]:
+    vocabulario = {
+        palabra
+        for producto in productos
+        for palabra in normalizar(
+            f"{producto['nombre']} {producto.get('categoria', '')}"
+        ).split()
+    }
+    resultado = []
+    for termino in terminos:
+        formas = _formas_termino_categoria(termino)
+        exactas = [
+            palabra
+            for palabra in vocabulario
+            if formas.intersection(_formas_termino_categoria(palabra))
+        ]
+        if exactas:
+            resultado.append(termino)
+            continue
+        cercanas = [
+            palabra
+            for palabra in vocabulario
+            if len(palabra) >= 5
+            and any(
+                len(forma) >= 5 and _una_edicion(forma, palabra)
+                for forma in formas
+            )
+        ]
+        if len(cercanas) == 1:
+            corregido = cercanas[0]
+            if termino.endswith("s") and not corregido.endswith("s"):
+                corregido += "s"
+            resultado.append(corregido)
+        else:
+            resultado.append(termino)
+    return tuple(resultado)
 
 
 def _producto_mencionado_explicito(
@@ -882,6 +944,27 @@ def detectar(
 ) -> DeteccionIntent | None:
     """Devuelve el intent y las entidades que coinciden con el catalogo local."""
     consulta, corregidos = _normalizar_con_tolerancia(pregunta)
+    consulta_sin_espacios = consulta.replace(" ", "")
+    menciona_generadores = "generador" in consulta_sin_espacios
+    solicita_listado_generadores = any(
+        termino in consulta_sin_espacios
+        for termino in ("catalog", "excel", "lista", "listar", "muestr", "dame")
+    )
+    solicita_cantidad_generadores = _coincide(
+        consulta,
+        r"\b(cuantos|cantidad|numero|total)\b",
+    )
+    if (
+        menciona_generadores
+        and solicita_listado_generadores
+        and not solicita_cantidad_generadores
+    ):
+        return DeteccionIntent(
+            "productos_generadores",
+            terminos_corregidos=corregidos,
+            solo_electricos="electric" in consulta_sin_espacios,
+        )
+
     clave = "productos_vendidos_stock_bajo_semana_anterior"
     if _coincide(consulta, *PATRONES_POR_INTENT[clave]):
         cercano_a_cero = _coincide(
@@ -932,7 +1015,9 @@ def detectar(
             productos=_buscar_productos_por_terminos(
                 terminos_filtro, productos
             ),
-            filtro_producto=" ".join(terminos_filtro),
+            filtro_producto=" ".join(
+                _corregir_terminos_catalogo(terminos_filtro, productos)
+            ),
         )
 
     if (

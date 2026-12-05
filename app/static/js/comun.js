@@ -286,10 +286,30 @@
         solicitud.send(configuracion.body);
       });
     } else {
+      var controlador = null;
+      var temporizador = null;
+      if (opciones.timeoutMs && typeof window.AbortController === "function") {
+        controlador = new window.AbortController();
+        configuracion.signal = controlador.signal;
+        temporizador = window.setTimeout(function () {
+          controlador.abort();
+        }, opciones.timeoutMs);
+      }
       try {
         respuesta = await fetch(ruta, configuracion);
       } catch (error) {
+        if (controlador && controlador.signal.aborted) {
+          var errorTiempo = new Error(
+            "La consulta superó el límite de espera. El servidor podría " +
+              "completarla y guardarla de todos modos; actualice la conversación " +
+              "antes de repetirla."
+          );
+          errorTiempo.agotadoTiempo = true;
+          throw errorTiempo;
+        }
         throw new Error("No se pudo contactar con el servidor. Verifique su conexion.");
+      } finally {
+        if (temporizador !== null) window.clearTimeout(temporizador);
       }
     }
 

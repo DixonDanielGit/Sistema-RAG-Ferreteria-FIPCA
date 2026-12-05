@@ -1,0 +1,107 @@
+{% extends "base.html" %}
+
+{% block titulo %}Notificaciones{% endblock %}
+{% block clase_cuerpo %}cuerpo-notificaciones{% endblock %}
+
+{% block estilos_extra %}
+<link rel="stylesheet" href="/static/css/notificaciones-pagina.css?v={{ version }}" />
+{% endblock %}
+
+{% block navegacion %}
+{% set activo = 'notificaciones' %}
+{% include "_navbar.html" %}
+{% endblock %}
+
+{% block contenido %}
+<div class="centro-notificaciones" data-centro-notificaciones>
+  <header class="centro-notificaciones__cabecera">
+    <div>
+      <h1 data-tour="notificaciones-intro">Notificaciones</h1>
+      <p>Revise los avisos de seguridad y reposición de su empresa.</p>
+    </div>
+    {% set tour_name = 'notificaciones' %}
+    {% include "_tour_button.html" %}
+  </header>
+
+  <div class="centro-notificaciones__distribucion">
+    <aside class="centro-notificaciones__rail" aria-label="Filtros de notificaciones">
+      <nav class="centro-notificaciones__vistas" aria-label="Bandejas"
+           data-tour="notificaciones-bandejas">
+        <button class="centro-notificaciones__filtro centro-notificaciones__filtro--activo"
+                type="button" data-vista="bandeja" aria-current="page">
+          <span>Bandeja de entrada</span>
+          <span class="centro-notificaciones__contador" data-conteo="bandeja">0</span>
+        </button>
+        <button class="centro-notificaciones__filtro" type="button"
+                data-vista="pospuestas">
+          <span>Ver más tarde</span>
+          <span class="centro-notificaciones__contador" data-conteo="pospuestas">0</span>
+        </button>
+        <button class="centro-notificaciones__filtro" type="button"
+                data-vista="completadas">
+          <span>Completadas</span>
+          <span class="centro-notificaciones__contador" data-conteo="completadas">0</span>
+        </button>
+      </nav>
+
+      <div class="centro-notificaciones__motivos" data-tour="notificaciones-motivos">
+        <h2>Motivo</h2>
+        <button class="centro-notificaciones__filtro" type="button"
+                data-motivo="seguridad">
+          <span>Seguridad</span>
+        </button>
+        <button class="centro-notificaciones__filtro" type="button"
+                data-motivo="reposicion">
+          <span>Reposición</span>
+        </button>
+      </div>
+    </aside>
+
+    <section class="centro-notificaciones__trabajo"
+             aria-label="Lista de notificaciones">
+      <div class="centro-notificaciones__barra">
+        <div class="centro-notificaciones__acciones" data-tour="notificaciones-acciones">
+          <button class="centro-notificaciones__accion centro-notificaciones__accion--texto"
+                  type="button" data-seleccionar-todo>
+            Seleccionar todo
+          </button>
+          <button class="centro-notificaciones__accion" type="button"
+                  data-completar-seleccion disabled>
+            Completar
+          </button>
+          <button class="centro-notificaciones__accion" type="button"
+                  data-leer-seleccion disabled>
+            Marcar como leídas
+          </button>
+        </div>
+        <label class="centro-notificaciones__solo-no-leidas"
+               data-tour="notificaciones-no-leidas">
+          <input type="checkbox" data-solo-no-leidas />
+          <span>Solo no leídas</span>
+        </label>
+      </div>
+
+      <div class="centro-notificaciones__avisos">
+        <p class="centro-notificaciones__estado" data-estado role="status"
+           aria-live="polite" aria-atomic="true">Cargando notificaciones…</p>
+        <button class="centro-notificaciones__reintentar" type="button"
+                data-reintentar hidden>Reintentar</button>
+      </div>
+      <div class="centro-notificaciones__lista" data-lista
+           data-tour="notificaciones-lista" aria-busy="true"></div>
+      <div class="centro-notificaciones__vacio" data-vacio hidden>
+        <h2>Se han revisado todas las notificaciones de aquí</h2>
+        <p>Cuando haya avisos en esta bandeja, aparecerán en orden cronológico.</p>
+      </div>
+      <button class="centro-notificaciones__mas" type="button"
+              data-cargar-mas hidden>
+        Mostrar notificaciones anteriores
+      </button>
+    </section>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/js/notificaciones-pagina.js?v={{ version }}" defer></script>
+{% endblock %}

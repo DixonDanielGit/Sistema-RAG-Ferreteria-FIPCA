@@ -234,3 +234,19 @@ def test_chat_cierra_sugerencias_al_seleccionar_y_enviar():
 
     assert "establecerSugerenciasAbiertas(false)" in seleccion
     assert "establecerSugerenciasAbiertas(false)" in envio
+
+
+def test_chat_cancelara_la_espera_si_la_consulta_no_responde():
+    raiz = Path(__file__).resolve().parents[2]
+    script_chat = (raiz / "app" / "static" / "js" / "chat.js").read_text(
+        encoding="utf-8"
+    )
+    script_comun = (raiz / "app" / "static" / "js" / "comun.js").read_text(
+        encoding="utf-8"
+    )
+
+    assert "timeoutMs: 120000" in script_chat
+    assert "new window.AbortController()" in script_comun
+    assert "controlador.abort()" in script_comun
+    assert "controlador.signal.aborted" in script_comun
+    assert "actualice la conversación" in script_comun

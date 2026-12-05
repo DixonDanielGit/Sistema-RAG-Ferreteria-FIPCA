@@ -167,6 +167,23 @@ def dashboard(request: Request) -> HTMLResponse:
 
 
 @router.get(
+    "/notificaciones",
+    response_class=HTMLResponse,
+    summary="Centro de notificaciones",
+)
+def centro_notificaciones(request: Request) -> HTMLResponse:
+    usuario = _sesion(request)
+    if usuario is None:
+        return _redirigir("/login")
+    cambio = _redirigir_por_cambio_obligatorio(usuario)
+    if cambio is not None:
+        return cambio
+    if usuario.get("rol") != "admin":
+        return _redirigir("/dashboard")
+    return _html(request, "notificaciones.html", _contexto(request, usuario))
+
+
+@router.get(
     "/estadisticas-ventas",
     response_class=HTMLResponse,
     summary="Estadísticas de ventas",
