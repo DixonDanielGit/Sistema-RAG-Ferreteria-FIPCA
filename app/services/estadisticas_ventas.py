@@ -495,9 +495,9 @@ def obtener_ventas_detalladas_periodo(
             detalle["FDI_PRECIOCONDESCUENTO"],
             "FDI_PRECIOCONDESCUENTO",
         )
-        # P01 es actual; el resultado no confirma el descuento histórico.
+        # Compara ambos precios sin IVA; P01 es actual, no histórico.
         descuento = (
-            None
+            0.0
             if precio_lista is None
             else (precio_lista - precio_final) / precio_lista
         )

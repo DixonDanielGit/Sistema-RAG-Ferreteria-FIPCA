@@ -66,7 +66,7 @@ tipo, no por número de documento.
   interpretación contable y el significado de estados deben contrastarse con
   A2 antes de tomar cifras como oficiales. El importe neto no equivale al
   dinero cobrado.
-- El Excel administrativo compara el P01 actual (`a2InvCostosPrecios.FIC_P01PRECIOSINIMPUESTO`) con el precio final de línea (`SDetalleVenta.FDI_PRECIOCONDESCUENTO`) mediante `((PVP actual - PVF) / PVP actual) * 100`. P01 no conserva el precio histórico, así que el resultado es una comparación indicativa, no necesariamente el descuento aplicado al momento de la venta. Si P01 falta o no es positivo, el porcentaje queda `N/A`.
+- El Excel administrativo contiene Código, Nombre, Cantidad vendida, Precio de Venta, Precio Final y Porcentaje de descuento. Compara en base sin IVA el P01 actual (`a2InvCostosPrecios.FIC_P01PRECIOSINIMPUESTO`) con el precio final de línea (`SDetalleVenta.FDI_PRECIOCONDESCUENTO`) mediante `((PVP actual - PVF) / PVP actual) * 100`; no suma el IVA solo al PVP. P01 no conserva el precio histórico, así que el resultado es una comparación indicativa. Si P01 falta o no es positivo, Precio de Venta muestra “No se encontró registro” y el porcentaje queda en 0 %.
 - `SFixed` se ha inspeccionado estructuralmente, pero no se infiere su
   semántica de mínimos. Los mínimos y agotados siguen deshabilitados.
 - Cuentas, roles, permisos, bitácora e historial permanecen en PostgreSQL.

@@ -442,7 +442,6 @@ def _generar_excel_ventas_administrativa(pregunta: str) -> ArchivoExcelChat:
             "Código",
             "Nombre",
             "Cantidad vendida",
-            "Cantidad actual",
             "Precio de Venta",
             "Precio Final",
             "Porcentaje de descuento",
@@ -455,41 +454,34 @@ def _generar_excel_ventas_administrativa(pregunta: str) -> ArchivoExcelChat:
                 linea["nombre"],
                 linea["cantidad_vendida"],
                 (
-                    linea["cantidad_actual"]
-                    if linea["cantidad_actual"] is not None
-                    else "Sin registro"
-                ),
-                (
                     linea["precio_venta"]
                     if linea["precio_venta"] is not None
-                    else "N/A"
+                    else "No se encontró registro"
                 ),
                 linea["precio_final"],
                 (
                     linea["porcentaje_descuento"]
                     if linea["porcentaje_descuento"] is not None
-                    else "N/A"
+                    else 0
                 ),
             ]
         )
     _estilizar_encabezado(hoja, 1)
     for indice in range(2, hoja.max_row + 1):
         hoja.cell(indice, 3).number_format = "0.##"
-        hoja.cell(indice, 4).number_format = "0.##"
+        hoja.cell(indice, 4).number_format = "#,##0.00;[Red]-#,##0.00"
         hoja.cell(indice, 5).number_format = "#,##0.00;[Red]-#,##0.00"
-        hoja.cell(indice, 6).number_format = "#,##0.00;[Red]-#,##0.00"
-        if isinstance(hoja.cell(indice, 7).value, (int, float)):
-            hoja.cell(indice, 7).number_format = "0.00%"
+        if isinstance(hoja.cell(indice, 6).value, (int, float)):
+            hoja.cell(indice, 6).number_format = "0.00%"
     hoja.freeze_panes = "A2"
-    hoja.auto_filter.ref = f"A1:G{max(1, hoja.max_row)}"
+    hoja.auto_filter.ref = f"A1:F{max(1, hoja.max_row)}"
     for columna, ancho in {
         "A": 22,
         "B": 42,
         "C": 20,
-        "D": 18,
+        "D": 20,
         "E": 20,
-        "F": 20,
-        "G": 26,
+        "F": 26,
     }.items():
         hoja.column_dimensions[columna].width = ancho
     sufijo = (

@@ -294,7 +294,7 @@ def test_obtiene_lineas_del_dia_con_stock_y_precios_sin_incluir_anuladas(
         date(2026, 12, 4)
     )
     assert ventas_sin_pvp[0]["precio_venta"] is None
-    assert ventas_sin_pvp[0]["porcentaje_descuento"] is None
+    assert ventas_sin_pvp[0]["porcentaje_descuento"] == 0.0
 
     ventas_periodo = estadisticas_ventas.obtener_ventas_detalladas_periodo(
         date(2026, 12, 3),

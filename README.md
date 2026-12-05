@@ -914,10 +914,10 @@ administrativa ofrece seis ejemplos adicionales: hoy, esta semana, este mes, el
 mes pasado, los últimos tres meses y el año pasado. Al activar o desactivar el
 modo, el campo de consulta queda vacío; selecciona una sugerencia para cargar
 la pregunta que quieras enviar. El Excel contiene una fila por línea vigente de
-venta con las columnas Código, Nombre, Cantidad vendida, Cantidad actual, Precio
-de Venta, Precio Final y Porcentaje de descuento. Se excluyen operaciones
-anuladas; cuando falta la fila de stock se muestra “Sin registro” y si la copia
-contiene varios depósitos la exportación falla explícitamente.
+venta con las columnas Código, Nombre, Cantidad vendida, Precio de Venta, Precio
+Final y Porcentaje de descuento. Si no se encuentra un P01 positivo, Precio de
+Venta muestra “No se encontró registro” y el porcentaje queda en 0 %. Se
+excluyen operaciones anuladas.
 
 Las preguntas y descargas de esta intención se conservan en la bitácora con el
 marcador `modo_administrativo`; solo el username `admin` puede ver esas filas
@@ -935,9 +935,8 @@ En **Modo Administrativo** se pueden pedir productos vendidos para una fecha
 (`30/11/2026`), un mes (`noviembre 2026`), el mes actual o pasado, los últimos
 N meses, el año actual hasta hoy, el año pasado completo, un año calendario
 explícito o los últimos N años. Los rangos de «últimos N meses/años» son
-móviles; `año pasado` y un año explícito son años calendario. El Excel conserva
-las siete columnas administrativas descritas arriba y toma la existencia
-actual de la copia DBISAM, no una existencia histórica.
+móviles; `año pasado` y un año explícito son años calendario. El Excel contiene
+las seis columnas administrativas descritas arriba.
 
 En el Excel administrativo, el PVP se toma de
 `a2InvCostosPrecios.FIC_P01PRECIOSINIMPUESTO` (lista P01 actual), relacionado
@@ -945,9 +944,9 @@ por `FIC_CODEITEM` con `SDetalleVenta.FDI_CODIGO`; el PVF es
 `FDI_PRECIOCONDESCUENTO`. El porcentaje usa
 `((PVP actual - PVF) / PVP actual) * 100`; compara el precio de lista de hoy con
 el precio de una venta pasada y no representa necesariamente el descuento
-histórico aplicado en esa venta. Si P01 falta o no es positivo, tanto el precio
-de referencia como el porcentaje aparecen como `N/A`. La copia no permite
-confirmar por estos campos la forma real de pago en USD.
+histórico aplicado en esa venta. Si P01 falta o no es positivo, el precio de
+referencia muestra “No se encontró registro” y el porcentaje queda en 0 %.
+La copia no permite confirmar por estos campos la forma real de pago en USD.
 
 Después, un administrador puede configurar en **Configuración → Reposición**
 el período completo de ventas que se analizará (día, semana, mes o año), los

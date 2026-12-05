@@ -281,7 +281,7 @@ def test_genera_excel_administrativo_con_columnas_exactas_y_filas_por_linea(
                 "cantidad_actual": 7.0,
                 "precio_venta": None,
                 "precio_final": 95.0,
-                "porcentaje_descuento": None,
+                "porcentaje_descuento": 0.0,
             },
         ],
     )
@@ -296,28 +296,27 @@ def test_genera_excel_administrativo_con_columnas_exactas_y_filas_por_linea(
     assert archivo.desde == date(2026, 12, 4)
     assert archivo.hasta == date(2026, 12, 4)
     assert archivo.filas == 2
-    assert [hoja.cell(1, columna).value for columna in range(1, 8)] == [
+    assert [hoja.cell(1, columna).value for columna in range(1, 7)] == [
         "Código",
         "Nombre",
         "Cantidad vendida",
-        "Cantidad actual",
         "Precio de Venta",
         "Precio Final",
         "Porcentaje de descuento",
     ]
-    assert [hoja.cell(2, columna).value for columna in range(1, 8)] == [
+    assert [hoja.cell(2, columna).value for columna in range(1, 7)] == [
         "A-1",
         '=HYPERLINK("https://example.invalid")',
         2,
-        7,
         100,
         80,
         0.2,
     ]
     assert hoja["B2"].data_type == "s"
-    assert hoja["G2"].number_format == "0.00%"
-    assert hoja["E3"].value == "N/A"
-    assert hoja["G3"].value == "N/A"
+    assert hoja["F2"].number_format == "0.00%"
+    assert hoja["D3"].value == "No se encontró registro"
+    assert hoja["F3"].value == 0
+    assert hoja["G1"].value is None
 
 
 def test_genera_excel_administrativo_para_fecha_explicita(monkeypatch):
@@ -363,11 +362,10 @@ def test_genera_excel_administrativo_para_fecha_explicita(monkeypatch):
     assert archivo.intencion == (
         chat_dbisam.INTENT_EXPORTACION_ADMIN_VENTAS_PERIODO
     )
-    assert [hoja.cell(1, columna).value for columna in range(1, 8)] == [
+    assert [hoja.cell(1, columna).value for columna in range(1, 7)] == [
         "Código",
         "Nombre",
         "Cantidad vendida",
-        "Cantidad actual",
         "Precio de Venta",
         "Precio Final",
         "Porcentaje de descuento",
