@@ -3,7 +3,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from app.services import chat_dbisam
+from app.services import chat_dbisam, estadisticas_ventas
 from app.services.chat_intents import detectar
 
 
@@ -646,6 +646,11 @@ def test_respuesta_administrativa_ofrece_excel_para_ayer(
         chat_dbisam,
         "_fecha_actual_ventas",
         lambda: date(2026, 12, 5),
+    )
+    monkeypatch.setattr(
+        estadisticas_ventas,
+        "obtener_ventas_detalladas_periodo",
+        lambda *_args: [{"codigo": "A-1"}],
     )
 
     resultado = chat_dbisam.responder(

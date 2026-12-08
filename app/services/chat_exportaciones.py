@@ -47,8 +47,11 @@ DESCRIPCION_ANALISIS_ADMIN = (
     "actual con el precio vendido: si es bajo (cercano a 0 % o negativo), "
     "gana la ferretería porque conserva o mejora su margen; si es alto "
     "(especialmente sobre 20 %), gana el cliente al pagar menos y la "
-    "ferretería cede margen."
+    "ferretería cede margen. Los importes y porcentajes muestran hasta tres "
+    "decimales; las fórmulas conservan su precisión completa."
 )
+FORMATO_PRECISION_CALCULO = "#,##0.###"
+FORMATO_PORCENTAJE_PRECISION = "0.###%"
 
 
 @dataclass(frozen=True)
@@ -157,6 +160,8 @@ def _guardar_libro(
 def _generar_excel_catalogo() -> ArchivoExcelChat:
     resultado = chat_dbisam.obtener_catalogo_actual()
     productos = resultado["productos"]
+    if not productos:
+        raise ValueError("No hay productos en el catálogo para exportar.")
     libro = Workbook()
     hoja = libro.active
     hoja.title = "Catálogo"
@@ -224,6 +229,8 @@ def _generar_excel_catalogo_filtrado(pregunta: str) -> ArchivoExcelChat:
     if deteccion is None:
         raise ValueError("No se pudo resolver el filtro del catálogo.")
     productos = chat_dbisam.obtener_productos_catalogo_filtrados(deteccion)
+    if not productos:
+        raise ValueError("No hay productos que coincidan con el filtro.")
     libro = Workbook()
     hoja = libro.active
     hoja.title = "Catálogo filtrado"
@@ -373,6 +380,8 @@ def _generar_excel_productos_vendidos_stock_bajo(
             stock_maximo=deteccion.stock_maximo,
         )
     )
+    if not resultado["productos"]:
+        raise ValueError("No hay productos con ventas y stock en el rango.")
     libro = Workbook()
     hoja = libro.active
     hoja.title = "Ventas y stock bajo"
@@ -441,6 +450,8 @@ def _generar_excel_productos_vendidos_periodo(
     resultado = chat_dbisam.obtener_productos_vendidos_periodo(
         deteccion, pregunta
     )
+    if not resultado["productos"]:
+        raise ValueError("No hay productos vendidos para exportar.")
     libro = Workbook()
     hoja = libro.active
     hoja.title = "Productos vendidos"
@@ -598,7 +609,7 @@ def _generar_excel_ventas_administrativa(pregunta: str) -> ArchivoExcelChat:
         _estilizar_encabezado(hoja, 1)
         for columna in (1, 3, 7):
             hoja.cell(2, columna).number_format = '#,##0.00;[Red]-#,##0.00'
-        hoja.cell(2, 2).number_format = '#,##0.0000;[Red]-#,##0.0000'
+        hoja.cell(2, 2).number_format = '#,##0.###;[Red]-#,##0.###'
         if resultado_cambiario.total_bs is not None:
             hoja.cell(2, 5).number_format = '#,##0.00;[Red]-#,##0.00'
         if resultado_cambiario.tasa_paralelo is not None:
@@ -641,6 +652,8 @@ def _generar_excel_ventas_administrativa(pregunta: str) -> ArchivoExcelChat:
     lineas = estadisticas_ventas.obtener_ventas_detalladas_periodo(
         desde, hasta
     )
+    if not lineas:
+        raise ValueError("No hay ventas en el período para exportar.")
     tasa_bcv = chat_dbisam.auditoria_cambiaria.obtener_tasa_bcv()
     tasa_paralelo = chat_dbisam.auditoria_cambiaria.obtener_tasa_paralelo(
         chat_dbisam.RUTA_DBISAM
@@ -673,8 +686,8 @@ def _generar_excel_ventas_administrativa(pregunta: str) -> ArchivoExcelChat:
     for celda in ("A3", "C3", "E3"):
         hoja[celda].font = Font(bold=True)
     for celda in ("B3", "D3"):
-        hoja[celda].number_format = "#,##0.00"
-    hoja["F3"].number_format = "0.00%"
+        hoja[celda].number_format = FORMATO_PRECISION_CALCULO
+    hoja["F3"].number_format = FORMATO_PORCENTAJE_PRECISION
     hoja["A4"] = "Cómo analizar este Excel"
     hoja["A4"].font = Font(bold=True)
     hoja.merge_cells("A4:J4")
@@ -723,22 +736,22 @@ def _generar_excel_ventas_administrativa(pregunta: str) -> ArchivoExcelChat:
         if isinstance(hoja.cell(indice, 1).value, date):
             hoja.cell(indice, 1).number_format = "dd/mm/yyyy"
         hoja.cell(indice, 4).number_format = "0.##"
-        for columna in (5, 6, 7, 8):
-            hoja.cell(indice, columna).number_format = "#,##0.00"
-        hoja.cell(indice, 9).number_format = "0.00%"
-        if _es_numero(hoja.cell(indice, 10).value):
-            hoja.cell(indice, 10).number_format = "#,##0.00"
+        for columna in (5, 6, 7, 8, 10):
+            hoja.cell(indice, columna).number_format = (
+                FORMATO_PRECISION_CALCULO
+            )
+        hoja.cell(indice, 9).number_format = FORMATO_PORCENTAJE_PRECISION
     for columna, ancho in {
         "A": 15,
         "B": 18,
         "C": 42,
         "D": 18,
-        "E": 21,
-        "F": 18,
-        "G": 20,
-        "H": 22,
-        "I": 14,
-        "J": 18,
+        "E": 26,
+        "F": 26,
+        "G": 26,
+        "H": 26,
+        "I": 22,
+        "J": 26,
     }.items():
         hoja.column_dimensions[columna].width = ancho
     sufijo = (
@@ -764,6 +777,12 @@ def _generar_excel_ventas_administrativa(pregunta: str) -> ArchivoExcelChat:
 
 
 def _generar_excel_informe(informe: dict[str, Any]) -> ArchivoExcelChat:
+    grafico = informe.get("grafico")
+    valores_grafico = grafico.get("valores", []) if grafico else []
+    filas = max(len(informe["detalles"]), len(valores_grafico))
+    if filas == 0:
+        raise ValueError("No hay datos para generar el informe Excel.")
+
     libro = Workbook()
     resumen = libro.active
     resumen.title = "Resumen"
@@ -806,8 +825,6 @@ def _generar_excel_informe(informe: dict[str, Any]) -> ArchivoExcelChat:
     for columna, ancho in {"A": 42, "B": 32, "C": 72}.items():
         detalle.column_dimensions[columna].width = ancho
 
-    grafico = informe.get("grafico")
-    valores_grafico = grafico.get("valores", []) if grafico else []
     if valores_grafico:
         datos = libro.create_sheet("Datos")
         datos.append([grafico["titulo"]])
@@ -835,7 +852,6 @@ def _generar_excel_informe(informe: dict[str, Any]) -> ArchivoExcelChat:
             datos.cell(fila, 3).number_format = "0.##"
             datos.cell(fila, 4).number_format = "0.0%"
 
-    filas = max(len(informe["detalles"]), len(valores_grafico))
     fecha = datetime.now(chat_dbisam.ZONA_HORARIA_VENTAS).date().isoformat()
     return _guardar_libro(
         libro,
@@ -853,6 +869,8 @@ def _generar_excel_resultado_chat(
         raise ValueError(
             "La consulta ya no produce el mismo resultado; vuelva a ejecutarla."
         )
+    if not resultado.get("exportacion_disponible", False):
+        raise ValueError("No hay datos para generar el Excel de esta consulta.")
     lineas = [
         linea.strip()
         for linea in resultado["respuesta"].splitlines()

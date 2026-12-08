@@ -392,7 +392,6 @@ PALABRAS_CLAVE = frozenset(
         "cero",
         "disponibles",
         "dia",
-        "entre",
         "estado",
         "existencia",
         "existencias",
@@ -750,6 +749,7 @@ _PALABRAS_RUIDO_BUSQUEDA = frozenset(
         "donde",
         "el",
         "en",
+        "entre",
         "enero",
         "febrero",
         "marzo",
@@ -1869,6 +1869,19 @@ def detectar(
                 limite=limite,
             )
 
+    # Código explícito sin coincidencia en inventario.
+    if codigos_explicitos and _coincide(
+        consulta, r"\b(stock|existencias?|disponibles?|queda|quedan|hay|codigo)\b"
+    ):
+        coincidencias_cod = _buscar_productos_mencionados(pregunta, productos)
+        if not coincidencias_cod:
+            return DeteccionIntent(
+                "stock_producto",
+                terminos_corregidos=corregidos,
+                codigo_buscado=", ".join(codigos_explicitos),
+            )
+
+    # Categoría registrada o consulta de categoría explícita.
     categoria = extraer_categoria_stock(consulta)
     codigo_explicito = any(
         _frase_en_consulta(normalizar(producto["codigo"]), consulta)

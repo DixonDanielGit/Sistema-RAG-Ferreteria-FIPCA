@@ -122,13 +122,6 @@
       <div>
         <h1 id="titulo-chat">Chatbot</h1>
         <p>Consulta catálogo, existencias y ventas de la copia DBISAM.</p>
-        {% if dbisam_disponible %}
-          <p
-            class="chat__corte{% if chat_corte_atrasado %} chat__corte--atrasado{% endif %}"
-            role="{{ 'alert' if chat_corte_atrasado else 'status' }}"
-            aria-live="{{ 'assertive' if chat_corte_atrasado else 'polite' }}"
-          >{{ chat_corte }}</p>
-        {% endif %}
       </div>
       <div class="chat__acciones">
         <button

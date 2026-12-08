@@ -496,6 +496,8 @@ def test_modo_administrativo_acepta_rango_con_guiones(
     )
     assert "2026-06-12 a 2026-09-13" in resultado["respuesta"]
     assert "No se encontraron ventas vigentes" in resultado["respuesta"]
+    assert resultado["exportacion_disponible"] is False
+    assert "Descargar Excel" not in resultado["respuesta"]
 
 
 def test_modo_estandar_no_ejecuta_auditoria_cambiaria(
@@ -580,6 +582,28 @@ def test_responde_y_exporta_unidades_de_varios_productos(
     assert respuesta["exportacion_disponible"] is True
     assert llamada["desde"] == date(2026, 1, 1)
     assert llamada["hasta"] == date(2026, 4, 10)
+
+
+def test_lista_ventas_sin_resultados_no_ofrece_excel(
+    monkeypatch, datos_chat_dbisam
+):
+    _preparar_consulta(monkeypatch, _datos_ventas())
+    fecha = date(2026, 4, 9)
+    monkeypatch.setattr(
+        chat_dbisam,
+        "obtener_productos_vendidos_periodo",
+        lambda *_args: {
+            "desde": fecha,
+            "hasta": fecha,
+            "productos": [],
+        },
+    )
+
+    respuesta = chat_dbisam.responder("Lista los productos vendidos ayer")
+
+    assert respuesta["intencion"] == "productos_vendidos_periodo"
+    assert respuesta["exportacion_disponible"] is False
+    assert "descargar" not in respuesta["respuesta"].casefold()
 
 
 def test_responde_producto_menos_vendido_entre_los_positivos(

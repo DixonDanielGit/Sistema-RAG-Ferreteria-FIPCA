@@ -1068,6 +1068,35 @@ def test_descarga_administrativa_por_periodo_se_audita(monkeypatch):
     assert auditoria["detalle"]["modo_administrativo"] is True
 
 
+def test_descarga_excel_vacio_es_rechazada(monkeypatch):
+    monkeypatch.setattr(chat_api, "puede_acceder_administrativa", lambda _u: True)
+    monkeypatch.setattr(
+        chat_api.chat_exportaciones,
+        "generar_excel",
+        lambda *_args, **_kwargs: chat_exportaciones.ArchivoExcelChat(
+            contenido=b"xlsx",
+            nombre="vacio.xlsx",
+            desde=None,
+            hasta=None,
+            filas=0,
+            intencion=(
+                chat_api.chat_dbisam.INTENT_EXPORTACION_ADMIN_VENTAS_PERIODO
+            ),
+        ),
+    )
+
+    respuesta = _cliente().post(
+        "/api/v1/chat/exportaciones/xlsx",
+        json={
+            "pregunta": "Dame una lista de productos vendidos el 01/12/2026",
+            "modo_administrativo": True,
+        },
+    )
+
+    assert respuesta.status_code == 422
+    assert "No hay datos" in respuesta.json()["detail"]
+
+
 def test_conversacion_restaurada_recupera_marcador_de_exportacion(monkeypatch):
     momento = datetime(2026, 11, 25, tzinfo=timezone.utc)
     monkeypatch.setattr(

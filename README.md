@@ -271,9 +271,11 @@ formulaciones comunes y variantes tipográficas; si no hay una coincidencia
 confiable, el chat no sustituye el producto por otro. Un seguimiento como
 “¿Y el precio?” puede reutilizar el producto de la conversación; si hay varias
 coincidencias, muestra las opciones en vez de escoger una al azar.
-Las respuestas con listas o análisis habilitan la descarga en Excel: se usa
-el exportador estructurado cuando está disponible y, en los demás casos, se
-exporta el resultado textual que mostró el chat.
+Las respuestas con listas o análisis habilitan la descarga en Excel solo si
+hay datos para exportar: se usa el exportador estructurado cuando está
+disponible y, en los demás casos, se exporta el resultado textual que mostró
+el chat. Si la consulta no devuelve datos, no se muestra el botón ni se genera
+un archivo vacío.
 
 Las respuestas con datos y la cabecera del chat muestran el corte de la copia
 DBISAM. Si el archivo fuente más antiguo supera 24 horas, se advierte que los
@@ -928,7 +930,8 @@ concesiones no pertenecen a los roles ni se heredan. En **Chatbot**, las cuentas
 autorizadas pueden activar **Modo Administrativo** para consultar ventas por
 período. El campo queda vacío al cambiar de modo; abre **Preguntas sugeridas** y
 elige una consulta administrativa para cargarla. Después de enviarla, usa
-**Descargar Excel** en la respuesta. Mientras el modo esté activo, solo están
+**Descargar Excel** si hay ventas en el período. Si no hay datos, no se genera
+el archivo ni se muestra el botón. Mientras el modo esté activo, solo están
 disponibles las consultas administrativas; desactívalo para volver al chat
 normal. La categoría
 administrativa ofrece seis ejemplos adicionales: hoy, esta semana, este mes, el
@@ -938,7 +941,10 @@ la pregunta que quieras enviar. El Excel administrativo sigue el formato de
 `formato a seguir.xlsx` y contiene una sola hoja **Detalle de ventas** con una
 fila por línea vigente. Más arriba de la tabla se muestran el título, el período
 consultado, las tasas **BCV** y **Paralelo**, la brecha cambiaria y una
-descripción de cómo analizar el archivo. Las columnas son **Fecha de venta**,
+descripción de cómo analizar el archivo. Los importes y porcentajes muestran
+hasta tres decimales, mientras que los cálculos conservan su precisión. Si no
+hay ventas en el período, no se muestra el botón ni se genera un Excel vacío.
+Las columnas son **Fecha de venta**,
 **Documento**, **Código**, **Nombre**, **Cantidad vendida**, **Precio por unidad
 ($)**, **Precio total ($)**, **Conversión Paralelo**, **Conversión de $ a BCV**,
 **Descuento (%)** y **Precio lista (P01)**. El precio total es la cantidad
@@ -967,9 +973,8 @@ En **Modo Administrativo** se pueden pedir productos vendidos para una fecha
 (`30/11/2026`), un mes (`noviembre 2026`), el mes actual o pasado, los últimos
 N meses, el año actual hasta hoy, el año pasado completo, un año calendario
 explícito o los últimos N años. Los rangos de «últimos N meses/años» son
-móviles; `año pasado` y un año explícito son años calendario. La respuesta
-comienza indicando que el Excel fue generado y que puede descargarse con
-**Descargar Excel**. El chat muestra hasta 50 productos ordenados por unidades
+móviles; `año pasado` y un año explícito son años calendario. Cuando hay resultados, la respuesta indica que el Excel está disponible para
+descarga. El chat muestra hasta 50 productos ordenados por unidades
 vendidas y recorta la lista si el mensaje superaría el límite de 5000
 caracteres, indicando cuántos se muestran; el Excel conserva el detalle completo
 por fecha y documento.

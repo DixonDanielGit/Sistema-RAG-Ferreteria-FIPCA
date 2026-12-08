@@ -63,6 +63,11 @@ def descargar_exportacion_excel(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if archivo.filas < 1:
+        raise HTTPException(
+            status_code=422,
+            detail="No hay datos para generar el archivo Excel.",
+        )
     registrar_evento(
         request,
         "descargo un informe Excel desde el chat",

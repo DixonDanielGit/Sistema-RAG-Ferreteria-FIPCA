@@ -1358,16 +1358,14 @@ def responder_ventas_administrativas(pregunta: str) -> dict[str, Any]:
         )
     else:
         respuesta = (
-            f"No se encontraron ventas vigentes en {fecha_texto} ({periodo}). "
-            "De igual forma, preparé el archivo Excel por si deseas "
-            "descargarlo con el botón «Descargar Excel»."
+            f"No se encontraron ventas vigentes en {fecha_texto} ({periodo})."
         )
     return {
         "intencion": intencion,
         "respuesta": respuesta,
         "fuente": ETIQUETA_FUENTE,
         "estadisticas_disponibles": False,
-        "exportacion_disponible": True,
+        "exportacion_disponible": bool(lineas),
     }
 
 
@@ -1528,7 +1526,7 @@ def _formatear_detalle_precio(
 
 def _responder_ventas(
     deteccion: DeteccionIntent, pregunta: str
-) -> tuple[str, str]:
+) -> tuple[str, str, bool]:
     from app.services import estadisticas_ventas
 
     if deteccion.codigo_buscado:
@@ -1536,6 +1534,7 @@ def _responder_ventas(
             f"No encontré el código {deteccion.codigo_buscado} en el catálogo "
             "DBISAM.",
             ETIQUETA_FUENTE,
+            False,
         )
 
     clave = deteccion.clave
@@ -1593,6 +1592,7 @@ def _responder_ventas(
                 f"No hay productos con unidades netas positivas para comparar "
                 f"durante {periodo}.",
                 corte,
+                False,
             )
         if clave == "producto_mas_vendido":
             producto = productos[0]
@@ -1635,6 +1635,7 @@ def _responder_ventas(
                 f"No hay productos con unidades netas positivas para comparar "
                 f"durante {periodo}.",
                 corte,
+                False,
             )
         producto = productos[0]
         texto = (
@@ -1658,8 +1659,10 @@ def _responder_ventas(
                 f"{_unidades_netas_texto(resumen['unidades_netas'])} en "
                 f"{cantidad_productos} "
                 f"{_nombre_cantidad_productos(cantidad_productos)} con ventas "
-                "netas positivas. Puedes descargar el detalle en Excel."
+                "netas positivas."
             )
+            if cantidad_productos:
+                texto += " Puedes descargar el detalle en Excel."
         else:
             codigo = deteccion.producto["codigo"]
             producto = next(
@@ -1688,7 +1691,19 @@ def _responder_ventas(
 
     if nota_corte:
         texto += nota_corte
-    return texto, corte
+    hay_datos = resumen["ventas_validas"] > 0
+    if clave in {
+        "ventas_producto_hoy",
+        "ventas_producto_mes",
+        "ventas_producto_periodo",
+    } and deteccion.producto is not None:
+        hay_datos = any(
+            producto["codigo"].casefold()
+            == deteccion.producto["codigo"].casefold()
+            and producto["unidades_netas"] > 0
+            for producto in datos.get("productos", [])
+        )
+    return texto, corte, hay_datos
 
 
 def permite_estadisticas(deteccion: DeteccionIntent | None) -> bool:
@@ -1932,6 +1947,8 @@ def _responder_intent(
         )
 
     if clave == "listar_productos":
+        if not productos:
+            return "El catálogo DBISAM no contiene productos para listar."
         total_pg, _provs, buscador_disponible = _consultar_universo_buscador()
         respuesta = (
             f"El catálogo contiene {resumen['productos_catalogo']} productos "
@@ -2104,7 +2121,7 @@ def _responder_intent(
         return _responder_consultar_producto(deteccion, datos)
 
     if clave in {"proveedores_lista", "proveedor_producto"}:
-        return _responder_proveedores(deteccion, datos)
+        return _responder_proveedores(deteccion, datos)[0]
 
     raise ValueError(f"No hay respuesta configurada para el intent: {clave}")
 
@@ -2227,6 +2244,38 @@ def _productos_con_precio(
         )
     )
     return resultado, moneda, productos_con_precio - len(resultado)
+
+
+def _hay_resultados_precio(
+    deteccion: DeteccionIntent, datos: dict[str, Any]
+) -> bool:
+    productos = datos["productos"]
+    if deteccion.clave in {"producto_mas_caro", "producto_mas_barato"}:
+        return bool(
+            _productos_con_precio(productos, datos.get("tasa_paralelo"))[0]
+        )
+    if deteccion.clave == "productos_rango_precio":
+        minimo = deteccion.precio_minimo
+        maximo = deteccion.precio_maximo
+        return (
+            minimo is not None
+            and maximo is not None
+            and minimo <= maximo
+            and any(
+                isinstance(producto.get("precio_usd"), (int, float))
+                and minimo <= float(producto["precio_usd"]) <= maximo
+                for producto in productos
+            )
+        )
+    coincidencias = list(deteccion.productos)
+    if not coincidencias and deteccion.producto is not None:
+        coincidencias = [deteccion.producto]
+    return bool(
+        coincidencias
+        and _productos_con_precio(
+            coincidencias, datos.get("tasa_paralelo")
+        )[0]
+    )
 
 
 def _responder_precios(
@@ -2414,7 +2463,7 @@ def _formatear_contacto_proveedor(prov: dict[str, Any]) -> str:
 
 def _responder_proveedores(
     deteccion: DeteccionIntent, datos: dict[str, Any]
-) -> str:
+) -> tuple[str, bool]:
     proveedores_dbisam: dict[str, dict[str, str]] = datos.get("proveedores") or {}
     por_producto: dict[str, list[str]] = (
         datos.get("proveedores_por_producto") or {}
@@ -2442,7 +2491,7 @@ def _responder_proveedores(
                 respuesta += (
                     "\nNo se pudo verificar el universo PostgreSQL."
                 )
-            return respuesta
+            return respuesta, True
         if proveedores_dbisam:
             lista = sorted(
                 proveedores_dbisam.values(),
@@ -2460,19 +2509,22 @@ def _responder_proveedores(
                     "\nNo se pudo consultar el catálogo PostgreSQL."
                     if not buscador_disponible
                     else ""
-                )
+                ),
+                True,
             )
         if datos.get("proveedores_disponibles") is False:
             return (
                 "No se pudo consultar la lista de proveedores: faltan las "
-                "tablas necesarias en la copia DBISAM."
+                "tablas necesarias en la copia DBISAM.",
+                False,
             )
         if not buscador_disponible:
             return (
                 "No se pudo consultar PostgreSQL y no hay proveedores "
-                "disponibles en la copia DBISAM."
+                "disponibles en la copia DBISAM.",
+                False,
             )
-        return "No hay proveedores registrados disponibles para consultar."
+        return "No hay proveedores registrados disponibles para consultar.", False
 
     # proveedor_producto: buscar proveedor por producto o por nombre de proveedor.
     coincidencias = list(deteccion.productos)
@@ -2495,13 +2547,16 @@ def _responder_proveedores(
                         + " | ".join(nombres)
                     )
         if encontrados:
-            return "Proveedores registrados en la copia DBISAM:\n" + "\n".join(
-                encontrados
+            return (
+                "Proveedores registrados en la copia DBISAM:\n"
+                + "\n".join(encontrados),
+                True,
             )
         if producto_consultado and datos.get("proveedores_disponibles") is False:
             return (
                 "No se pudo verificar el proveedor del producto porque faltan "
-                "las tablas de relación de proveedores en la copia DBISAM."
+                "las tablas de relación de proveedores en la copia DBISAM.",
+                False,
             )
     termino = deteccion.filtro_producto
     if termino:
@@ -2522,7 +2577,7 @@ def _responder_proveedores(
                 f"{indice}. {_formatear_contacto_proveedor(prov)}"
                 for indice, prov in enumerate(provs_match[:5], start=1)
             ]
-            return "Proveedores coincidentes:\n" + "\n".join(lineas)
+            return "Proveedores coincidentes:\n" + "\n".join(lineas), True
         return (
             f"No encontré un proveedor vinculado a “{termino}” en la copia "
             "DBISAM"
@@ -2530,14 +2585,15 @@ def _responder_proveedores(
                 " ni en los proveedores cargados."
                 if buscador_disponible
                 else "; no se pudo consultar el catálogo PostgreSQL."
-            )
+            ),
+            False,
         )
-    return "Indique el producto o proveedor que desea consultar."
+    return "Indique el producto o proveedor que desea consultar.", False
 
 
 def _responder_compras_periodo(
     deteccion: DeteccionIntent, pregunta: str, datos_catalogo: dict[str, Any]
-) -> str:
+) -> tuple[str, bool]:
     from app.services import estadisticas_ventas
 
     desde, hasta, periodo = obtener_rango_periodo_ventas(deteccion, pregunta)
@@ -2546,11 +2602,15 @@ def _responder_compras_periodo(
     if "ultima compra" in consulta:
         ultima = resumen.get("ultima_compra")
         if ultima is None:
-            return "No hay compras vigentes registradas en la copia DBISAM."
+            return (
+                "No hay compras vigentes registradas en la copia DBISAM.",
+                False,
+            )
         return (
             f"La última compra registrada fue el {ultima['fecha'].isoformat()} "
             f"(documento {ultima['documento']}) por un total neto de "
-            f"{_formatear_monto(ultima['total_neto'])}."
+            f"{_formatear_monto(ultima['total_neto'])}.",
+            True,
         )
     texto = (
         f"Durante {periodo} se registraron {resumen['compras_validas']} "
@@ -2561,7 +2621,7 @@ def _responder_compras_periodo(
     nota = _nota_corte_datos(
         datos_catalogo, hasta=hasta, ventas_validas=resumen["compras_validas"]
     )
-    return texto + nota
+    return texto + nota, resumen["compras_validas"] > 0
 
 
 def _responder_analitica_ventas(
@@ -2601,7 +2661,10 @@ def _responder_analitica_ventas(
             datos_catalogo,
             hasta=hasta_actual,
             ventas_validas=actual["resumen"]["ventas_validas"],
-        ), False
+        ), (
+            actual["resumen"]["ventas_validas"] > 0
+            or pasado["resumen"]["ventas_validas"] > 0
+        )
 
     desde, hasta, periodo = obtener_rango_periodo_ventas(deteccion, pregunta)
 
@@ -2631,7 +2694,10 @@ def _responder_analitica_ventas(
         )
         if len(sin_ventas) > 5:
             texto += f"\nSe muestran los primeros 5 de {len(sin_ventas)}."
-        return texto + _nota_corte_datos(datos_catalogo, hasta=hasta), False
+        return (
+            texto + _nota_corte_datos(datos_catalogo, hasta=hasta),
+            bool(sin_ventas),
+        )
 
     if clave == "categoria_mas_vendida":
         stats = estadisticas_ventas.obtener_estadisticas(
@@ -2667,7 +2733,7 @@ def _responder_analitica_ventas(
             f"Categorías con más unidades vendidas durante {periodo}:\n"
             + "\n".join(lineas)
             + _nota_corte_datos(datos_catalogo, hasta=hasta),
-            False,
+            bool(totales_cat),
         )
 
     avanzado = estadisticas_ventas.obtener_resumen_ventas_avanzado(desde, hasta)
@@ -2686,7 +2752,7 @@ def _responder_analitica_ventas(
             f"{ultima['fecha'].isoformat()} (factura {ultima['documento']}) "
             f"por un total neto de {_formatear_monto(ultima['total_neto'])}."
             + nota,
-            False,
+            True,
         )
 
     if clave in {"venta_mas_alta_periodo", "venta_mas_baja_periodo"}:
@@ -2705,7 +2771,7 @@ def _responder_analitica_ventas(
             f"La venta {etiqueta} durante {periodo} fue la factura "
             f"{objetivo['documento']} del {objetivo['fecha'].isoformat()}, "
             f"por {_formatear_monto(objetivo['total_neto'])} netos." + nota,
-            False,
+            True,
         )
 
     # ticket_promedio_periodo / promedio_venta_diaria
@@ -2724,7 +2790,7 @@ def _responder_analitica_ventas(
         f"{_formatear_monto(avanzado['promedio_diario_calendario'])}\n"
         f"• Promedio por día con ventas: "
         f"{_formatear_monto(avanzado['promedio_diario_activo'])}" + nota,
-        False,
+        True,
     )
 
 
@@ -2944,20 +3010,7 @@ def responder(
     """Clasifica una consulta y responde solo con datos de la copia DBISAM."""
     datos = _cargar_datos()
     if es_pregunta_administrativa(pregunta):
-        fecha_ayer = _fecha_actual_ventas() - timedelta(days=1)
-        return {
-            "intencion": INTENT_EXPORTACION_ADMIN_VENTAS_AYER,
-            "respuesta": (
-                "He preparado la lista de productos vendidos el "
-                f"{fecha_ayer.isoformat()}. Descárgala con el botón "
-                "«Descargar Excel»."
-                f"\n\nDatos consultados: "
-                f"{_datos_consultados(INTENT_EXPORTACION_ADMIN_VENTAS_AYER)}."
-            ),
-            "fuente": ETIQUETA_FUENTE,
-            "estadisticas_disponibles": False,
-            "exportacion_disponible": True,
-        }
+        return responder_ventas_administrativas(pregunta)
     consulta_efectiva = pregunta
     deteccion = detectar(consulta_efectiva, datos["productos"])
     seguimiento_sin_entidad = bool(
@@ -3001,11 +3054,12 @@ def responder(
         )
         exportacion_disponible = (
             intencion_exportacion_excel(consulta_efectiva) is not None
+            and bool(deteccion.producto or deteccion.productos)
         )
     elif deteccion.clave == "compras_periodo":
         intencion = deteccion.clave
         try:
-            texto = _responder_compras_periodo(
+            texto, hay_datos = _responder_compras_periodo(
                 deteccion, consulta_efectiva, datos
             )
         except ConsultaPeriodoInvalida as exc:
@@ -3014,15 +3068,17 @@ def responder(
         else:
             exportacion_disponible = (
                 intencion_exportacion_excel(consulta_efectiva) is not None
+                and hay_datos
             )
     elif deteccion.clave in _INTENTS_ANALITICA_VENTAS:
         intencion = deteccion.clave
         try:
-            texto, _exportacion_analitica_existente = _responder_analitica_ventas(
+            texto, hay_datos = _responder_analitica_ventas(
                 deteccion, consulta_efectiva, datos
             )
             exportacion_disponible = (
                 intencion_exportacion_excel(consulta_efectiva) is not None
+                and hay_datos
             )
         except ConsultaPeriodoInvalida as exc:
             texto = str(exc)
@@ -3030,13 +3086,16 @@ def responder(
     elif es_intent_ventas(deteccion):
         intencion = deteccion.clave
         try:
-            texto, _corte = _responder_ventas(deteccion, consulta_efectiva)
+            texto, _corte, hay_datos = _responder_ventas(
+                deteccion, consulta_efectiva
+            )
         except ConsultaPeriodoInvalida as exc:
             texto = str(exc)
             exportacion_disponible = False
         else:
             exportacion_disponible = (
                 intencion_exportacion_excel(consulta_efectiva) is not None
+                and hay_datos
             )
     elif deteccion.clave in INTENTS_EXPORTACION_VENTAS_LISTA:
         intencion = deteccion.clave
@@ -3171,7 +3230,7 @@ def responder(
                 texto += _nota_corte_datos(
                     datos, hasta=hasta, ventas_validas=len(productos)
                 )
-                exportacion_disponible = True
+                exportacion_disponible = bool(productos)
     elif deteccion and deteccion.clave == INTENT_EXPORTACION_VENTAS_STOCK_BAJO:
         stock_minimo = (
             deteccion.stock_minimo
@@ -3210,13 +3269,43 @@ def responder(
             "corresponde a la copia actual."
         )
         intencion = deteccion.clave
-        exportacion_disponible = True
+        exportacion_disponible = cantidad > 0
+    elif deteccion.clave in {
+        "precio_producto",
+        "producto_mas_caro",
+        "producto_mas_barato",
+        "productos_rango_precio",
+    }:
+        intencion = deteccion.clave
+        texto = _responder_precios(deteccion, datos)
+        exportacion_disponible = (
+            intencion_exportacion_excel(consulta_efectiva) is not None
+            and _hay_resultados_precio(deteccion, datos)
+        )
+    elif deteccion.clave in {"proveedores_lista", "proveedor_producto"}:
+        intencion = deteccion.clave
+        texto, hay_datos = _responder_proveedores(deteccion, datos)
+        exportacion_disponible = (
+            intencion_exportacion_excel(consulta_efectiva) is not None
+            and hay_datos
+        )
     else:
         texto = _responder_intent(deteccion, datos)
         intencion = deteccion.clave
         exportacion_disponible = (
             intencion_exportacion_excel(consulta_efectiva) is not None
         )
+        if intencion == "listar_productos":
+            exportacion_disponible = bool(datos["productos"])
+        elif intencion in INTENTS_EXPORTACION_CATALOGO_FILTRADO:
+            exportacion_disponible = bool(
+                obtener_productos_catalogo_filtrados(deteccion)
+            )
+        elif intencion in {"producto_mas_stock", "producto_menos_stock"}:
+            exportacion_disponible = any(
+                producto["stock"] is not None
+                for producto in datos["productos"]
+            )
 
     if (
         consulta_efectiva != pregunta

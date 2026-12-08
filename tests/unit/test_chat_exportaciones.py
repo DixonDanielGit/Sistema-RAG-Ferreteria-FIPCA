@@ -378,6 +378,15 @@ def test_genera_excel_administrativo_con_columnas_exactas_y_filas_por_linea(
                 "precio_final": 95.0,
                 "porcentaje_descuento": 0.0,
             },
+            {
+                "codigo": "RMAL-53213",
+                "nombre": "REMACHE ALUM 5/32x13MM",
+                "cantidad_vendida": 6.0,
+                "cantidad_actual": 0.0,
+                "precio_venta": 0.07,
+                "precio_final": 0.03644545454545455,
+                "porcentaje_descuento": 0.4793506493506493,
+            },
         ],
     )
 
@@ -390,7 +399,7 @@ def test_genera_excel_administrativo_con_columnas_exactas_y_filas_por_linea(
     assert libro.sheetnames == ["Detalle de ventas"]
     assert archivo.desde == date(2026, 12, 4)
     assert archivo.hasta == date(2026, 12, 4)
-    assert archivo.filas == 2
+    assert archivo.filas == 3
     assert hoja["A1"].value == "Detalle de ventas administrativas"
     assert hoja["A2"].value == "Período consultado:"
     assert hoja["B2"].value == "04/12/2026"
@@ -425,6 +434,26 @@ def test_genera_excel_administrativo_con_columnas_exactas_y_filas_por_linea(
     assert hoja["I9"].value == 0
     assert hoja["J9"].value == "No se encontró registro"
     assert hoja["C8"].data_type == "s"
+    assert hoja["E10"].value == 0.03644545454545455
+    assert hoja["E10"].number_format == (
+        chat_exportaciones.FORMATO_PRECISION_CALCULO
+    )
+    assert hoja["H10"].number_format == (
+        chat_exportaciones.FORMATO_PRECISION_CALCULO
+    )
+    assert chat_exportaciones.FORMATO_PRECISION_CALCULO == "#,##0.###"
+    assert chat_exportaciones.FORMATO_PORCENTAJE_PRECISION == "0.###%"
+    assert hoja["B3"].number_format == "#,##0.###"
+    assert hoja["F3"].number_format == "0.###%"
+    assert hoja["I10"].number_format == "0.###%"
+    libro_valores = load_workbook(BytesIO(archivo.contenido), data_only=True)
+    hoja_valores = libro_valores["Detalle de ventas"]
+    assert hoja_valores["F10"].value == pytest.approx(0.2186727272727273)
+    assert hoja_valores["G10"].value == pytest.approx(40.09)
+    assert hoja_valores["H10"].value == pytest.approx(40.09 / 936)
+    assert hoja_valores["I10"].value == pytest.approx(
+        (0.07 - 0.03644545454545455) / 0.07
+    )
 
 
 def test_genera_excel_administrativo_para_fecha_explicita(monkeypatch):
@@ -489,7 +518,9 @@ def test_genera_excel_administrativo_para_fecha_explicita(monkeypatch):
     assert hoja["F8"].value == "=D8*E8"
     assert hoja["I8"].value == "=(J8-E8)/J8"
     assert hoja["J8"].value == 100
-    assert hoja["I8"].number_format == "0.00%"
+    assert hoja["I8"].number_format == (
+        chat_exportaciones.FORMATO_PORCENTAJE_PRECISION
+    )
 
 
 def test_descuento_administrativo_varia_por_producto(monkeypatch):
@@ -658,6 +689,44 @@ def test_genera_xlsx_solo_con_productos_solicitados_y_unidades_cero(
     assert filas == {"A-1": 3, "B-2": 0}
 
 
+def test_no_genera_excel_de_ventas_estandar_sin_productos_vendidos(
+    monkeypatch, datos_chat_dbisam
+):
+    monkeypatch.setattr(
+        estadisticas_ventas,
+        "obtener_estadisticas",
+        lambda *_args, **_kwargs: {"productos": []},
+    )
+
+    with pytest.raises(ValueError, match="No hay productos vendidos"):
+        chat_exportaciones.generar_excel("Lista los productos vendidos ayer")
+
+
+def test_no_genera_excel_administrativo_sin_ventas(monkeypatch):
+    desde = date(2026, 12, 1)
+    monkeypatch.setattr(
+        chat_dbisam,
+        "obtener_rango_ventas_administrativas",
+        lambda _pregunta: (desde, desde, "el 2026-12-01"),
+    )
+    monkeypatch.setattr(
+        estadisticas_ventas,
+        "obtener_ventas_detalladas_periodo",
+        lambda *_args: [],
+    )
+    monkeypatch.setattr(
+        chat_dbisam.auditoria_cambiaria,
+        "obtener_tasa_bcv",
+        lambda: pytest.fail("No debe consultar tasas si no hay ventas"),
+    )
+
+    with pytest.raises(ValueError, match="No hay ventas en el período"):
+        chat_exportaciones.generar_excel(
+            "Dame una lista de productos que se vendieron el 01/12/2026",
+            modo_administrativo=True,
+        )
+
+
 def test_genera_xlsx_con_productos_vendidos_y_stock_bajo(monkeypatch):
     monkeypatch.setattr(
         chat_dbisam,
@@ -790,6 +859,7 @@ def test_genera_xlsx_para_resultados_listados_no_agregados(monkeypatch):
                 "1. Proveedor A\n"
                 '=HYPERLINK("https://example.invalid")'
             ),
+            "exportacion_disponible": True,
         },
     )
 
