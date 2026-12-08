@@ -334,6 +334,55 @@ def obtener_estadisticas(
     return resultado
 
 
+def _numero_opcional(valor: Any, campo: str) -> float | None:
+    if valor is None:
+        return None
+    return _numero(valor, campo)
+
+
+def _normalizar_precios_usd(
+    precio_final_bruto: float,
+    precio_lista_bs_raw: Any,
+    precio_lista_ext_raw: Any,
+    factor_raw: Any,
+) -> tuple[float, float | None]:
+    """Normaliza el precio unitario y el P01 a dólares estadounidenses."""
+    factor = _numero_opcional(factor_raw, "FTI_FACTORREFERENCIA")
+    precio_lista_bs = _numero_opcional(
+        precio_lista_bs_raw, "FIC_P01PRECIOSINIMPUESTO"
+    )
+    precio_lista_ext = _numero_opcional(
+        precio_lista_ext_raw, "FIC_P01PRECIOTOTALEXT"
+    )
+
+    if precio_lista_ext is not None and precio_lista_ext > 0:
+        precio_lista_usd: float | None = precio_lista_ext
+    elif precio_lista_bs is not None and precio_lista_bs > 0:
+        precio_lista_usd = (
+            precio_lista_bs / factor
+            if factor is not None and factor > 1
+            else precio_lista_bs
+        )
+    else:
+        precio_lista_usd = None
+
+    if precio_final_bruto <= 0:
+        return 0.0, precio_lista_usd
+
+    if factor is not None and factor > 1:
+        if (
+            precio_lista_usd is not None
+            and precio_final_bruto < precio_lista_usd * math.sqrt(factor)
+        ):
+            # Precio ingresado directamente en USD dentro del campo en Bs.
+            precio_final_usd = precio_final_bruto
+        else:
+            precio_final_usd = precio_final_bruto / factor
+    else:
+        precio_final_usd = precio_final_bruto
+    return precio_final_usd, precio_lista_usd
+
+
 def obtener_ventas_detalladas_periodo(
     desde: date,
     hasta: date,
@@ -354,6 +403,7 @@ def obtener_ventas_detalladas_periodo(
                 "FTI_TIPO",
                 "FTI_STATUS",
                 "FTI_VISIBLE",
+                "FTI_FACTORREFERENCIA",
             ),
         )
         detalles = leer_tabla_dbisam(
@@ -371,7 +421,11 @@ def obtener_ventas_detalladas_periodo(
         )
         precios_lista = leer_tabla_dbisam(
             RUTA_DBISAM / "a2InvCostosPrecios.dat",
-            ("FIC_CODEITEM", "FIC_P01PRECIOSINIMPUESTO"),
+            (
+                "FIC_CODEITEM",
+                "FIC_P01PRECIOSINIMPUESTO",
+                "FIC_P01PRECIOTOTALEXT",
+            ),
         )
         anulaciones = leer_tabla_dbisam(
             RUTA_DBISAM / "Anulaciones" / "SOperacionInv.dat",
@@ -385,7 +439,7 @@ def obtener_ventas_detalladas_periodo(
         ) from exc
 
     productos = {producto["codigo"]: producto for producto in inventario}
-    precios_por_codigo: dict[str, Any] = {}
+    precios_por_codigo: dict[str, tuple[Any, Any]] = {}
     for fila in precios_lista:
         codigo = _texto(fila["FIC_CODEITEM"])
         if not codigo:
@@ -394,7 +448,10 @@ def obtener_ventas_detalladas_periodo(
             raise chat_dbisam.FuenteDBISAMNoDisponible(
                 "a2InvCostosPrecios contiene códigos de producto duplicados."
             )
-        precios_por_codigo[codigo] = fila["FIC_P01PRECIOSINIMPUESTO"]
+        precios_por_codigo[codigo] = (
+            fila["FIC_P01PRECIOSINIMPUESTO"],
+            fila.get("FIC_P01PRECIOTOTALEXT"),
+        )
 
     ventas_por_clave: dict[tuple[int, int], dict[str, Any]] = {}
     for operacion in operaciones:
@@ -483,19 +540,22 @@ def obtener_ventas_detalladas_periodo(
                 "Una línea de venta no coincide con un producto del catálogo."
             )
 
-        precio_lista_raw = precios_por_codigo.get(codigo)
-        precio_lista = (
-            None
-            if precio_lista_raw is None
-            else _numero(precio_lista_raw, "FIC_P01PRECIOSINIMPUESTO")
+        precio_lista_bs_raw, precio_lista_ext_raw = precios_por_codigo.get(
+            codigo, (None, None)
         )
-        if precio_lista is not None and precio_lista <= 0:
-            precio_lista = None
-        precio_final = _numero(
+        precio_final_bruto = _numero(
             detalle["FDI_PRECIOCONDESCUENTO"],
             "FDI_PRECIOCONDESCUENTO",
         )
-        # Compara ambos precios sin IVA; P01 es actual, no histórico.
+        precio_final, precio_lista = _normalizar_precios_usd(
+            precio_final_bruto,
+            precio_lista_bs_raw,
+            precio_lista_ext_raw,
+            operacion.get("FTI_FACTORREFERENCIA"),
+        )
+        if precio_final <= 0:
+            continue
+        # Compara ambos precios normalizados a USD; P01 es actual, no histórico.
         descuento = (
             0.0
             if precio_lista is None

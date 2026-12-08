@@ -35,7 +35,7 @@ COLUMNAS_DETALLE_ADMIN = (
     "Conversion Paralelo",
     "Conversion de $ a BCV",
     "Descuento (%)",
-    "Precio lista (P01)",
+    "Precio base",
 )
 DESCRIPCION_ANALISIS_ADMIN = (
     "Cada fila es una línea de venta vigente. «Precio por unidad ($)» es el "
@@ -43,8 +43,8 @@ DESCRIPCION_ANALISIS_ADMIN = (
     "cantidad vendida por ese precio. «Conversion Paralelo» lleva el precio "
     "unitario a Bs con la tasa Paralelo y «Conversion de $ a BCV» lo convierte "
     "a dólares con la tasa BCV; «Brecha cambiaria» muestra la diferencia "
-    "porcentual entre ambas tasas. «Descuento (%)» compara el Precio lista "
-    "(P01) actual con el precio vendido: si es bajo (cercano a 0 % o negativo), "
+    "porcentual entre ambas tasas. «Descuento (%)» compara el Precio base "
+    "actual con el precio vendido: si es bajo (cercano a 0 % o negativo), "
     "gana la ferretería porque conserva o mejora su margen; si es alto "
     "(especialmente sobre 20 %), gana el cliente al pagar menos y la "
     "ferretería cede margen."

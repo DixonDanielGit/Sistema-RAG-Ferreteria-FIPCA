@@ -407,6 +407,7 @@ def test_genera_excel_administrativo_con_columnas_exactas_y_filas_por_linea(
     assert [hoja.cell(7, columna).value for columna in range(1, 11)] == list(
         chat_exportaciones.COLUMNAS_DETALLE_ADMIN
     )
+    assert "Precio base" in chat_exportaciones.COLUMNAS_DETALLE_ADMIN
     assert "Documento" not in chat_exportaciones.COLUMNAS_DETALLE_ADMIN
     assert hoja["B8"].value == "A-1"
     assert hoja["C8"].value == '=HYPERLINK("https://example.invalid")'
