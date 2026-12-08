@@ -30,21 +30,22 @@ COLUMNAS_DETALLE_ADMIN = (
     "Codigo",
     "Nombre",
     "Cantidad vendida",
-    "Precio por unidad ($)",
-    "Precio total ($)",
-    "Conversion Paralelo",
-    "Conversion de $ a BCV",
+    "Precio por unidad ($) paralelo",
+    "Precio por unidad ($) BCV",
+    "Conversión total en Bs",
     "Descuento (%)",
     "Precio base",
 )
 DESCRIPCION_ANALISIS_ADMIN = (
-    "Cada fila es una línea de venta vigente. «Precio por unidad ($)» es el "
-    "precio final cobrado por unidad y «Precio total ($)» multiplica la "
-    "cantidad vendida por ese precio. «Conversion Paralelo» lleva el precio "
-    "unitario a Bs con la tasa Paralelo y «Conversion de $ a BCV» lo convierte "
-    "a dólares con la tasa BCV; «Brecha cambiaria» muestra la diferencia "
-    "porcentual entre ambas tasas. «Descuento (%)» compara el Precio base "
-    "actual con el precio vendido: si es bajo (cercano a 0 % o negativo), "
+    "Cada fila es una línea de venta vigente. Los precios unitarios paralelo "
+    "y BCV están en dólares: los precios fuente en Bs se dividen entre la "
+    "tasa correspondiente; los que ya están en USD conservan ese valor. "
+    "Todas las filas usan la última tasa Paralelo registrada en Smoneda y el "
+    "promedio BCV más reciente publicado por DolarAPI. "
+    "La conversión total en Bs multiplica la cantidad por el precio unitario "
+    "paralelo y su tasa; usar BCV da el mismo total. "
+    "«Descuento (%)» compara el Precio base actual con el precio vendido: "
+    "si es bajo (cercano a 0 % o negativo), "
     "gana la ferretería porque conserva o mejora su margen; si es alto "
     "(especialmente sobre 20 %), gana el cliente al pagar menos y la "
     "ferretería cede margen. Los importes y porcentajes muestran hasta tres "
@@ -531,40 +532,56 @@ def _es_numero(valor: Any) -> bool:
 def _escribir_formulas_venta(
     hoja: Worksheet,
     fila: int,
-    referencia_paralelo: str,
-    referencia_bcv: str,
     *,
+    linea: dict[str, Any],
     tasa_paralelo: float,
     tasa_bcv: float,
     valores_formula: dict[str, float],
 ) -> None:
-    """Completa la fila con total, conversiones y descuento comercial."""
+    """Completa la fila con precios por tasa, totales y descuento."""
     cantidad = hoja[f"D{fila}"].value
-    precio = hoja[f"E{fila}"].value
-    lista = hoja[f"J{fila}"].value
+    precio_final = linea["precio_final"]
+    lista = hoja[f"I{fila}"].value
 
-    hoja[f"F{fila}"] = f"=D{fila}*E{fila}"
-    hoja[f"G{fila}"] = f"=PRODUCT(E{fila},{referencia_paralelo})"
-    hoja[f"H{fila}"] = f"=G{fila}/{referencia_bcv}"
-    if _es_numero(cantidad) and _es_numero(precio):
-        valores_formula[f"F{fila}"] = float(cantidad) * float(precio)
-    if _es_numero(precio):
-        conversion_paralelo = float(precio) * tasa_paralelo
-        valores_formula[f"G{fila}"] = conversion_paralelo
-        if tasa_bcv > 0:
-            valores_formula[f"H{fila}"] = conversion_paralelo / tasa_bcv
+    if linea.get("precio_final_es_usd", True):
+        precio_paralelo = float(precio_final)
+        hoja[f"E{fila}"] = precio_paralelo
+    else:
+        precio_bruto = linea.get("precio_final_bruto")
+        if not _es_numero(precio_bruto) or tasa_paralelo <= 0:
+            raise ValueError(
+                "No se puede convertir a USD un precio fuente en Bs "
+                "sin su importe y una tasa Paralelo válida."
+            )
+        precio_paralelo = float(precio_bruto) / tasa_paralelo
+        hoja[f"E{fila}"] = f"={float(precio_bruto)!r}/$D$3"
+        valores_formula[f"E{fila}"] = precio_paralelo
+
+    hoja[f"F{fila}"] = f"=E{fila}*$D$3/$B$3"
+    hoja[f"G{fila}"] = f"=D{fila}*E{fila}*$D$3"
+    precio_bcv = (
+        precio_paralelo * tasa_paralelo / tasa_bcv
+        if tasa_bcv > 0
+        else None
+    )
+    if precio_bcv is not None:
+        valores_formula[f"F{fila}"] = precio_bcv
+    if _es_numero(cantidad):
+        valores_formula[f"G{fila}"] = (
+            float(cantidad) * precio_paralelo * tasa_paralelo
+        )
     if (
-        _es_numero(precio)
-        and precio >= 0
+        _es_numero(precio_paralelo)
+        and precio_paralelo >= 0
         and _es_numero(lista)
         and lista > 0
     ):
-        hoja[f"I{fila}"] = f"=(J{fila}-E{fila})/J{fila}"
-        valores_formula[f"I{fila}"] = (
-            float(lista) - float(precio)
+        hoja[f"H{fila}"] = f"=(I{fila}-E{fila})/I{fila}"
+        valores_formula[f"H{fila}"] = (
+            float(lista) - precio_paralelo
         ) / float(lista)
     else:
-        hoja[f"I{fila}"] = 0
+        hoja[f"H{fila}"] = 0
 
 
 def _generar_excel_ventas_administrativa(pregunta: str) -> ArchivoExcelChat:
@@ -654,16 +671,19 @@ def _generar_excel_ventas_administrativa(pregunta: str) -> ArchivoExcelChat:
     )
     if not lineas:
         raise ValueError("No hay ventas en el período para exportar.")
-    tasa_bcv = chat_dbisam.auditoria_cambiaria.obtener_tasa_bcv()
-    tasa_paralelo = chat_dbisam.auditoria_cambiaria.obtener_tasa_paralelo(
-        chat_dbisam.RUTA_DBISAM
+    tasa_bcv = float(chat_dbisam.auditoria_cambiaria.obtener_tasa_bcv())
+    tasa_paralelo = float(
+        chat_dbisam.auditoria_cambiaria.obtener_tasa_paralelo(
+            chat_dbisam.RUTA_DBISAM
+        )
     )
+
     libro = Workbook()
     hoja = libro.active
     hoja.title = "Detalle de ventas"
     fila_encabezado = 7
     hoja["A1"] = "Detalle de ventas administrativas"
-    hoja.merge_cells("A1:J1")
+    hoja.merge_cells("A1:I1")
     hoja["A1"].font = Font(bold=True, size=14)
     hoja["A2"] = "Período consultado:"
     hoja["A2"].font = Font(bold=True)
@@ -672,27 +692,22 @@ def _generar_excel_ventas_administrativa(pregunta: str) -> ArchivoExcelChat:
         if desde == hasta
         else f"{desde.strftime('%d/%m/%Y')} a {hasta.strftime('%d/%m/%Y')}"
     )
-    valor_bcv = float(tasa_bcv)
-    valor_paralelo = float(tasa_paralelo)
-    valores_formula: dict[str, float] = {
-        "F3": valor_paralelo / valor_bcv - 1,
-    }
-    hoja["A3"] = "BCV:"
-    hoja["B3"] = valor_bcv
-    hoja["C3"] = "Paralelo:"
-    hoja["D3"] = valor_paralelo
-    hoja["E3"] = "Brecha cambiaria:"
-    hoja["F3"] = "=(D3/B3-1)"
+    valores_formula: dict[str, float] = {}
+    hoja["A3"] = "Tasa BCV:"
+    hoja["B3"] = tasa_bcv
+    hoja["C3"] = "Tasa Paralelo:"
+    hoja["D3"] = tasa_paralelo
+    hoja["E3"] = "Fuentes:"
+    hoja["F3"] = "BCV: DolarAPI · Paralelo: Smoneda"
     for celda in ("A3", "C3", "E3"):
         hoja[celda].font = Font(bold=True)
-    for celda in ("B3", "D3"):
-        hoja[celda].number_format = FORMATO_PRECISION_CALCULO
-    hoja["F3"].number_format = FORMATO_PORCENTAJE_PRECISION
+    hoja["B3"].number_format = FORMATO_PRECISION_CALCULO
+    hoja["D3"].number_format = FORMATO_PRECISION_CALCULO
     hoja["A4"] = "Cómo analizar este Excel"
     hoja["A4"].font = Font(bold=True)
-    hoja.merge_cells("A4:J4")
+    hoja.merge_cells("A4:I4")
     hoja["A5"] = DESCRIPCION_ANALISIS_ADMIN
-    hoja.merge_cells("A5:J5")
+    hoja.merge_cells("A5:I5")
     hoja["A5"].alignment = Alignment(wrap_text=True, vertical="top")
     hoja.row_dimensions[5].height = 85
     for columna, titulo in enumerate(COLUMNAS_DETALLE_ADMIN, start=1):
@@ -706,7 +721,6 @@ def _generar_excel_ventas_administrativa(pregunta: str) -> ArchivoExcelChat:
             linea["codigo"],
             linea["nombre"],
             linea["cantidad_vendida"],
-            linea["precio_final"],
             None,
             None,
             None,
@@ -718,40 +732,38 @@ def _generar_excel_ventas_administrativa(pregunta: str) -> ArchivoExcelChat:
         _escribir_formulas_venta(
             hoja,
             fila,
-            "$D$3",
-            "$B$3",
-            tasa_paralelo=valor_paralelo,
-            tasa_bcv=valor_bcv,
+            linea=linea,
+            tasa_paralelo=tasa_paralelo,
+            tasa_bcv=tasa_bcv,
             valores_formula=valores_formula,
         )
         fila += 1
 
-    _proteger_columnas(hoja, (2, 3, 10))
+    _proteger_columnas(hoja, (2, 3, 9))
     _estilizar_encabezado(hoja, fila_encabezado)
     hoja.freeze_panes = f"A{fila_encabezado + 1}"
     hoja.auto_filter.ref = (
-        f"A{fila_encabezado}:J{max(fila_encabezado, fila - 1)}"
+        f"A{fila_encabezado}:I{max(fila_encabezado, fila - 1)}"
     )
     for indice in range(fila_encabezado + 1, fila):
         if isinstance(hoja.cell(indice, 1).value, date):
             hoja.cell(indice, 1).number_format = "dd/mm/yyyy"
         hoja.cell(indice, 4).number_format = "0.##"
-        for columna in (5, 6, 7, 8, 10):
+        for columna in (5, 6, 7, 9):
             hoja.cell(indice, columna).number_format = (
                 FORMATO_PRECISION_CALCULO
             )
-        hoja.cell(indice, 9).number_format = FORMATO_PORCENTAJE_PRECISION
+        hoja.cell(indice, 8).number_format = FORMATO_PORCENTAJE_PRECISION
     for columna, ancho in {
         "A": 15,
         "B": 18,
         "C": 42,
         "D": 18,
-        "E": 26,
-        "F": 26,
-        "G": 26,
-        "H": 26,
-        "I": 22,
-        "J": 26,
+        "E": 30,
+        "F": 27,
+        "G": 27,
+        "H": 22,
+        "I": 26,
     }.items():
         hoja.column_dimensions[columna].width = ancho
     sufijo = (

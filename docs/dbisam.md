@@ -71,23 +71,18 @@ tipo, no por número de documento.
   interpretación contable y el significado de estados deben contrastarse con
   A2 antes de tomar cifras como oficiales. El importe neto no equivale al
   dinero cobrado.
-- El Excel administrativo sigue el formato de `formato a seguir.xlsx` con una
-  sola hoja **Detalle de ventas**. Arriba de la tabla se escribe el título, el
-  período consultado, las tasas **BCV** y **Paralelo**, la brecha
-  `(Paralelo ÷ BCV − 1)` y una descripción de cómo analizar el archivo. Las
-  columnas son Fecha de venta, Documento, Código, Nombre, Cantidad vendida,
-  Precio por unidad ($), Precio total ($), Conversión Paralelo, Conversión de $
-  a BCV, Descuento (%) y Precio lista (P01). Precio total es `=cantidad × precio
-  unitario`; Conversión Paralelo es `=PRODUCT(precio unitario,$D$3)` y
-  Conversión de $ a BCV es `=Conversión Paralelo/$B$3`, con las tasas en `B3`
-  (BCV) y `D3` (Paralelo). El Descuento se guarda como fracción
-  `=(P01 − precio unitario) ÷ P01` y se muestra con formato `0.00%`; si P01
-  falta, queda en 0 y la columna de apoyo muestra “No se encontró registro”.
-  P01 es el precio de lista actual, no histórico, así que el descuento es
-  indicativo. La brecha cambiaria es un dato global porque
-  `Precio × Paralelo ÷ BCV ÷ Precio − 1` se reduce a `Paralelo ÷ BCV − 1`. La
-  BCV se consulta a DolarAPI y la Paralelo se lee de `Smoneda.FM_FACTOR`; si
-  falta una tasa válida no se genera el archivo.
+- El Excel administrativo contiene una sola hoja **Detalle de ventas**, con
+  las columnas Fecha de venta, Codigo, Nombre, Cantidad vendida, Precio por
+  unidad ($) paralelo, Precio por unidad ($) BCV, Conversión total en Bs,
+  Descuento (%) y Precio base. Todas las filas usan la última tasa Paralelo
+  registrada en `Smoneda.FM_FACTOR` y el promedio BCV más reciente publicado
+  por DolarAPI; las tasas se consultan una vez al generar el archivo. Si no hay
+  una tasa válida, la exportación falla explícitamente. La Conversión total en Bs es
+  `cantidad × precio unitario paralelo × tasa Paralelo`; usando el precio BCV
+  y su tasa se obtiene el mismo total. El Descuento se calcula contra el P01
+  actual, no histórico, por lo que es indicativo. Si falta P01, el descuento
+  queda en 0 y Precio base indica “No se encontró registro”. Se excluyen
+  operaciones anuladas.
 - La auditoría cambiaria es una función separada del Excel de ventas: opera solo
   en Modo Administrativo y genera un XLSX de una fila. Para cobros en Bs usa
   el promedio USD oficial `promedio` de DolarAPI y la tasa actual de Dólares en

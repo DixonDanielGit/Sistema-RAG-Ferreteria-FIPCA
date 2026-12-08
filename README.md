@@ -944,18 +944,22 @@ consultado, las tasas **BCV** y **Paralelo**, la brecha cambiaria y una
 descripción de cómo analizar el archivo. Los importes y porcentajes muestran
 hasta tres decimales, mientras que los cálculos conservan su precisión. Si no
 hay ventas en el período, no se muestra el botón ni se genera un Excel vacío.
-Las columnas son **Fecha de venta**,
-**Documento**, **Código**, **Nombre**, **Cantidad vendida**, **Precio por unidad
-($)**, **Precio total ($)**, **Conversión Paralelo**, **Conversión de $ a BCV**,
-**Descuento (%)** y **Precio lista (P01)**. El precio total es la cantidad
-vendida por el precio unitario; la conversión Paralelo es el precio unitario por
-la tasa Paralelo y la conversión de $ a BCV divide ese importe entre la tasa
-BCV. El **Descuento** se muestra en porcentaje: `(P01 − Precio por unidad) ÷
-P01`; si P01 falta, queda en 0 y la columna de apoyo indica “No se encontró
-registro”. P01 es el precio de lista actual, no histórico, así que el descuento
-es indicativo. La tasa BCV se consulta a DolarAPI y la Paralelo se lee de
-`Smoneda.FM_FACTOR`; si alguna falla, la descarga responde 503. Se excluyen
-operaciones anuladas.
+Las columnas son **Fecha de venta**, **Codigo**, **Nombre**, **Cantidad
+vendida**, **Precio por unidad ($) paralelo**, **Precio por unidad ($) BCV**,
+**Conversión total en Bs**, **Descuento (%)** y **Precio base**. Para precios
+fuente en Bs, cada precio unitario en dólares se
+calcula dividiendo el importe entre la tasa correspondiente. Si la lógica
+existente identifica un precio fuente que ya está en USD, evita convertirlo por
+segunda vez y calcula su equivalente BCV con ambas tasas. Cada conversión
+total en Bs multiplica la cantidad vendida por el precio unitario paralelo en
+USD y la tasa Paralelo; la conversión calculada con BCV da el mismo total. El
+**Descuento** se muestra en porcentaje: `(Precio base − Precio por unidad
+paralelo) ÷ Precio base`; si P01 falta, queda en 0 y la columna indica “No se
+encontró registro”. Precio base corresponde al P01 actual, no histórico, así
+que el descuento es indicativo. Todas las filas usan la última tasa Paralelo
+registrada en `Smoneda.FM_FACTOR` y el promedio BCV más reciente publicado por
+DolarAPI; las tasas se consultan una vez al generar el archivo. Si falta una
+tasa válida, la descarga responde 503. Se excluyen operaciones anuladas.
 
 Las preguntas y descargas de esta intención se conservan en la bitácora con el
 marcador `modo_administrativo`; solo el username `admin` puede ver esas filas

@@ -346,7 +346,7 @@ def _normalizar_precios_usd(
     precio_lista_bs_raw: Any,
     precio_lista_ext_raw: Any,
     factor_raw: Any,
-) -> tuple[float, float | None]:
+) -> tuple[float, float | None, bool]:
     """Normaliza el precio unitario y el P01 a dólares estadounidenses."""
     factor = _numero_opcional(factor_raw, "FTI_FACTORREFERENCIA")
     precio_lista_bs = _numero_opcional(
@@ -368,7 +368,7 @@ def _normalizar_precios_usd(
         precio_lista_usd = None
 
     if precio_final_bruto <= 0:
-        return 0.0, precio_lista_usd
+        return 0.0, precio_lista_usd, False
 
     if factor is not None and factor > 1:
         if (
@@ -377,11 +377,14 @@ def _normalizar_precios_usd(
         ):
             # Precio ingresado directamente en USD dentro del campo en Bs.
             precio_final_usd = precio_final_bruto
+            precio_final_es_usd = True
         else:
             precio_final_usd = precio_final_bruto / factor
+            precio_final_es_usd = False
     else:
         precio_final_usd = precio_final_bruto
-    return precio_final_usd, precio_lista_usd
+        precio_final_es_usd = True
+    return precio_final_usd, precio_lista_usd, precio_final_es_usd
 
 
 def obtener_ventas_detalladas_periodo(
@@ -548,11 +551,15 @@ def obtener_ventas_detalladas_periodo(
             detalle["FDI_PRECIOCONDESCUENTO"],
             "FDI_PRECIOCONDESCUENTO",
         )
-        precio_final, precio_lista = _normalizar_precios_usd(
+        factor_referencia = _numero_opcional(
+            operacion.get("FTI_FACTORREFERENCIA"),
+            "FTI_FACTORREFERENCIA",
+        )
+        precio_final, precio_lista, precio_final_es_usd = _normalizar_precios_usd(
             precio_final_bruto,
             precio_lista_bs_raw,
             precio_lista_ext_raw,
-            operacion.get("FTI_FACTORREFERENCIA"),
+            factor_referencia,
         )
         if precio_final <= 0:
             continue
@@ -572,6 +579,8 @@ def obtener_ventas_detalladas_periodo(
                 "cantidad_actual": producto["stock"],
                 "precio_venta": precio_lista,
                 "precio_final": precio_final,
+                "precio_final_bruto": precio_final_bruto,
+                "precio_final_es_usd": precio_final_es_usd,
                 "porcentaje_descuento": descuento,
             }
         )

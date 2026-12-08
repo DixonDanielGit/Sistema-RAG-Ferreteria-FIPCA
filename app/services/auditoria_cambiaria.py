@@ -426,7 +426,6 @@ def obtener_tasa_bcv() -> Decimal:
         raise TasaCambioNoDisponible(
             "La respuesta de DolarAPI no corresponde a la tasa oficial USD."
         )
-
     valor = datos.get("promedio")
     if isinstance(valor, bool) or not isinstance(valor, (int, float)):
         raise TasaCambioNoDisponible(

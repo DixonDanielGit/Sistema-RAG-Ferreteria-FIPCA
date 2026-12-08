@@ -8,6 +8,19 @@ from openpyxl import load_workbook
 from app.services import chat_dbisam, chat_exportaciones, estadisticas_ventas
 
 
+def _parchear_tasas_actuales(monkeypatch, *, bcv="936", paralelo="1100"):
+    monkeypatch.setattr(
+        chat_dbisam.auditoria_cambiaria,
+        "obtener_tasa_bcv",
+        lambda: Decimal(bcv),
+    )
+    monkeypatch.setattr(
+        chat_dbisam.auditoria_cambiaria,
+        "obtener_tasa_paralelo",
+        lambda _ruta: Decimal(paralelo),
+    )
+
+
 def test_genera_xlsx_con_todo_el_catalogo_y_distingue_fila_faltante(
     monkeypatch,
 ):
@@ -341,20 +354,11 @@ def test_genera_xlsx_de_productos_vendidos_en_periodo(
 def test_genera_excel_administrativo_con_columnas_exactas_y_filas_por_linea(
     monkeypatch,
 ):
+    _parchear_tasas_actuales(monkeypatch)
     monkeypatch.setattr(
         chat_dbisam,
         "_fecha_actual_ventas",
         lambda: date(2026, 12, 5),
-    )
-    monkeypatch.setattr(
-        chat_dbisam.auditoria_cambiaria,
-        "obtener_tasa_bcv",
-        lambda: Decimal("936"),
-    )
-    monkeypatch.setattr(
-        chat_dbisam.auditoria_cambiaria,
-        "obtener_tasa_paralelo",
-        lambda _ruta: Decimal("1100"),
     )
     monkeypatch.setattr(
         estadisticas_ventas,
@@ -363,6 +367,7 @@ def test_genera_excel_administrativo_con_columnas_exactas_y_filas_por_linea(
             {
                 "codigo": "A-1",
                 "nombre": '=HYPERLINK("https://example.invalid")',
+                "fecha_venta": date(2026, 12, 4),
                 "cantidad_vendida": 2.0,
                 "cantidad_actual": 7.0,
                 "precio_venta": 100.0,
@@ -372,6 +377,7 @@ def test_genera_excel_administrativo_con_columnas_exactas_y_filas_por_linea(
             {
                 "codigo": "A-1",
                 "nombre": "Martillo",
+                "fecha_venta": date(2026, 12, 4),
                 "cantidad_vendida": 1.0,
                 "cantidad_actual": 7.0,
                 "precio_venta": None,
@@ -381,10 +387,13 @@ def test_genera_excel_administrativo_con_columnas_exactas_y_filas_por_linea(
             {
                 "codigo": "RMAL-53213",
                 "nombre": "REMACHE ALUM 5/32x13MM",
+                "fecha_venta": date(2026, 12, 4),
                 "cantidad_vendida": 6.0,
                 "cantidad_actual": 0.0,
                 "precio_venta": 0.07,
                 "precio_final": 0.03644545454545455,
+                "precio_final_bruto": 40.09,
+                "precio_final_es_usd": False,
                 "porcentaje_descuento": 0.4793506493506493,
             },
         ],
@@ -403,75 +412,75 @@ def test_genera_excel_administrativo_con_columnas_exactas_y_filas_por_linea(
     assert hoja["A1"].value == "Detalle de ventas administrativas"
     assert hoja["A2"].value == "Período consultado:"
     assert hoja["B2"].value == "04/12/2026"
-    assert hoja["A3"].value == "BCV:"
+    assert hoja["A3"].value == "Tasa BCV:"
     assert hoja["B3"].value == 936
-    assert hoja["C3"].value == "Paralelo:"
+    assert hoja["C3"].value == "Tasa Paralelo:"
     assert hoja["D3"].value == 1100
-    assert hoja["E3"].value == "Brecha cambiaria:"
-    assert hoja["F3"].value == "=(D3/B3-1)"
+    assert hoja["E3"].value == "Fuentes:"
+    assert hoja["F3"].value == "BCV: DolarAPI · Paralelo: Smoneda"
     assert hoja["A4"].value == "Cómo analizar este Excel"
     assert hoja["A5"].value == chat_exportaciones.DESCRIPCION_ANALISIS_ADMIN
     assert "gana la ferretería" in hoja["A5"].value
     assert "gana el cliente" in hoja["A5"].value
-    assert [hoja.cell(7, columna).value for columna in range(1, 11)] == list(
-        chat_exportaciones.COLUMNAS_DETALLE_ADMIN
+    encabezados_esperados = [
+        "Fecha de venta",
+        "Codigo",
+        "Nombre",
+        "Cantidad vendida",
+        "Precio por unidad ($) paralelo",
+        "Precio por unidad ($) BCV",
+        "Conversión total en Bs",
+        "Descuento (%)",
+        "Precio base",
+    ]
+    assert chat_exportaciones.COLUMNAS_DETALLE_ADMIN == tuple(
+        encabezados_esperados
     )
-    assert "Precio base" in chat_exportaciones.COLUMNAS_DETALLE_ADMIN
-    assert "Documento" not in chat_exportaciones.COLUMNAS_DETALLE_ADMIN
+    assert [hoja.cell(7, columna).value for columna in range(1, 10)] == (
+        encabezados_esperados
+    )
     assert hoja["B8"].value == "A-1"
     assert hoja["C8"].value == '=HYPERLINK("https://example.invalid")'
     assert hoja["D8"].value == 2
     assert hoja["E8"].value == 80
-    assert hoja["F8"].value == "=D8*E8"
-    assert hoja["G8"].value == "=PRODUCT(E8,$D$3)"
-    assert hoja["H8"].value == "=G8/$B$3"
-    assert hoja["I8"].value == "=(J8-E8)/J8"
-    assert hoja["J8"].value == 100
+    assert hoja["F8"].value == "=E8*$D$3/$B$3"
+    assert hoja["G8"].value == "=D8*E8*$D$3"
+    assert hoja["H8"].value == "=(I8-E8)/I8"
+    assert hoja["I8"].value == 100
     assert hoja["E9"].value == 95
-    assert hoja["F9"].value == "=D9*E9"
-    assert hoja["G9"].value == "=PRODUCT(E9,$D$3)"
-    assert hoja["H9"].value == "=G9/$B$3"
-    assert hoja["I9"].value == 0
-    assert hoja["J9"].value == "No se encontró registro"
+    assert hoja["F9"].value == "=E9*$D$3/$B$3"
+    assert hoja["G9"].value == "=D9*E9*$D$3"
+    assert hoja["H9"].value == 0
+    assert hoja["I9"].value == "No se encontró registro"
     assert hoja["C8"].data_type == "s"
-    assert hoja["E10"].value == 0.03644545454545455
+    assert hoja["E10"].value == "=40.09/$D$3"
     assert hoja["E10"].number_format == (
         chat_exportaciones.FORMATO_PRECISION_CALCULO
     )
-    assert hoja["H10"].number_format == (
+    assert hoja["G10"].number_format == (
         chat_exportaciones.FORMATO_PRECISION_CALCULO
     )
     assert chat_exportaciones.FORMATO_PRECISION_CALCULO == "#,##0.###"
     assert chat_exportaciones.FORMATO_PORCENTAJE_PRECISION == "0.###%"
-    assert hoja["B3"].number_format == "#,##0.###"
-    assert hoja["F3"].number_format == "0.###%"
-    assert hoja["I10"].number_format == "0.###%"
+    assert hoja["H10"].number_format == "0.###%"
     libro_valores = load_workbook(BytesIO(archivo.contenido), data_only=True)
     hoja_valores = libro_valores["Detalle de ventas"]
-    assert hoja_valores["F10"].value == pytest.approx(0.2186727272727273)
-    assert hoja_valores["G10"].value == pytest.approx(40.09)
-    assert hoja_valores["H10"].value == pytest.approx(40.09 / 936)
-    assert hoja_valores["I10"].value == pytest.approx(
+    assert hoja_valores["E10"].value == pytest.approx(40.09 / 1100)
+    assert hoja_valores["F10"].value == pytest.approx(40.09 / 936)
+    assert hoja_valores["G10"].value == pytest.approx(6 * 40.09)
+    assert hoja_valores["H10"].value == pytest.approx(
         (0.07 - 0.03644545454545455) / 0.07
     )
+    assert hoja_valores["I10"].value == pytest.approx(0.07)
 
 
 def test_genera_excel_administrativo_para_fecha_explicita(monkeypatch):
     desde = date(2026, 11, 30)
+    _parchear_tasas_actuales(monkeypatch)
     monkeypatch.setattr(
         chat_dbisam,
         "obtener_rango_ventas_administrativas",
         lambda _pregunta: (desde, desde, "el 2026-11-30"),
-    )
-    monkeypatch.setattr(
-        chat_dbisam.auditoria_cambiaria,
-        "obtener_tasa_bcv",
-        lambda: Decimal("936"),
-    )
-    monkeypatch.setattr(
-        chat_dbisam.auditoria_cambiaria,
-        "obtener_tasa_paralelo",
-        lambda _ruta: Decimal("1100"),
     )
     llamada = {}
 
@@ -481,6 +490,7 @@ def test_genera_excel_administrativo_para_fecha_explicita(monkeypatch):
             {
                 "codigo": "A-1",
                 "nombre": "Martillo",
+                "fecha_venta": desde,
                 "cantidad_vendida": 2.0,
                 "cantidad_actual": 7.0,
                 "precio_venta": 100.0,
@@ -511,34 +521,24 @@ def test_genera_excel_administrativo_para_fecha_explicita(monkeypatch):
         chat_dbisam.INTENT_EXPORTACION_ADMIN_VENTAS_PERIODO
     )
     assert hoja["B2"].value == "30/11/2026"
-    assert hoja["B3"].value == 936
     assert hoja["D3"].value == 1100
     assert hoja["B8"].value == "A-1"
     assert hoja["E8"].value == 80
-    assert hoja["F8"].value == "=D8*E8"
-    assert hoja["I8"].value == "=(J8-E8)/J8"
-    assert hoja["J8"].value == 100
-    assert hoja["I8"].number_format == (
+    assert hoja["F8"].value == "=E8*$D$3/$B$3"
+    assert hoja["H8"].value == "=(I8-E8)/I8"
+    assert hoja["I8"].value == 100
+    assert hoja["H8"].number_format == (
         chat_exportaciones.FORMATO_PORCENTAJE_PRECISION
     )
 
 
 def test_descuento_administrativo_varia_por_producto(monkeypatch):
     desde = date(2026, 11, 30)
+    _parchear_tasas_actuales(monkeypatch)
     monkeypatch.setattr(
         chat_dbisam,
         "obtener_rango_ventas_administrativas",
         lambda _pregunta: (desde, desde, "el 2026-11-30"),
-    )
-    monkeypatch.setattr(
-        chat_dbisam.auditoria_cambiaria,
-        "obtener_tasa_bcv",
-        lambda: Decimal("936"),
-    )
-    monkeypatch.setattr(
-        chat_dbisam.auditoria_cambiaria,
-        "obtener_tasa_paralelo",
-        lambda _ruta: Decimal("1100"),
     )
     monkeypatch.setattr(
         estadisticas_ventas,
@@ -572,32 +572,23 @@ def test_descuento_administrativo_varia_por_producto(monkeypatch):
     libro = load_workbook(BytesIO(archivo.contenido), data_only=False)
     hoja = libro["Detalle de ventas"]
 
-    assert (hoja["E8"].value, hoja["J8"].value) == (80, 100)
-    assert (hoja["E9"].value, hoja["J9"].value) == (47.5, 50)
-    assert hoja["I8"].value == "=(J8-E8)/J8"
-    assert hoja["I9"].value == "=(J9-E9)/J9"
-    assert hoja["F8"].value == "=D8*E8"
-    assert hoja["F9"].value == "=D9*E9"
+    assert (hoja["E8"].value, hoja["I8"].value) == (80, 100)
+    assert (hoja["E9"].value, hoja["I9"].value) == (47.5, 50)
+    assert hoja["H8"].value == "=(I8-E8)/I8"
+    assert hoja["H9"].value == "=(I9-E9)/I9"
+    assert hoja["F8"].value == "=E8*$D$3/$B$3"
+    assert hoja["F9"].value == "=E9*$D$3/$B$3"
 
 
 def test_excel_administrativo_guarda_valores_cacheados_junto_a_formulas(
     monkeypatch,
 ):
     desde = date(2026, 12, 1)
+    _parchear_tasas_actuales(monkeypatch)
     monkeypatch.setattr(
         chat_dbisam,
         "obtener_rango_ventas_administrativas",
         lambda _pregunta: (desde, desde, "el 2026-12-01"),
-    )
-    monkeypatch.setattr(
-        chat_dbisam.auditoria_cambiaria,
-        "obtener_tasa_bcv",
-        lambda: Decimal("936"),
-    )
-    monkeypatch.setattr(
-        chat_dbisam.auditoria_cambiaria,
-        "obtener_tasa_paralelo",
-        lambda _ruta: Decimal("1100"),
     )
     monkeypatch.setattr(
         estadisticas_ventas,
@@ -635,21 +626,19 @@ def test_excel_administrativo_guarda_valores_cacheados_junto_a_formulas(
         BytesIO(archivo.contenido), data_only=True
     )["Detalle de ventas"]
 
-    assert hoja_formulas["F3"].value == "=(D3/B3-1)"
-    assert hoja_formulas["F8"].value == "=D8*E8"
-    assert hoja_formulas["G8"].value == "=PRODUCT(E8,$D$3)"
-    assert hoja_formulas["H8"].value == "=G8/$B$3"
-    assert hoja_formulas["I8"].value == "=(J8-E8)/J8"
+    assert hoja_formulas["F3"].value == "BCV: DolarAPI · Paralelo: Smoneda"
+    assert hoja_formulas["F8"].value == "=E8*$D$3/$B$3"
+    assert hoja_formulas["G8"].value == "=D8*E8*$D$3"
+    assert hoja_formulas["H8"].value == "=(I8-E8)/I8"
 
-    assert hoja_valores["F3"].value == pytest.approx(1100 / 936 - 1)
-    assert hoja_valores["F8"].value == pytest.approx(240.0)
-    assert hoja_valores["G8"].value == pytest.approx(88000.0)
-    assert hoja_valores["H8"].value == pytest.approx(88000.0 / 936)
-    assert hoja_valores["I8"].value == pytest.approx(0.2)
-    assert hoja_valores["F9"].value == pytest.approx(100.0)
-    assert hoja_valores["G9"].value == pytest.approx(55000.0)
-    assert hoja_valores["H9"].value == pytest.approx(55000.0 / 936)
-    assert hoja_valores["I9"].value == 0
+    assert hoja_valores["F8"].value == pytest.approx(80 * 1100 / 936)
+    assert hoja_valores["G8"].value == pytest.approx(264000.0)
+    assert hoja_valores["H8"].value == pytest.approx(0.2)
+    assert hoja_valores["I8"].value == pytest.approx(100.0)
+    assert hoja_valores["F9"].value == pytest.approx(50 * 1100 / 936)
+    assert hoja_valores["G9"].value == pytest.approx(110000.0)
+    assert hoja_valores["H9"].value == 0
+    assert hoja_valores["I9"].value == "No se encontró registro"
 
 
 def test_genera_xlsx_solo_con_productos_solicitados_y_unidades_cero(
@@ -718,6 +707,11 @@ def test_no_genera_excel_administrativo_sin_ventas(monkeypatch):
         chat_dbisam.auditoria_cambiaria,
         "obtener_tasa_bcv",
         lambda: pytest.fail("No debe consultar tasas si no hay ventas"),
+    )
+    monkeypatch.setattr(
+        chat_dbisam.auditoria_cambiaria,
+        "obtener_tasa_paralelo",
+        lambda *_args: pytest.fail("No debe consultar tasas si no hay ventas"),
     )
 
     with pytest.raises(ValueError, match="No hay ventas en el período"):
