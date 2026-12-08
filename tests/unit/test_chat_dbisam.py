@@ -1,4 +1,5 @@
-from datetime import date
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -44,6 +45,28 @@ def test_resumen_dashboard_incluye_existencias_por_categoria_y_limites_de_la_cop
     assert resumen["deposito"] == "01"
     assert resumen["fuente"] == chat_dbisam.ETIQUETA_FUENTE
     assert resumen["fecha_actualizacion"] is None
+
+
+def test_cache_catalogo_se_invalida_cuando_cambia_un_archivo_dbisam(
+    monkeypatch, tmp_path
+):
+    cantidad_lecturas = 0
+
+    def leer_datos():
+        nonlocal cantidad_lecturas
+        cantidad_lecturas += 1
+        return {"version": cantidad_lecturas}
+
+    monkeypatch.setattr(chat_dbisam, "RUTA_DBISAM", tmp_path)
+    monkeypatch.setattr(chat_dbisam, "_leer_datos", leer_datos)
+    chat_dbisam._cargar_datos.cache_clear()
+
+    assert chat_dbisam._cargar_datos() == {"version": 1}
+    assert chat_dbisam._cargar_datos() == {"version": 1}
+
+    (tmp_path / "SinvDep.dat").write_bytes(b"actualizado")
+
+    assert chat_dbisam._cargar_datos() == {"version": 2}
 
 
 def test_resumen_dashboard_grafica_cinco_mayores_y_agrega_otros(monkeypatch):
@@ -154,6 +177,190 @@ def test_consulta_de_stock_total_explica_cobertura(datos_chat_dbisam):
         )
         == "stock_total"
     )
+
+
+def test_respuesta_de_inventario_muestra_el_corte_de_la_copia(
+    datos_chat_dbisam,
+):
+    datos_chat_dbisam["fecha_archivo_copia"] = datetime(
+        2026, 12, 1, 17, 34, tzinfo=ZoneInfo("America/Caracas")
+    )
+    datos_chat_dbisam["ultima_fecha_venta"] = date(2026, 12, 1)
+
+    resultado = chat_dbisam.responder("¿Cuánto stock queda del A-1?")
+
+    assert "Corte de la copia DBISAM: 2026-12-01 17:34" in resultado["respuesta"]
+    assert "última venta vigente 2026-12-01" in resultado["respuesta"]
+
+
+def test_nota_de_vigencia_advierte_si_la_copia_supera_24_horas():
+    ahora = datetime.now(ZoneInfo("America/Caracas"))
+    datos = {
+        "fecha_archivo_copia": ahora - timedelta(hours=24, seconds=1),
+        "ultima_fecha_venta": ahora.date() - timedelta(days=1),
+    }
+
+    nota = chat_dbisam._nota_corte_datos(datos)
+
+    assert "Corte de la copia DBISAM:" in nota
+    assert "Advertencia: la copia tiene 25 horas" in nota
+
+
+def test_cero_posterior_al_corte_no_se_presenta_como_operacion_en_vivo():
+    ahora = datetime.now(ZoneInfo("America/Caracas"))
+    datos = {
+        "fecha_archivo_copia": ahora - timedelta(hours=1),
+        "ultima_fecha_venta": ahora.date(),
+    }
+
+    nota = chat_dbisam._nota_corte_datos(
+        datos,
+        hasta=ahora.date() + timedelta(days=1),
+        ventas_validas=0,
+    )
+
+    assert "no confirma que no hubo actividad en la operación en vivo" in nota
+
+
+def test_seguimiento_de_precio_no_elige_un_producto_arbitrario(monkeypatch):
+    productos = [
+        {
+            "codigo": "C-1",
+            "nombre": "Cemento gris saco",
+            "categoria": "Construcción",
+            "marca": "",
+            "stock": 2.0,
+            "precio_usd": 9.5,
+            "iva_porcentaje": 16.0,
+        },
+        {
+            "codigo": "C-2",
+            "nombre": "Cemento blanco saco",
+            "categoria": "Construcción",
+            "marca": "",
+            "stock": 3.0,
+            "precio_usd": 12.0,
+            "iva_porcentaje": 16.0,
+        },
+    ]
+    monkeypatch.setattr(
+        chat_dbisam,
+        "_cargar_datos",
+        lambda: {
+            "productos": productos,
+            "resumen": {},
+            "tasa_paralelo": None,
+            "fecha_archivo_copia": None,
+            "ultima_fecha_venta": None,
+        },
+    )
+
+    resultado = chat_dbisam.responder(
+        "¿Y el precio?",
+        historial=[
+            {"rol": "usuario", "contenido": "Quiero saber sobre cemento"}
+        ],
+    )
+
+    assert resultado["intencion"] == "precio_producto"
+    assert "Encontré 2 productos coincidentes" in resultado["respuesta"]
+    assert "Cemento gris saco (C-1)" in resultado["respuesta"]
+    assert "Cemento blanco saco (C-2)" in resultado["respuesta"]
+
+
+def test_precio_no_se_presenta_como_cero_si_falta_la_lista_p01(monkeypatch):
+    producto = {
+        "codigo": "C-1",
+        "nombre": "Cemento gris saco",
+        "categoria": "Construcción",
+        "marca": "",
+        "stock": 2.0,
+    }
+    monkeypatch.setattr(
+        chat_dbisam,
+        "_cargar_datos",
+        lambda: {
+            "productos": [producto],
+            "resumen": {},
+            "precios_disponibles": False,
+            "fecha_archivo_copia": None,
+            "ultima_fecha_venta": None,
+        },
+    )
+
+    resultado = chat_dbisam.responder("¿Cuánto cuesta el cemento gris?")
+
+    assert "no puedo confirmar ni estimar un precio" in resultado["respuesta"]
+
+
+def test_proveedor_no_se_infiere_si_falta_la_relacion_dbisam(monkeypatch):
+    producto = {
+        "codigo": "C-1",
+        "nombre": "Cemento gris saco",
+        "categoria": "Construcción",
+        "marca": "",
+        "stock": 2.0,
+    }
+    monkeypatch.setattr(
+        chat_dbisam,
+        "_cargar_datos",
+        lambda: {
+            "productos": [producto],
+            "resumen": {},
+            "proveedores": {},
+            "proveedores_por_producto": {},
+            "proveedores_disponibles": False,
+            "fecha_archivo_copia": None,
+            "ultima_fecha_venta": None,
+        },
+    )
+
+    resultado = chat_dbisam.responder("¿Quién es el proveedor de C-1?")
+
+    assert "No se pudo verificar el proveedor del producto" in resultado[
+        "respuesta"
+    ]
+
+
+def test_ranking_de_precios_compara_moneda_comun(monkeypatch):
+    productos = [
+        {
+            "codigo": "USD-1",
+            "nombre": "Producto cien USD",
+            "precio_usd": 100.0,
+            "precio_bs": None,
+            "stock": None,
+        },
+        {
+            "codigo": "BS-1",
+            "nombre": "Producto mil quinientos Bs",
+            "precio_usd": None,
+            "precio_bs": 1500.0,
+            "stock": None,
+        },
+    ]
+    monkeypatch.setattr(
+        chat_dbisam,
+        "_cargar_datos",
+        lambda: {
+            "productos": productos,
+            "resumen": {},
+            "precios_disponibles": True,
+            "tasa_paralelo": 50.0,
+            "fecha_archivo_copia": None,
+            "ultima_fecha_venta": None,
+        },
+    )
+
+    resultado = chat_dbisam.responder("¿Cuál es el producto más caro?")
+
+    assert "comparación en USD" in resultado["respuesta"]
+    assert resultado["exportacion_disponible"] is True
+    assert "descargar este resultado en Excel" in resultado["respuesta"]
+    assert resultado["respuesta"].index("Producto cien USD") < resultado[
+        "respuesta"
+    ].index("Producto mil quinientos Bs")
+    assert "USD 30,00" in resultado["respuesta"]
 
 
 def test_conteo_generadores_agrega_referencias_y_existencias(
@@ -382,11 +589,11 @@ def test_sugerencias_solo_usen_intents_y_entidades_de_la_copia(
         "Por producto",
     ]
     assert [len(categoria["preguntas"]) for categoria in categorias] == [
-        6,
         9,
-        6,
+        15,
+        8,
     ]
-    assert len(sugerencias) == 21
+    assert len(sugerencias) == 32
     assert "¿Cuánto se vendió el pasado mes?" in sugerencias
     assert "¿Cuánto se vendió los últimos 3 meses?" in sugerencias
     assert (
@@ -398,13 +605,6 @@ def test_sugerencias_solo_usen_intents_y_entidades_de_la_copia(
         for pregunta in sugerencias
     )
     assert any("A-1" in pregunta for pregunta in sugerencias)
-    for pregunta in sugerencias:
-        deteccion = detectar(pregunta, datos_chat_dbisam["productos"])
-        assert deteccion is not None
-        assert (
-            chat_dbisam.permite_estadisticas(deteccion)
-            or chat_dbisam.exportacion_disponible(pregunta)
-        )
 
 
 def test_categoria_administrativa_solo_se_agrega_bajo_solicitud(

@@ -106,6 +106,85 @@ def test_detecta_variantes_de_intents(
     assert deteccion.clave == esperada
 
 
+@pytest.mark.parametrize(
+    ("pregunta", "esperada"),
+    (
+        ("¿Qué categoría vende más?", "categoria_mas_vendida"),
+        (
+            "¿Cómo se comparan las ventas con el mes pasado?",
+            "comparacion_ventas_periodos",
+        ),
+        ("Top 5 más vendidos del mes", "productos_mas_vendidos"),
+        ("¿Cuál fue la venta más alta del mes?", "venta_mas_alta_periodo"),
+        ("¿Cuánto se vendió los últimos 500 días?", "ventas_periodo"),
+    ),
+)
+def test_detecta_analitica_y_ranking_en_lenguaje_natural(
+    datos_chat_dbisam, pregunta, esperada
+):
+    deteccion = detectar(pregunta, datos_chat_dbisam["productos"])
+
+    assert deteccion is not None
+    assert deteccion.clave == esperada
+
+
+def test_limita_consultas_a_365_dias():
+    with pytest.raises(chat_dbisam.ConsultaPeriodoInvalida, match="365 días"):
+        chat_dbisam._limite_dias("¿Cuánto se vendió los últimos 500 días?")
+
+
+def test_consulta_de_codigo_desconocido_no_se_convierte_en_categoria(
+    datos_chat_dbisam,
+):
+    deteccion = detectar(
+        "¿Cuánto stock hay del código XYZ-999?",
+        datos_chat_dbisam["productos"],
+    )
+
+    assert deteccion is not None
+    assert deteccion.clave == "stock_producto"
+    assert deteccion.codigo_buscado == "XYZ-999"
+
+
+def test_consulta_con_error_tipografico_recupera_producto(
+    datos_chat_dbisam,
+):
+    deteccion = detectar(
+        "¿Cuánto stock hay de martiyo?",
+        datos_chat_dbisam["productos"],
+    )
+
+    assert deteccion is not None
+    assert deteccion.clave == "stock_producto"
+    assert deteccion.producto["codigo"] == "A-1"
+
+
+def test_consulta_multiple_conserva_faceta_precio(datos_chat_dbisam):
+    deteccion = detectar(
+        "Cemento: precio, stock y ventas de ayer",
+        datos_chat_dbisam["productos"],
+    )
+
+    assert deteccion is not None
+    assert deteccion.clave == "consulta_multiple_producto"
+    assert deteccion.subintenciones == ("precio", "stock", "ventas")
+
+
+@pytest.mark.parametrize(
+    ("pregunta", "esperada"),
+    (
+        ("¿Qué productos no se vendieron en 90 días?", "productos_sin_ventas_periodo"),
+        ("¿Cuáles son los proveedores registrados?", "proveedores_lista"),
+        ("¿Quién es el proveedor del taladro?", "proveedor_producto"),
+        ("¿Cuánto compramos este mes?", "compras_periodo"),
+    ),
+)
+def test_consultas_con_listas_habilitan_exportacion_excel(
+    datos_chat_dbisam, pregunta, esperada
+):
+    assert chat_dbisam.intencion_exportacion_excel(pregunta) == esperada
+
+
 def test_catalogo_de_intents_no_repite_claves_y_cubre_ventas_temporales():
     claves = [intent.clave for intent in CATALOGO_INTENTS]
 

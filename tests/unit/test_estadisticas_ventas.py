@@ -55,6 +55,15 @@ def fuentes_ventas(monkeypatch, tmp_path):
                 "FTI_FECHAFACTURA": date(1899, 12, 30),
                 "FTI_TOTALNETO": 500.0,
             },
+            {
+                "FTI_AUTOINCREMENT": 6,
+                "FTI_DOCUMENTO": "C-1",
+                "FTI_TIPO": 6,
+                "FTI_STATUS": 1,
+                "FTI_VISIBLE": True,
+                "FTI_FECHAFACTURA": date(1899, 12, 30),
+                "FTI_TOTALNETO": 75.0,
+            },
         ],
         "SDetalleVenta.dat": [
             {
@@ -100,6 +109,17 @@ def fuentes_ventas(monkeypatch, tmp_path):
                 "FDI_STATUS": 1,
                 "FDI_CODIGO": "C-3",
                 "FDI_CANTIDAD": 100.0,
+                "FDI_FECHAOPERACION": date(2026, 4, 5),
+            },
+        ],
+        "SDetalleCompra.dat": [
+            {
+                "FDI_OPERACION_AUTOINCREMENT": 6,
+                "FDI_DOCUMENTO": "C-1",
+                "FDI_TIPOOPERACION": 6,
+                "FDI_STATUS": 1,
+                "FDI_CODIGO": "A-1",
+                "FDI_CANTIDAD": 3.0,
                 "FDI_FECHAOPERACION": date(2026, 4, 5),
             },
         ],
@@ -159,6 +179,40 @@ def test_calcula_ventas_del_rango_y_excluye_anulaciones_y_cabeceras_vacias(
         "B-2",
         "A-1",
     ]
+
+
+def test_calcula_ticket_extremos_promedios_y_ultima_venta(fuentes_ventas):
+    datos = estadisticas_ventas.obtener_resumen_ventas_avanzado(
+        date(2026, 4, 4), date(2026, 4, 5)
+    )
+
+    assert datos["ventas_validas"] == 2
+    assert datos["total_neto"] == 300.0
+    assert datos["ticket_promedio"] == 150.0
+    assert datos["promedio_diario_calendario"] == 150.0
+    assert datos["promedio_diario_activo"] == 150.0
+    assert datos["venta_mas_alta"]["documento"] == "F-2"
+    assert datos["venta_mas_baja"]["documento"] == "F-1"
+    assert datos["ultima_venta"] == {
+        "documento": "F-2",
+        "fecha": date(2026, 4, 5),
+        "total_neto": 200.0,
+    }
+
+
+def test_calcula_compras_validas_y_ultima_compra(fuentes_ventas):
+    datos = estadisticas_ventas.obtener_estadisticas_compras(
+        date(2026, 4, 5), date(2026, 4, 5)
+    )
+
+    assert datos["compras_validas"] == 1
+    assert datos["total_neto"] == 75.0
+    assert datos["unidades"] == 3.0
+    assert datos["ultima_compra"] == {
+        "documento": "C-1",
+        "fecha": date(2026, 4, 5),
+        "total_neto": 75.0,
+    }
 
 
 def test_obtiene_lineas_del_dia_con_stock_y_precios_sin_incluir_anuladas(

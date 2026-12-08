@@ -227,6 +227,10 @@ def chat(request: Request) -> HTMLResponse:
         contexto_chat["preguntas_sugeridas"] = chat_dbisam.preguntas_sugeridas(
             incluir_administrativa=contexto_chat["chat_puede_administrar"]
         )
+        contexto_chat["chat_corte"] = chat_dbisam.obtener_nota_corte_datos()
+        contexto_chat["chat_corte_atrasado"] = "Advertencia:" in contexto_chat[
+            "chat_corte"
+        ]
         contexto_chat["dbisam_disponible"] = True
     except chat_dbisam.FuenteDBISAMNoDisponible as exc:
         contexto_chat["chat_error_fuente"] = str(exc)

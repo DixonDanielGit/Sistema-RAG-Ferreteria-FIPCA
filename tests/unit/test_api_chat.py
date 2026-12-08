@@ -114,6 +114,60 @@ def test_consulta_dbisam_responde_y_persiste_los_dos_mensajes(monkeypatch):
     assert auditoria["detalle"]["modo_administrativo"] is False
 
 
+def test_chat_estandar_no_usa_mensajes_administrativos_como_contexto(monkeypatch):
+    contexto = {}
+    monkeypatch.setattr(
+        chat_api.chat_model,
+        "obtener",
+        lambda *_args: {
+            "mensajes": [
+                {
+                    "id_mensaje": 1,
+                    "rol": "usuario",
+                    "contenido": "Dame ventas de ayer",
+                    "modo_administrativo": True,
+                },
+                {
+                    "id_mensaje": 2,
+                    "rol": "asistente",
+                    "contenido": "Respuesta administrativa",
+                    "modo_administrativo": True,
+                },
+                {
+                    "id_mensaje": 3,
+                    "rol": "usuario",
+                    "contenido": "¿Cuánto stock hay del A-1?",
+                    "modo_administrativo": False,
+                },
+            ]
+        },
+    )
+
+    def responder(_pregunta, *, historial):
+        contexto["historial"] = historial
+        return {
+            "intencion": "stock_producto",
+            "respuesta": "A-1 tiene 7 unidades.",
+            "fuente": chat_api.chat_dbisam.ETIQUETA_FUENTE,
+            "estadisticas_disponibles": False,
+            "exportacion_disponible": False,
+        }
+
+    monkeypatch.setattr(chat_api.chat_dbisam, "responder", responder)
+    monkeypatch.setattr(chat_api.chat_model, "guardar_interaccion", lambda *_args, **_kwargs: [])
+    monkeypatch.setattr(chat_api, "registrar_evento", lambda *_args, **_kwargs: None)
+
+    respuesta = _cliente().post(
+        "/api/v1/chat/conversaciones/8/consultar",
+        json={"pregunta": "¿Y el precio?"},
+    )
+
+    assert respuesta.status_code == 200
+    assert [mensaje["contenido"] for mensaje in contexto["historial"]] == [
+        "¿Cuánto stock hay del A-1?"
+    ]
+
+
 def test_no_consulta_una_conversacion_de_otro_usuario(monkeypatch):
     monkeypatch.setattr(
         chat_api.chat_model,

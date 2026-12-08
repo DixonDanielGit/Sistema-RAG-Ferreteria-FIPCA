@@ -774,6 +774,38 @@ def test_genera_xlsx_con_resumen_y_datos_para_intent_agregado(monkeypatch):
     assert libro["Datos"]["B5"].value == 12
 
 
+def test_genera_xlsx_para_resultados_listados_no_agregados(monkeypatch):
+    monkeypatch.setattr(
+        chat_dbisam,
+        "intencion_exportacion_excel",
+        lambda _pregunta: "proveedores_lista",
+    )
+    monkeypatch.setattr(
+        chat_dbisam,
+        "responder",
+        lambda _pregunta: {
+            "intencion": "proveedores_lista",
+            "respuesta": (
+                "Proveedores registrados:\n"
+                "1. Proveedor A\n"
+                '=HYPERLINK("https://example.invalid")'
+            ),
+        },
+    )
+
+    archivo = chat_exportaciones.generar_excel(
+        "¿Cuáles son los proveedores registrados?"
+    )
+    hoja = load_workbook(BytesIO(archivo.contenido), data_only=False)["Resultado"]
+
+    assert archivo.intencion == "proveedores_lista"
+    assert archivo.filas == 3
+    assert hoja["A1"].value == "Consulta"
+    assert hoja["A5"].value == "Proveedores registrados:"
+    assert hoja["A6"].value == "1. Proveedor A"
+    assert hoja["A7"].data_type == "s"
+
+
 def test_no_genera_exportacion_para_consultas_no_admitidas(monkeypatch):
     monkeypatch.setattr(
         chat_dbisam, "intencion_exportacion_excel", lambda _pregunta: None

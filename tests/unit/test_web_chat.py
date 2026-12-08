@@ -62,6 +62,8 @@ def test_chat_muestra_origen_dbisam_y_sugerencias_de_la_copia(
     assert 'id="compositor-chat"' in html
     assert 'id="boton-modo-administrativo"' not in html
     assert "Consulta catálogo, existencias y ventas de la copia DBISAM." in html
+    assert "Corte de la copia DBISAM:" in html
+    assert "los productos agotados sí se pueden consultar" in html
     assert 'id="chat-mensajes"' in html
     assert 'id="chat-cargando"' in html
     assert 'id="chat-sin-resultados"' in html
@@ -146,7 +148,7 @@ def test_chat_muestra_origen_dbisam_y_sugerencias_de_la_copia(
         for pregunta in categoria["preguntas"]
     ]
     assert sugerencias == planas
-    assert len(sugerencias) == 21
+    assert len(sugerencias) == 32
     assert len(set(sugerencias)) == len(sugerencias)
     assert [categoria["nombre"] for categoria in esperadas] == [
         "Inventario",
@@ -154,9 +156,9 @@ def test_chat_muestra_origen_dbisam_y_sugerencias_de_la_copia(
         "Por producto",
     ]
     assert [len(categoria["preguntas"]) for categoria in esperadas] == [
-        6,
         9,
-        6,
+        15,
+        8,
     ]
     assert "¿Cuánto se vendió el pasado mes?" in sugerencias
     assert "¿Cuánto se vendió los últimos 3 meses?" in sugerencias

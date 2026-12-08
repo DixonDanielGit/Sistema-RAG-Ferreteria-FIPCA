@@ -43,6 +43,12 @@ class DeteccionIntent:
     productos: tuple[dict[str, Any], ...] = ()
     filtro_producto: str | None = None
     solo_electricos: bool = False
+    precio_minimo: float | None = None
+    precio_maximo: float | None = None
+    codigo_buscado: str | None = None
+    proveedor_buscado: str | None = None
+    criterio_no_soportado: str | None = None
+    subintenciones: tuple[str, ...] = ()
 
 
 # Reglas deterministas para consultas de catálogo, existencias y ventas.
@@ -99,6 +105,7 @@ CATALOGO_INTENTS = (
         (
             r"\b(stock total|total de unidades en stock|unidades en inventario)\b",
             r"\b(cuantas|total)\b.*\b(unidades|stock)\b.*\b(inventario|stock)\b",
+            r"\b(cuantas|total)\b.*\b(unidades)\b.*\b(registradas?|total)\b",
         ),
     ),
     Intent(
@@ -121,8 +128,8 @@ CATALOGO_INTENTS = (
     Intent(
         "listar_productos",
         (
-            r"\b(lista|listar|mostrar|muestrame)\b.*\b(productos|catalogo)\b",
-            r"\b(que|cuales)\b.*\b(productos|catalogo)\b.*\b(hay|tienen)\b",
+            r"\b(lista|listar|mostrar|muestrame|dame)\b.*\b(todos\s+(?:los\s+)?)?(productos|catalogo)\b",
+            r"\b(que|cuales)\b.*\b(productos|catalogo)\b.*\b(hay|tienen)\b$",
             r"^(el )?(inventario|catalogo)$",
         ),
     ),
@@ -175,8 +182,8 @@ CATALOGO_INTENTS = (
     Intent(
         "productos_vendidos_periodo",
         (
-            r"\b(lista|listar|muestrame|dame)\b.*\b(productos?|articulos?)\b.*"
-            r"\b(vend\w*|ventas?)\b",
+            r"\b(lista|listar|muestrame|dame|exporta|exportar)\b.*\b(productos?|articulos?|ventas)\b.*"
+            r"\b(vend\w*|ventas?|mes|semana|ayer|hoy|ano)\b",
             r"\b(que|cuales)\b.*\b(productos?|articulos?)\b.*"
             r"\b(vend\w*|ventas?)\b",
         ),
@@ -336,6 +343,31 @@ _PALABRAS_IGNORADAS_CATEGORIA = frozenset(
         "con",
         "por",
         "favor",
+        "este",
+        "esta",
+        "ano",
+        "anos",
+        "mes",
+        "meses",
+        "semana",
+        "semanas",
+        "ayer",
+        "hoy",
+        "anteayer",
+        "pasado",
+        "pasada",
+        "anterior",
+        "vendieron",
+        "vendio",
+        "vendido",
+        "vendidas",
+        "venta",
+        "ventas",
+        "codigo",
+        "codigos",
+        "aparecen",
+        "mas",
+        "menos",
     }
 )
 
@@ -414,6 +446,7 @@ PALABRAS_CLAVE = frozenset(
         "vendido",
         "vendidos",
         "vendemos",
+        "vende",
         "venden",
         "vendieron",
         "vendimos",
@@ -454,6 +487,10 @@ def _frase_en_consulta(frase: str, consulta: str) -> bool:
 
 def _formas_termino_categoria(termino: str) -> set[str]:
     formas = {termino}
+    if "ll" in termino:
+        formas.add(termino.replace("ll", "y"))
+    if "y" in termino:
+        formas.add(termino.replace("y", "ll"))
     if termino.endswith("ces") and len(termino) > 4:
         formas.add(termino[:-3] + "z")
     if termino.endswith("es") and len(termino) > 4:
@@ -626,7 +663,11 @@ def _normalizar_con_tolerancia(
     corregidos: list[tuple[str, str]] = []
     tokens = []
     for token in normalizar(pregunta).split():
-        if token in PALABRAS_CLAVE or len(token) < 4:
+        if (
+            token in PALABRAS_CLAVE
+            or token in _PALABRAS_RUIDO_BUSQUEDA
+            or len(token) < 4
+        ):
             tokens.append(token)
             continue
         candidatos = [
@@ -642,43 +683,418 @@ def _normalizar_con_tolerancia(
     return " ".join(tokens), tuple(corregidos)
 
 
+_PALABRAS_RUIDO_BUSQUEDA = frozenset(
+    {
+        "a",
+        "actual",
+        "actuales",
+        "ahora",
+        "al",
+        "algun",
+        "alguna",
+        "algunas",
+        "algunos",
+        "ano",
+        "anos",
+        "anteayer",
+        "anterior",
+        "articulo",
+        "articulos",
+        "ayer",
+        "barato",
+        "bolivar",
+        "bolivares",
+        "bolsa",
+        "bolsas",
+        "bs",
+        "busca",
+        "busco",
+        "calibre",
+        "caro",
+        "catalogo",
+        "categoria",
+        "categorias",
+        "cinco",
+        "codigo",
+        "codigos",
+        "como",
+        "comparada",
+        "comparadas",
+        "comparado",
+        "compra",
+        "compramos",
+        "compras",
+        "con",
+        "consulta",
+        "correo",
+        "cual",
+        "cuales",
+        "cuanta",
+        "cuantas",
+        "cuanto",
+        "cuantos",
+        "cuesta",
+        "cuestan",
+        "dame",
+        "datos",
+        "de",
+        "del",
+        "desde",
+        "dia",
+        "dias",
+        "dime",
+        "disponible",
+        "disponibles",
+        "dolar",
+        "dolares",
+        "donde",
+        "el",
+        "en",
+        "enero",
+        "febrero",
+        "marzo",
+        "abril",
+        "mayo",
+        "junio",
+        "julio",
+        "agosto",
+        "septiembre",
+        "octubre",
+        "noviembre",
+        "diciembre",
+        "entre",
+        "es",
+        "esta",
+        "estan",
+        "este",
+        "excel",
+        "exceso",
+        "existencia",
+        "existencias",
+        "exporta",
+        "exportar",
+        "fabricante",
+        "factura",
+        "facturas",
+        "favor",
+        "galon",
+        "galones",
+        "hay",
+        "hola",
+        "hoy",
+        "impuesto",
+        "inventario",
+        "item",
+        "items",
+        "iva",
+        "la",
+        "las",
+        "le",
+        "lista",
+        "listar",
+        "lo",
+        "los",
+        "manejan",
+        "marca",
+        "marcas",
+        "mas",
+        "mayor",
+        "me",
+        "menor",
+        "menos",
+        "mes",
+        "meses",
+        "metro",
+        "metros",
+        "mostrar",
+        "muestra",
+        "muestrame",
+        "necesito",
+        "no",
+        "numero",
+        "o",
+        "para",
+        "pasada",
+        "pasado",
+        "por",
+        "precio",
+        "precios",
+        "primero",
+        "primeros",
+        "producto",
+        "productos",
+        "proveedor",
+        "proveedores",
+        "puedes",
+        "pulgada",
+        "pulgadas",
+        "que",
+        "queda",
+        "quedan",
+        "quien",
+        "quiero",
+        "quisiera",
+        "registrada",
+        "registradas",
+        "registrado",
+        "registrados",
+        "saber",
+        "saco",
+        "sacos",
+        "se",
+        "semana",
+        "semanas",
+        "si",
+        "sin",
+        "sobre",
+        "son",
+        "stock",
+        "tambien",
+        "telefono",
+        "tenemos",
+        "tiene",
+        "tienen",
+        "tienes",
+        "tipo",
+        "tipos",
+        "todos",
+        "total",
+        "ultima",
+        "ultimas",
+        "ultimo",
+        "ultimos",
+        "un",
+        "una",
+        "unas",
+        "unidad",
+        "unidades",
+        "unos",
+        "usd",
+        "vale",
+        "valen",
+        "vende",
+        "venden",
+        "vendemos",
+        "vendida",
+        "vendidas",
+        "vendido",
+        "vendidos",
+        "vendieron",
+        "vendimos",
+        "vendio",
+        "venta",
+        "ventas",
+        "ver",
+        "y",
+    }
+)
+
+_ADJETIVOS_SECUNDARIOS = frozenset(
+    {
+        "acero",
+        "amarilla",
+        "amarillo",
+        "azul",
+        "blanca",
+        "blanco",
+        "economica",
+        "economico",
+        "electrica",
+        "electrico",
+        "estrella",
+        "galvanizada",
+        "galvanizado",
+        "grande",
+        "gris",
+        "industrial",
+        "jardin",
+        "led",
+        "manual",
+        "metal",
+        "negra",
+        "negro",
+        "pequena",
+        "pequeno",
+        "portatil",
+        "profesional",
+        "reforzada",
+        "reforzado",
+        "reforzados",
+        "roja",
+        "rojo",
+        "seguridad",
+        "verde",
+    }
+)
+
+_GRUPOS_SINONIMOS: tuple[frozenset[str], ...] = (
+    frozenset({"taladro", "taladros", "rotomartillo", "rotomartillos"}),
+    frozenset({"bombillo", "bombillos", "lampara", "lamparas", "foco", "focos"}),
+    frozenset({"destornillador", "destornilladores", "desarmador", "desarmadores"}),
+    frozenset({"tuberia", "tuberias", "tubo", "tubos"}),
+    frozenset({"pintura", "pinturas", "esmalte", "esmaltes"}),
+    frozenset({"martillo", "martillos", "mazo", "mazos"}),
+    frozenset({"guante", "guantes"}),
+    frozenset({"manguera", "mangueras"}),
+    frozenset({"llave", "llaves", "valvula", "valvulas"}),
+    frozenset({"brocha", "brochas", "pincel", "pinceles"}),
+    frozenset({"escalera", "escaleras"}),
+    frozenset({"disco", "discos"}),
+    frozenset({"cemento", "cementos"}),
+    frozenset({"cabilla", "cabillas"}),
+    frozenset({"cable", "cables", "conductor", "conductores"}),
+    frozenset({"tornillo", "tornillos"}),
+    frozenset({"alambre", "alambres"}),
+    frozenset({"lamina", "laminas"}),
+)
+
+_MAPA_SINONIMOS: dict[str, frozenset[str]] = {
+    termino: grupo
+    for grupo in _GRUPOS_SINONIMOS
+    for termino in grupo
+}
+
+
+def _variantes_termino(termino: str) -> set[str]:
+    formas = set(_formas_termino_categoria(termino))
+    for base in list(formas):
+        if base in _MAPA_SINONIMOS:
+            for sinonimo in _MAPA_SINONIMOS[base]:
+                formas.update(_formas_termino_categoria(sinonimo))
+    return formas
+
+
+def _token_coincide_vocabulario(
+    variantes: set[str], palabras_producto: set[str]
+) -> bool:
+    for palabra in palabras_producto:
+        formas_prod = _formas_termino_categoria(palabra)
+        if variantes.intersection(formas_prod):
+            return True
+        if any(
+            len(forma) >= 5
+            and len(forma_prod) >= 5
+            and _una_edicion(forma, forma_prod)
+            for forma in variantes
+            for forma_prod in formas_prod
+        ):
+            return True
+    return False
+
+
+def extraer_terminos_producto(pregunta: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """Separa sustantivos principales y modificadores de una consulta."""
+    consulta = normalizar(pregunta)
+    primarios: list[str] = []
+    secundarios: list[str] = []
+    for token in consulta.split():
+        if token in _PALABRAS_RUIDO_BUSQUEDA:
+            continue
+        if token in _ADJETIVOS_SECUNDARIOS:
+            secundarios.append(token)
+            continue
+        if token.isdigit() or len(token) < 3:
+            continue
+        primarios.append(token)
+    return tuple(primarios), tuple(secundarios)
+
+
+def buscar_productos_confiables(
+    pregunta: str, productos: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Busca productos exigiendo coincidencia del sustantivo principal."""
+    consulta = normalizar(pregunta)
+    por_codigo_o_nombre = [
+        producto
+        for producto in productos
+        if _frase_en_consulta(normalizar(producto["codigo"]), consulta)
+        or _frase_en_consulta(normalizar(producto["nombre"]), consulta)
+    ]
+    if por_codigo_o_nombre:
+        return sorted(
+            por_codigo_o_nombre,
+            key=lambda item: (-len(normalizar(item["nombre"])), item["codigo"]),
+        )
+
+    primarios, secundarios = extraer_terminos_producto(pregunta)
+    if not primarios and not secundarios:
+        return []
+    obligatorios = primarios if primarios else secundarios
+    variantes_obligatorias = [_variantes_termino(t) for t in obligatorios]
+
+    coincidencias: list[dict[str, Any]] = []
+    for producto in productos:
+        palabras_prod = set(normalizar(producto["nombre"]).split())
+        if all(
+            _token_coincide_vocabulario(variantes, palabras_prod)
+            for variantes in variantes_obligatorias
+        ):
+            coincidencias.append(producto)
+
+    if primarios and secundarios and coincidencias:
+        variantes_sec = [_variantes_termino(t) for t in secundarios]
+        exactas_sec = [
+            producto
+            for producto in coincidencias
+            if all(
+                _token_coincide_vocabulario(
+                    variantes, set(normalizar(producto["nombre"]).split())
+                )
+                for variantes in variantes_sec
+            )
+        ]
+        if exactas_sec:
+            coincidencias = exactas_sec
+
+    return sorted(
+        coincidencias,
+        key=lambda item: (item["nombre"].casefold(), item["codigo"]),
+    )
+
+
+def _extraer_codigos_explicitos(pregunta: str) -> tuple[str, ...]:
+    tokens_crudos = re.findall(r"\b[A-Za-z0-9]+(?:[-_/][A-Za-z0-9]+)+\b", pregunta)
+    codigos: list[str] = []
+    for token in tokens_crudos:
+        if "/" in token and re.fullmatch(r"\d{1,2}/\d{1,2}(?:/\d{2,4})?", token):
+            continue
+        if "-" in token and re.fullmatch(r"\d{4}-\d{1,2}-\d{1,2}", token):
+            continue
+        if "-" in token and re.fullmatch(r"\d{1,2}-\d{1,2}-\d{2,4}", token):
+            continue
+        if re.search(r"\d", token) and re.search(r"[A-Za-z]", token):
+            codigos.append(token.upper())
+    coincidencia_codigo = re.search(
+        r"\bcodigo\s+([a-z0-9_-]{3,})\b", normalizar(pregunta)
+    )
+    if coincidencia_codigo and not codigos:
+        codigos.append(coincidencia_codigo.group(1).upper())
+    return tuple(dict.fromkeys(codigos))
+
+
+def _extraer_rango_precios(pregunta: str) -> tuple[float | None, float | None]:
+    consulta = normalizar(pregunta)
+    coincidencia = re.search(
+        r"\b(?:entre|de)\s+(\d+(?:\.\d+)?)\s+(?:y|a)\s+(\d+(?:\.\d+)?)\b",
+        consulta,
+    )
+    if coincidencia is None:
+        return None, None
+    return float(coincidencia.group(1)), float(coincidencia.group(2))
+
+
 def _buscar_producto(
     pregunta: str, productos: list[dict[str, Any]]
 ) -> dict[str, Any] | None:
+    coincidencias = buscar_productos_confiables(pregunta, productos)
+    if not coincidencias:
+        return None
     consulta = normalizar(pregunta)
-    palabras_consulta = set(consulta.split())
-    candidatos = sorted(
-        productos,
-        key=lambda item: max(
-            len(normalizar(item["nombre"])),
-            len(normalizar(item["codigo"])),
-        ),
-        reverse=True,
-    )
-    for producto in candidatos:
+    for producto in coincidencias:
         nombre = normalizar(producto["nombre"])
         codigo = normalizar(producto["codigo"])
-        if nombre in consulta or codigo in consulta:
+        if _frase_en_consulta(codigo, consulta) or _frase_en_consulta(nombre, consulta):
             return producto
-        palabras_distintivas = [
-            palabra
-            for palabra in nombre.split()
-            if len(palabra) >= 5 and palabra not in {"pulgadas", "reforzados"}
-        ]
-        if palabras_distintivas and all(
-            palabra in palabras_consulta for palabra in palabras_distintivas
-        ):
-            return producto
-
-    coincidencias = [
-        item
-        for item in productos
-        if any(
-            palabra in palabras_consulta
-            for palabra in normalizar(item["nombre"]).split()
-            if len(palabra) >= 5 and palabra not in {"pulgadas", "reforzados"}
-        )
-    ]
     return coincidencias[0] if len(coincidencias) == 1 else None
 
 
@@ -815,6 +1231,16 @@ _PALABRAS_IGNORADAS_VENTAS = frozenset(
         "vendieron",
         "venta",
         "ventas",
+        "exporta",
+        "exportar",
+        "excel",
+        "comparada",
+        "comparadas",
+        "comparado",
+        "como",
+        "van",
+        "no",
+        "han",
         "ver",
         "dime",
         "quisiera",
@@ -939,12 +1365,134 @@ def _buscar_marca(pregunta: str, productos: list[dict[str, Any]]) -> str | None:
     return None
 
 
+def _detectar_criterio_no_soportado(consulta: str) -> str | None:
+    reglas = (
+        ("exceso_stock", (r"\b(exceso de stock|sobrestock|sobre stock)\b",)),
+        (
+            "precio_desactualizado",
+            (r"\bprecios?\s+desactualizados?\b",),
+        ),
+        (
+            "rotacion_inventario",
+            (r"\b(rotacion de inventario|rotacion)\b",),
+        ),
+        (
+            "margen_utilidad",
+            (r"\b(margen|utilidad|rentabilidad)\b",),
+        ),
+        (
+            "valor_inventario",
+            (
+                r"\b(valor del inventario|vale el inventario|"
+                r"dinero.*invertido.*inventario|inversion en inventario)\b",
+            ),
+        ),
+        (
+            "clientes_ventas",
+            (r"\b(clientes? que mas compran|mejores clientes)\b",),
+        ),
+        (
+            "cobros_formas_pago",
+            (
+                r"\b(formas? de pago|dinero.*cobro|se cobro|cobro en efectivo|"
+                r"dinero cobrado)\b",
+            ),
+        ),
+    )
+    for codigo, patrones in reglas:
+        if _coincide(consulta, *patrones):
+            return codigo
+    return None
+
+
+def _detectar_saludo_o_ayuda(consulta: str) -> bool:
+    if _coincide(
+        consulta,
+        r"\b(cemento|martillo|taladro|pintura|cable|tubo|stock|precio|"
+        r"cuesta|vale|vend\w*|compr\w*|proveedor|agotad\w*)\b",
+    ):
+        return False
+    return _coincide(
+        consulta,
+        r"^(hola|buenos dias|buenas tardes|buenas noches|ayuda|quien eres)\b",
+        r"\b(que puedes hacer|como funciona|que datos tienes disponibles|"
+        r"gracias eso es todo|menu de ayuda)\b",
+    )
+
+
+def _detectar_consulta_multiple(
+    consulta: str,
+    pregunta: str,
+    productos: list[dict[str, Any]],
+    corregidos: tuple[tuple[str, str], ...],
+) -> DeteccionIntent | None:
+    faceta_precio = _coincide(
+        consulta, r"\b(cuesta|precio|vale|iva)\b"
+    )
+    faceta_stock = _coincide(
+        consulta, r"\b(stock|existencias?|queda|quedan|hay)\b"
+    )
+    faceta_ventas = _coincide(
+        consulta, r"\b(vend\w*|ventas?)\b"
+    )
+    activas = tuple(
+        nombre
+        for nombre, activa in (
+            ("precio", faceta_precio),
+            ("stock", faceta_stock),
+            ("ventas", faceta_ventas),
+        )
+        if activa
+    )
+    if len(activas) < 2:
+        return None
+    primarios, _ = extraer_terminos_producto(pregunta)
+    coincidencias = buscar_productos_confiables(pregunta, productos)
+    if not coincidencias and not primarios:
+        return None
+    return DeteccionIntent(
+        "consulta_multiple_producto",
+        producto=coincidencias[0] if len(coincidencias) == 1 else None,
+        productos=tuple(coincidencias),
+        terminos_corregidos=corregidos,
+        filtro_producto=" ".join(primarios) or None,
+        subintenciones=activas,
+    )
+
+
 def detectar(
     pregunta: str, productos: list[dict[str, Any]]
 ) -> DeteccionIntent | None:
     """Devuelve el intent y las entidades que coinciden con el catalogo local."""
     consulta, corregidos = _normalizar_con_tolerancia(pregunta)
     consulta_sin_espacios = consulta.replace(" ", "")
+
+    if _detectar_saludo_o_ayuda(consulta):
+        return DeteccionIntent("saludo_ayuda", terminos_corregidos=corregidos)
+
+    if _coincide(
+        consulta,
+        r"\b(corte de los datos|fecha de corte|cuando se actualizo|"
+        r"ultima actualizacion|que tan actualizados)\b",
+    ):
+        return DeteccionIntent("corte_datos", terminos_corregidos=corregidos)
+
+    criterio = _detectar_criterio_no_soportado(consulta)
+    if criterio is not None:
+        return DeteccionIntent(
+            "criterio_no_disponible",
+            terminos_corregidos=corregidos,
+            criterio_no_soportado=criterio,
+        )
+
+    if _coincide(
+        consulta,
+        r"\b(por debajo del stock minimo|bajo el minimo|bajo minimo|"
+        r"debo reponer|que productos.*reponer|debo pedir|"
+        r"recomiendas.*comprar.*reponer|cuesta reponer|que debo comprar)\b",
+    ):
+        return DeteccionIntent("stock_bajo", terminos_corregidos=corregidos)
+
     menciona_generadores = "generador" in consulta_sin_espacios
     solicita_listado_generadores = any(
         termino in consulta_sin_espacios
@@ -986,6 +1534,7 @@ def detectar(
         and _coincide(consulta, r"\b(vend\w*|ventas?)\b")
         and _coincide(consulta, r"\b(stock|existencias?|inventario)\b")
         and _menciona_periodo(consulta)
+        and not _coincide(consulta, r"\b(cuesta|precio|vale)\b")
     ):
         minimo, maximo = _extraer_rango_stock(pregunta)
         if minimo is None or maximo is None:
@@ -999,6 +1548,192 @@ def detectar(
             terminos_corregidos=corregidos,
             stock_minimo=minimo,
             stock_maximo=maximo,
+        )
+
+    multiple = _detectar_consulta_multiple(
+        consulta, pregunta, productos, corregidos
+    )
+    if multiple is not None:
+        return multiple
+
+    # Proveedores y compras.
+    if _coincide(
+        consulta,
+        r"\b(cuanto.*compr\w*|ultima compra|compras? del?\b|compras? este|compras? mes|compras? ayer)\b",
+    ):
+        return DeteccionIntent(
+            "compras_periodo", terminos_corregidos=corregidos
+        )
+
+    if _coincide(
+        consulta,
+        r"\b(cuales son los proveedores|proveedores registrados|lista de proveedores|listar proveedores)\b",
+    ):
+        return DeteccionIntent(
+            "proveedores_lista", terminos_corregidos=corregidos
+        )
+
+    if _coincide(
+        consulta,
+        r"\b(proveedor|proveedores|a que proveedor|que productos compramos a)\b",
+    ):
+        primarios, _ = extraer_terminos_producto(pregunta)
+        coincidencias = buscar_productos_confiables(pregunta, productos)
+        return DeteccionIntent(
+            "proveedor_producto",
+            producto=coincidencias[0] if len(coincidencias) == 1 else None,
+            productos=tuple(coincidencias),
+            terminos_corregidos=corregidos,
+            filtro_producto=" ".join(primarios) or None,
+        )
+
+    # Analítica de ventas calculable sobre la copia DBISAM.
+    if _coincide(
+        consulta,
+        r"\b(compar\w*|comparacion)\b.*\b(ventas?|mes|periodo)\b",
+        r"\b(ventas?)\b.*\b(compar\w*|frente a)\b",
+    ):
+        return DeteccionIntent(
+            "comparacion_ventas_periodos", terminos_corregidos=corregidos
+        )
+
+    if _coincide(
+        consulta,
+        r"\b(no se han vendido|no se vendieron|sin ventas)\b",
+    ):
+        return DeteccionIntent(
+            "productos_sin_ventas_periodo", terminos_corregidos=corregidos
+        )
+
+    if _coincide(consulta, r"\b(ultima venta|ultimo comprobante|ultima factura)\b"):
+        return DeteccionIntent("ultima_venta", terminos_corregidos=corregidos)
+
+    if _coincide(
+        consulta,
+        r"\b(venta mas alta|mayor factura|factura mas alta)\b",
+    ):
+        return DeteccionIntent(
+            "venta_mas_alta_periodo", terminos_corregidos=corregidos
+        )
+
+    if _coincide(
+        consulta,
+        r"\b(venta mas baja|menor factura|factura mas baja)\b",
+    ):
+        return DeteccionIntent(
+            "venta_mas_baja_periodo", terminos_corregidos=corregidos
+        )
+
+    if _coincide(
+        consulta,
+        r"\b(ticket promedio|promedio de venta|venta diaria promedio)\b",
+    ):
+        return DeteccionIntent(
+            "ticket_promedio_periodo", terminos_corregidos=corregidos
+        )
+
+    if _coincide(
+        consulta,
+        r"\b(que categoria vend\w* mas|categoria que mas vend\w*|"
+        r"categoria mas vendida)\b",
+    ):
+        return DeteccionIntent(
+            "categoria_mas_vendida", terminos_corregidos=corregidos
+        )
+
+    if _coincide(
+        consulta,
+        r"\b(top|ranking)\b.*\b(mas|menos)\b.*\b(vendid\w*)\b",
+    ):
+        limite = _extraer_limite(pregunta)
+        return DeteccionIntent(
+            "productos_mas_vendidos",
+            terminos_corregidos=corregidos,
+            limite=5 if limite is None else limite,
+        )
+
+    # Precios e IVA.
+    if _coincide(consulta, r"\b(producto|articulo)?\s*mas car[oa]\b"):
+        return DeteccionIntent(
+            "producto_mas_caro", terminos_corregidos=corregidos
+        )
+
+    if _coincide(consulta, r"\b(producto|articulo)?\s*mas barat[oa]\b"):
+        return DeteccionIntent(
+            "producto_mas_barato", terminos_corregidos=corregidos
+        )
+
+    if _coincide(
+        consulta,
+        r"\b(cuestan|valen|precio|precios)\b.*\b(entre|de)\b.*\d+.*\b(y|a)\b.*\d+",
+    ):
+        pmin, pmax = _extraer_rango_precios(pregunta)
+        return DeteccionIntent(
+            "productos_rango_precio",
+            terminos_corregidos=corregidos,
+            precio_minimo=pmin,
+            precio_maximo=pmax,
+        )
+
+    if _coincide(
+        consulta,
+        r"\b(cuesta|cuestan|precio|precios|vale|valen|iva|impuesto)\b",
+        r"\bcuanto esta\b",
+    ):
+        codigos = _extraer_codigos_explicitos(pregunta)
+        coincidencias = buscar_productos_confiables(pregunta, productos)
+        primarios, _ = extraer_terminos_producto(pregunta)
+        return DeteccionIntent(
+            "precio_producto",
+            producto=coincidencias[0] if len(coincidencias) == 1 else None,
+            productos=tuple(coincidencias),
+            terminos_corregidos=corregidos,
+            filtro_producto=" ".join(primarios) or None,
+            codigo_buscado=codigos[0] if codigos and not coincidencias else None,
+        )
+
+    # Categorías y marcas explícitas.
+    if _coincide(
+        consulta,
+        r"\b(cuantas categorias|que categorias|lista las categorias|cuales categorias)\b",
+    ):
+        return DeteccionIntent(
+            "listar_categorias", terminos_corregidos=corregidos
+        )
+
+    if _coincide(
+        consulta,
+        r"\b(que marcas|cuales marcas|marcas de)\b",
+    ):
+        primarios, _ = extraer_terminos_producto(pregunta)
+        return DeteccionIntent(
+            "productos_marca",
+            marca=_buscar_marca(pregunta, productos),
+            terminos_corregidos=corregidos,
+            filtro_producto=" ".join(primarios) or None,
+        )
+
+    # Ventas por período / producto.
+    if _coincide(
+        consulta,
+        r"\b(exporta|exportar)\b.*\bventas\b",
+        r"\binforme en excel\b",
+    ):
+        return DeteccionIntent(
+            "productos_vendidos_periodo",
+            terminos_corregidos=corregidos,
+        )
+
+    codigos_explicitos = _extraer_codigos_explicitos(pregunta)
+    if (
+        codigos_explicitos
+        and _coincide(consulta, r"\b(vend\w*|ventas?|unidades)\b")
+        and not _buscar_productos_mencionados(pregunta, productos)
+    ):
+        return DeteccionIntent(
+            "ventas_producto_periodo",
+            terminos_corregidos=corregidos,
+            codigo_buscado=", ".join(codigos_explicitos),
         )
 
     terminos_filtro = _terminos_filtro_ventas(consulta)
@@ -1030,6 +1765,16 @@ def detectar(
             terminos_corregidos=corregidos,
         )
 
+    if _coincide(
+        consulta,
+        r"^(cuales son los productos mas vendidos|productos mas vendidos)\b",
+    ):
+        return DeteccionIntent(
+            "productos_mas_vendidos",
+            terminos_corregidos=corregidos,
+            limite=_extraer_limite(pregunta) or 5,
+        )
+
     if (
         _menciona_periodo(consulta)
         and _coincide(
@@ -1057,12 +1802,11 @@ def detectar(
     ):
         if _coincide(consulta, *PATRONES_POR_INTENT[clave]):
             if clave == "productos_stock_cercano_cero":
-                minimo, maximo = -15.0, 15.0
                 return DeteccionIntent(
                     clave,
                     terminos_corregidos=corregidos,
-                    stock_minimo=minimo,
-                    stock_maximo=maximo,
+                    stock_minimo=-15.0,
+                    stock_maximo=15.0,
                 )
             if clave == "productos_stock_rango":
                 minimo, maximo = _extraer_rango_stock(pregunta)
@@ -1087,10 +1831,13 @@ def detectar(
                     categoria=categoria,
                 )
             if clave == "productos_marca":
+                marca_encontrada = _buscar_marca(pregunta, productos)
+                primarios, _ = extraer_terminos_producto(pregunta)
                 return DeteccionIntent(
                     "productos_marca",
-                    marca=_buscar_marca(pregunta, productos),
+                    marca=marca_encontrada,
                     terminos_corregidos=corregidos,
+                    filtro_producto=" ".join(primarios) or None,
                 )
             return DeteccionIntent(
                 clave,
@@ -1127,19 +1874,21 @@ def detectar(
         _frase_en_consulta(normalizar(producto["codigo"]), consulta)
         for producto in productos
     )
-    nombre_explicito = any(
-        _frase_en_consulta(normalizar(producto["nombre"]), consulta)
-        for producto in productos
+    coincidencias_prod = buscar_productos_confiables(pregunta, productos)
+    menciona_categoria_literal = _coincide(consulta, r"\bcategoria\b")
+    categoria_existe = bool(
+        categoria and productos_por_categoria(categoria, productos)
     )
-    categoria_plural = bool(
+    if (
         categoria
-        and any(
-            termino.endswith(("s", "es")) and len(termino) > 3
-            for termino in categoria.split()
+        and not codigo_explicito
+        and not codigos_explicitos
+        and not _coincide(consulta, r"\b(vend\w*|ventas?|factur\w*)\b")
+        and (
+            menciona_categoria_literal
+            or categoria_existe
+            or not coincidencias_prod
         )
-    )
-    if categoria and not codigo_explicito and (
-        categoria_plural or not nombre_explicito
     ):
         return DeteccionIntent(
             "stock_categoria",
@@ -1149,6 +1898,16 @@ def detectar(
 
     producto = _buscar_producto(pregunta, productos)
     marca = _buscar_marca(pregunta, productos)
+
+    if _coincide(consulta, *PATRONES_POR_INTENT["stock_marca"]):
+        primarios, _ = extraer_terminos_producto(pregunta)
+        return DeteccionIntent(
+            "stock_marca",
+            producto,
+            marca,
+            corregidos,
+            filtro_producto=" ".join(primarios) or None,
+        )
 
     if producto:
         if _coincide(consulta, r"\b(hoy|dia de hoy)\b") and _coincide(
@@ -1171,9 +1930,28 @@ def detectar(
                 corregidos,
             )
         if _coincide(
-            consulta, r"\b(stock|existencias|disponibles|quedan|queda|hay)\b"
+            consulta,
+            r"\b(stock|existencias?|disponibles?|quedan|queda|hay|unidades|tienen|tienes|venden|busco)\b",
         ):
             return DeteccionIntent("stock_producto", producto, marca, corregidos)
+
+    # Búsqueda natural de productos (plurales, sinónimos, disponibilidad, código).
+    if _coincide(
+        consulta,
+        r"\b(tienen|tienes|venden|busco|busca|hay|stock|existencias?|disponibles?|queda|quedan|unidades)\b",
+        r"\bquiero saber sobre\b",
+        r"\bcual es el codigo\b",
+    ):
+        primarios, secundarios = extraer_terminos_producto(pregunta)
+        termino = " ".join(primarios or secundarios)
+        if termino or coincidencias_prod:
+            return DeteccionIntent(
+                "consultar_producto",
+                producto=coincidencias_prod[0] if len(coincidencias_prod) == 1 else None,
+                productos=tuple(coincidencias_prod),
+                terminos_corregidos=corregidos,
+                filtro_producto=termino or None,
+            )
 
     if marca and _coincide(consulta, *PATRONES_POR_INTENT["stock_marca"]):
         return DeteccionIntent("stock_marca", producto, marca, corregidos)

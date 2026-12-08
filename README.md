@@ -231,20 +231,21 @@ registradas. El validador también comprueba la relación de categorías sin
 exponer registros. Sus gráficas usan Chart.js servido localmente e incluyen
 leyendas, tooltips y una tabla accesible con los datos. El chat ya no genera
 paneles estadísticos ni PDF:
-responde brevemente y ofrece Excel para las consultas admitidas. Los informes de
-consultas agregadas incluyen un resumen, indicadores y datos de detalle; las
-consultas de lista incluyen sus filas completas cuando están disponibles.
+responde en texto y ofrece Excel para descargar listas completas cuando está
+disponible. Los informes de consultas agregadas incluyen un resumen, indicadores
+y datos de detalle; las consultas de lista incluyen sus filas cuando están
+disponibles.
 Preguntar “Dame una lista de todos los productos del inventario” descarga el
 catálogo completo con código, producto, marca, categoría y existencia
 registrada. Una existencia sin fila en SinvDep queda indicada como “Sin fila” y
 no como cero. Los filtros de categoría usan `Sinventario.FI_CATEGORIA`; las
-consultas de stock cercano a cero aplican de 0 a 15 unidades, inclusive, y
+consultas de stock cercano a cero aplican de -15 a 15 unidades, inclusive, y
 excluyen filas ausentes. “Stock bajo” sin un rango no supone un mínimo no
 validado.
 Para una consulta de lista como “productos vendidos la semana pasada con stock
 entre 0 y 15” o “productos vendidos la semana pasada con existencia cercana a
 0”, el chat devuelve un resumen y permite descargar un XLSX. “Cercana a 0” usa
-el mismo umbral configurado de 0 a 15 unidades, inclusive. El dashboard y el
+el rango de -15 a 15 unidades, inclusive. El dashboard y el
 módulo independiente de estadísticas de ventas conservan sus gráficas.
 El período corresponde a la semana completa anterior (lunes a domingo, hora de
 Caracas); el stock es el registro actual de DBISAM y se excluyen productos sin
@@ -254,13 +255,33 @@ hay un botón «Descargas». Cada botón genera un XLSX con las filas y columnas
 de su propia estadística: indicadores, productos con existencia positiva,
 categorías, actividad diaria, resumen del período, evolución o ranking.
 Las consultas de ventas admiten hoy, ayer (también “día anterior”), anteayer,
-esta semana, la semana completa anterior, este mes, el mes anterior, fechas
-concretas y ventanas móviles de “últimos N días” que incluyen hoy, siempre con
-fecha local de Caracas. Si no se indica período, se usa el mes actual hasta hoy
-y se menciona en la respuesta. Los rankings respetan el N pedido hasta 100;
+esta semana, la semana completa anterior, este mes, el mes anterior, el
+trimestre y semestre actual o anterior, fechas concretas y ventanas móviles de
+“últimos N días” que incluyen hoy (máximo 365), siempre con fecha local de
+Caracas. Si no se indica período, se usa el mes actual hasta hoy y se menciona
+en la respuesta. Los rankings respetan el N pedido hasta 100;
 para límites superiores, el chat explica el máximo. El total reportado es neto
 facturado y no equivale al dinero cobrado. La copia permanece de solo lectura y
 las ventas inválidas o anuladas se excluyen según el servicio de ventas.
+En modo estándar también se consultan precios P01 e IVA, categorías y marcas
+DBISAM, proveedores y compras. Los análisis admitidos incluyen comparación de
+ventas, ticket promedio y ventas máximas/mínimas; no se infieren mínimos de
+reposición ni métricas para las que falte una fuente. Las búsquedas entienden
+formulaciones comunes y variantes tipográficas; si no hay una coincidencia
+confiable, el chat no sustituye el producto por otro. Un seguimiento como
+“¿Y el precio?” puede reutilizar el producto de la conversación; si hay varias
+coincidencias, muestra las opciones en vez de escoger una al azar.
+Las respuestas con listas o análisis habilitan la descarga en Excel: se usa
+el exportador estructurado cuando está disponible y, en los demás casos, se
+exporta el resultado textual que mostró el chat.
+
+Las respuestas con datos y la cabecera del chat muestran el corte de la copia
+DBISAM. Si el archivo fuente más antiguo supera 24 horas, se advierte que los
+datos pueden estar desactualizados; los ceros posteriores al corte no se
+presentan como confirmación de actividad en vivo. Los conteos distinguen el
+inventario DBISAM del catálogo cargado en el Buscador. Los rankings de precios
+muestran hasta cinco opciones; los de ventas admiten hasta 100, y las listas
+extensas de existencias remiten a Excel.
 Tras iniciar sesión, se abre esta vista; el buscador está disponible en la
 navegación.
 

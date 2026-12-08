@@ -1439,6 +1439,15 @@ body.cuerpo-buscador main {
   color: var(--texto-suave);
 }
 
+.chat__cabecera p.chat__corte {
+  flex-basis: 100%;
+  overflow-wrap: anywhere;
+}
+
+.chat__cabecera p.chat__corte--atrasado {
+  font-weight: 700;
+}
+
 .chat__acciones {
   display: flex;
   align-items: center;
@@ -5421,6 +5430,10 @@ body.cuerpo-buscador main {
   /* El subtitulo se repite en el estado vacio y robaba alto en el telefono. */
   .chat__cabecera p {
     display: none;
+  }
+
+  body.cuerpo-chat .chat__cabecera p.chat__corte {
+    display: block;
   }
 
   .chat__cabecera {

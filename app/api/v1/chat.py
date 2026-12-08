@@ -318,7 +318,8 @@ def consultar_chat(
     if id_conversacion < 1:
         raise HTTPException(status_code=400, detail="La conversacion no es valida")
 
-    if chat_model.obtener(usuario["id"], id_conversacion) is None:
+    detalle_conversacion = chat_model.obtener(usuario["id"], id_conversacion)
+    if detalle_conversacion is None:
         raise HTTPException(status_code=404, detail="Conversacion no encontrada")
     _validar_consulta_administrativa(datos, usuario)
     try:
@@ -327,7 +328,18 @@ def consultar_chat(
                 datos.pregunta
             )
         else:
-            resultado = chat_dbisam.responder(datos.pregunta)
+            mensajes_previos = detalle_conversacion.get("mensajes")
+            if mensajes_previos:
+                historial_estandar = [
+                    mensaje
+                    for mensaje in mensajes_previos
+                    if not mensaje.get("modo_administrativo", False)
+                ]
+                resultado = chat_dbisam.responder(
+                    datos.pregunta, historial=historial_estandar
+                )
+            else:
+                resultado = chat_dbisam.responder(datos.pregunta)
     except chat_dbisam.FuenteDBISAMNoDisponible as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except chat_dbisam.auditoria_cambiaria.TasaCambioNoDisponible as exc:

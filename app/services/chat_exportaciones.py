@@ -845,6 +845,45 @@ def _generar_excel_informe(informe: dict[str, Any]) -> ArchivoExcelChat:
     )
 
 
+def _generar_excel_resultado_chat(
+    pregunta: str, intencion: str
+) -> ArchivoExcelChat:
+    resultado = chat_dbisam.responder(pregunta)
+    if resultado["intencion"] != intencion:
+        raise ValueError(
+            "La consulta ya no produce el mismo resultado; vuelva a ejecutarla."
+        )
+    lineas = [
+        linea.strip()
+        for linea in resultado["respuesta"].splitlines()
+        if linea.strip()
+    ]
+    libro = Workbook()
+    hoja = libro.active
+    hoja.title = "Resultado"
+    hoja.append(["Consulta", pregunta])
+    hoja.append(["Intención", intencion])
+    hoja.append([])
+    hoja.append(["Resultado"])
+    fila_encabezado = hoja.max_row
+    for linea in lineas:
+        hoja.append([linea])
+    _estilizar_encabezado(hoja, fila_encabezado)
+    hoja.freeze_panes = f"A{fila_encabezado + 1}"
+    hoja.auto_filter.ref = (
+        f"A{fila_encabezado}:A{max(fila_encabezado, hoja.max_row)}"
+    )
+    hoja.column_dimensions["A"].width = 110
+    hoja.column_dimensions["B"].width = 80
+    fecha = datetime.now(chat_dbisam.ZONA_HORARIA_VENTAS).date().isoformat()
+    return _guardar_libro(
+        libro,
+        f"resultado-chat-{intencion}-{fecha}.xlsx",
+        filas=len(lineas),
+        intencion=intencion,
+    )
+
+
 def generar_excel(
     pregunta: str,
     *,
@@ -867,5 +906,7 @@ def generar_excel(
         return _generar_excel_ranking_existencias(pregunta, intencion)
     if intencion in chat_dbisam.INTENTS_EXPORTACION_VENTAS_LISTA:
         return _generar_excel_productos_vendidos_periodo(pregunta)
+    if intencion in chat_dbisam.INTENTS_EXPORTACION_RESPUESTA:
+        return _generar_excel_resultado_chat(pregunta, intencion)
     informe = chat_estadisticas.generar_estadisticas(pregunta)
     return _generar_excel_informe(informe)
