@@ -260,6 +260,8 @@ def test_obtiene_lineas_del_dia_con_stock_y_precios_sin_incluir_anuladas(
 
     assert ventas == [
         {
+            "fecha_venta": date(2026, 12, 4),
+            "documento": "F-1",
             "codigo": "A-1",
             "nombre": "Martillo",
             "cantidad_vendida": 2.0,

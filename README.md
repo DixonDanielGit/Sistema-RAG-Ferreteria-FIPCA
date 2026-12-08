@@ -913,11 +913,22 @@ normal. La categoría
 administrativa ofrece seis ejemplos adicionales: hoy, esta semana, este mes, el
 mes pasado, los últimos tres meses y el año pasado. Al activar o desactivar el
 modo, el campo de consulta queda vacío; selecciona una sugerencia para cargar
-la pregunta que quieras enviar. El Excel contiene una fila por línea vigente de
-venta con las columnas Código, Nombre, Cantidad vendida, Precio de Venta, Precio
-Final y Porcentaje de descuento. Si no se encuentra un P01 positivo, Precio de
-Venta muestra “No se encontró registro” y el porcentaje queda en 0 %. Se
-excluyen operaciones anuladas.
+la pregunta que quieras enviar. El Excel administrativo sigue el formato de
+`formato a seguir.xlsx` y contiene una sola hoja **Detalle de ventas** con una
+fila por línea vigente. Más arriba de la tabla se muestran el título, el período
+consultado, las tasas **BCV** y **Paralelo**, la brecha cambiaria y una
+descripción de cómo analizar el archivo. Las columnas son **Fecha de venta**,
+**Documento**, **Código**, **Nombre**, **Cantidad vendida**, **Precio por unidad
+($)**, **Precio total ($)**, **Conversión Paralelo**, **Conversión de $ a BCV**,
+**Descuento (%)** y **Precio lista (P01)**. El precio total es la cantidad
+vendida por el precio unitario; la conversión Paralelo es el precio unitario por
+la tasa Paralelo y la conversión de $ a BCV divide ese importe entre la tasa
+BCV. El **Descuento** se muestra en porcentaje: `(P01 − Precio por unidad) ÷
+P01`; si P01 falta, queda en 0 y la columna de apoyo indica “No se encontró
+registro”. P01 es el precio de lista actual, no histórico, así que el descuento
+es indicativo. La tasa BCV se consulta a DolarAPI y la Paralelo se lee de
+`Smoneda.FM_FACTOR`; si alguna falla, la descarga responde 503. Se excluyen
+operaciones anuladas.
 
 Las preguntas y descargas de esta intención se conservan en la bitácora con el
 marcador `modo_administrativo`; solo el username `admin` puede ver esas filas
@@ -935,8 +946,12 @@ En **Modo Administrativo** se pueden pedir productos vendidos para una fecha
 (`30/11/2026`), un mes (`noviembre 2026`), el mes actual o pasado, los últimos
 N meses, el año actual hasta hoy, el año pasado completo, un año calendario
 explícito o los últimos N años. Los rangos de «últimos N meses/años» son
-móviles; `año pasado` y un año explícito son años calendario. El Excel contiene
-las seis columnas administrativas descritas arriba.
+móviles; `año pasado` y un año explícito son años calendario. La respuesta
+comienza indicando que el Excel fue generado y que puede descargarse con
+**Descargar Excel**. El chat muestra hasta 50 productos ordenados por unidades
+vendidas y recorta la lista si el mensaje superaría el límite de 5000
+caracteres, indicando cuántos se muestran; el Excel conserva el detalle completo
+por fecha y documento.
 
 En el Excel administrativo, el PVP se toma de
 `a2InvCostosPrecios.FIC_P01PRECIOSINIMPUESTO` (lista P01 actual), relacionado
@@ -947,6 +962,32 @@ el precio de una venta pasada y no representa necesariamente el descuento
 histórico aplicado en esa venta. Si P01 falta o no es positivo, el precio de
 referencia muestra “No se encontró registro” y el porcentaje queda en 0 %.
 La copia no permite confirmar por estos campos la forma real de pago en USD.
+
+En **Modo Administrativo**, una auditoría de una operación puede solicitarse
+con los campos `Venta en Bs` o `Venta en efectivo USD`, `Monto Sistema USD` y,
+si aplica, `descuento comercial` en porcentaje (por ejemplo: “Venta en Bs;
+Monto Sistema USD: 100; descuento comercial: 5 %”). Para ventas en Bs se
+calcula el total como monto USD por tasa BCV oficial (`promedio` de
+`https://ve.dolarapi.com/v1/dolares/oficial`), el ingreso real como total Bs
+dividido entre la tasa Paralelo actual de la fila Dólares en `Smoneda.FM_FACTOR`
+y la pérdida cambiaria respecto al monto del sistema. Si se proporciona el
+`Total Bs` efectivamente cobrado, se usa ese importe; si no, se estima como
+monto USD por BCV. La BCV se consulta para expresar la factura en Bs y la tasa
+Paralelo se lee en cada análisis solo para pagos en Bs; si una fuente necesaria
+falla o no entrega un valor válido, no hay cálculo ni Excel. Para efectivo USD,
+la factura se expresa en Bs a la tasa BCV, pero Bs cobrados y tasa Paralelo
+indican “No aplica”; el ingreso real es el monto de USDT netos recibidos y su
+diferencia frente al monto del sistema mide la ganancia o pérdida de la
+conversión USD→USDT. Por eso, en efectivo USD la consulta debe incluir
+`USDT netos recibidos` (por ejemplo: “Venta en efectivo USD; Monto Sistema
+USD: 100; USDT netos recibidos: 97,50”); sin ese dato no se calcula. El
+monto se considera ya neto después del descuento comercial: el porcentaje
+informado se agrega al total de brecha, pero no se vuelve a descontar del
+importe. Hasta 20 % inclusive se marca rentable; por encima se advierte
+pérdida de margen. La respuesta incluye el resumen y una fila tabulada con las
+mismas once columnas del Excel; **Descargar Excel** genera una hoja de una
+fila. Este análisis no modifica A2 ni valida por sí mismo la forma de pago
+registrada históricamente.
 
 Después, un administrador puede configurar en **Configuración → Reposición**
 el período completo de ventas que se analizará (día, semana, mes o año), los

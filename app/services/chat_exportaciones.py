@@ -2,19 +2,52 @@
 
 from __future__ import annotations
 
+import math
+import zipfile
 from dataclasses import dataclass
 from datetime import date, datetime
 from io import BytesIO
 from typing import Any
+from xml.etree import ElementTree as ET
 
 from openpyxl import Workbook
-from openpyxl.styles import Font, PatternFill
+from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.worksheet.worksheet import Worksheet
 
-from app.services import chat_dbisam, chat_estadisticas, estadisticas_ventas
+from app.services import (
+    chat_dbisam,
+    chat_estadisticas,
+    estadisticas_ventas,
+)
 
 TIPO_XLSX = (
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+)
+_NS_OOXML = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+_NS_REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+COLUMNAS_DETALLE_ADMIN = (
+    "Fecha de venta",
+    "Codigo",
+    "Nombre",
+    "Cantidad vendida",
+    "Precio por unidad ($)",
+    "Precio total ($)",
+    "Conversion Paralelo",
+    "Conversion de $ a BCV",
+    "Descuento (%)",
+    "Precio lista (P01)",
+)
+DESCRIPCION_ANALISIS_ADMIN = (
+    "Cada fila es una línea de venta vigente. «Precio por unidad ($)» es el "
+    "precio final cobrado por unidad y «Precio total ($)» multiplica la "
+    "cantidad vendida por ese precio. «Conversion Paralelo» lleva el precio "
+    "unitario a Bs con la tasa Paralelo y «Conversion de $ a BCV» lo convierte "
+    "a dólares con la tasa BCV; «Brecha cambiaria» muestra la diferencia "
+    "porcentual entre ambas tasas. «Descuento (%)» compara el Precio lista "
+    "(P01) actual con el precio vendido: si es bajo (cercano a 0 % o negativo), "
+    "gana la ferretería porque conserva o mejora su margen; si es alto "
+    "(especialmente sobre 20 %), gana el cliente al pagar menos y la "
+    "ferretería cede margen."
 )
 
 
@@ -42,6 +75,55 @@ def _proteger_texto(hoja: Worksheet) -> None:
                 celda.data_type = "s"
 
 
+def _proteger_columnas(
+    hoja: Worksheet, columnas: tuple[int, ...]
+) -> None:
+    """Marca como texto solo las columnas con datos no confiables."""
+    for fila in hoja.iter_rows():
+        for celda in fila:
+            if celda.column in columnas and isinstance(celda.value, str):
+                celda.data_type = "s"
+
+
+def _inyectar_valores_formulas(
+    contenido_xlsx: bytes,
+    valores_formula: dict[str, float],
+) -> bytes:
+    """Escribe el valor cacheado (<v>) junto a cada fórmula (<f>) del XLSX."""
+    if not valores_formula:
+        return contenido_xlsx
+    ET.register_namespace("", _NS_OOXML)
+    ET.register_namespace("r", _NS_REL)
+    entrada = BytesIO(contenido_xlsx)
+    salida = BytesIO()
+    etiqueta_celda = f"{{{_NS_OOXML}}}c"
+    etiqueta_valor = f"{{{_NS_OOXML}}}v"
+    with (
+        zipfile.ZipFile(entrada, "r") as zin,
+        zipfile.ZipFile(salida, "w", zipfile.ZIP_DEFLATED) as zout,
+    ):
+        for item in zin.infolist():
+            datos = zin.read(item.filename)
+            if item.filename == "xl/worksheets/sheet1.xml":
+                raiz = ET.fromstring(datos)
+                for celda in raiz.iter(etiqueta_celda):
+                    referencia = celda.attrib.get("r")
+                    if referencia not in valores_formula:
+                        continue
+                    valor = float(valores_formula[referencia])
+                    if not math.isfinite(valor):
+                        continue
+                    nodo_valor = celda.find(etiqueta_valor)
+                    if nodo_valor is None:
+                        nodo_valor = ET.SubElement(celda, etiqueta_valor)
+                    nodo_valor.text = repr(valor)
+                datos = ET.tostring(
+                    raiz, encoding="utf-8", xml_declaration=True
+                )
+            zout.writestr(item, datos)
+    return salida.getvalue()
+
+
 def _guardar_libro(
     libro: Workbook,
     nombre: str,
@@ -50,13 +132,20 @@ def _guardar_libro(
     intencion: str,
     desde: date | None = None,
     hasta: date | None = None,
+    proteger_texto: bool = True,
+    valores_formula: dict[str, float] | None = None,
 ) -> ArchivoExcelChat:
-    for hoja in libro.worksheets:
-        _proteger_texto(hoja)
+    if proteger_texto:
+        for hoja in libro.worksheets:
+            _proteger_texto(hoja)
     salida = BytesIO()
     libro.save(salida)
+    contenido = _inyectar_valores_formulas(
+        salida.getvalue(),
+        valores_formula or {},
+    )
     return ArchivoExcelChat(
-        contenido=salida.getvalue(),
+        contenido=contenido,
         nombre=nombre,
         desde=desde,
         hasta=hasta,
@@ -420,68 +509,236 @@ def _generar_excel_productos_vendidos_periodo(
     )
 
 
+def _es_numero(valor: Any) -> bool:
+    return (
+        isinstance(valor, (int, float))
+        and not isinstance(valor, bool)
+        and math.isfinite(float(valor))
+    )
+
+
+def _escribir_formulas_venta(
+    hoja: Worksheet,
+    fila: int,
+    referencia_paralelo: str,
+    referencia_bcv: str,
+    *,
+    tasa_paralelo: float,
+    tasa_bcv: float,
+    valores_formula: dict[str, float],
+) -> None:
+    """Completa la fila con total, conversiones y descuento comercial."""
+    cantidad = hoja[f"D{fila}"].value
+    precio = hoja[f"E{fila}"].value
+    lista = hoja[f"J{fila}"].value
+
+    hoja[f"F{fila}"] = f"=D{fila}*E{fila}"
+    hoja[f"G{fila}"] = f"=PRODUCT(E{fila},{referencia_paralelo})"
+    hoja[f"H{fila}"] = f"=G{fila}/{referencia_bcv}"
+    if _es_numero(cantidad) and _es_numero(precio):
+        valores_formula[f"F{fila}"] = float(cantidad) * float(precio)
+    if _es_numero(precio):
+        conversion_paralelo = float(precio) * tasa_paralelo
+        valores_formula[f"G{fila}"] = conversion_paralelo
+        if tasa_bcv > 0:
+            valores_formula[f"H{fila}"] = conversion_paralelo / tasa_bcv
+    if (
+        _es_numero(precio)
+        and precio >= 0
+        and _es_numero(lista)
+        and lista > 0
+    ):
+        hoja[f"I{fila}"] = f"=(J{fila}-E{fila})/J{fila}"
+        valores_formula[f"I{fila}"] = (
+            float(lista) - float(precio)
+        ) / float(lista)
+    else:
+        hoja[f"I{fila}"] = 0
+
+
 def _generar_excel_ventas_administrativa(pregunta: str) -> ArchivoExcelChat:
+    resultado_cambiario = chat_dbisam.analizar_operacion_cambiaria(pregunta)
+    if resultado_cambiario is not None:
+        libro = Workbook()
+        hoja = libro.active
+        hoja.title = "Auditoría cambiaria"
+        hoja.append(list(chat_dbisam.auditoria_cambiaria.COLUMNAS_AUDITORIA))
+        datos = resultado_cambiario.a_dict()
+        hoja.append(
+            [
+                datos["monto_sistema_usd"],
+                (
+                    datos["tasa_bcv"]
+                    if datos["tasa_bcv"] is not None
+                    else "No aplica"
+                ),
+                datos["total_bs_factura"],
+                (
+                    "Bolívares"
+                    if resultado_cambiario.tipo_pago == "bs"
+                    else "Efectivo USD"
+                ),
+                (
+                    datos["total_bs"]
+                    if datos["total_bs"] is not None
+                    else "No aplica"
+                ),
+                (
+                    datos["tasa_paralelo"]
+                    if datos["tasa_paralelo"] is not None
+                    else "No aplica"
+                ),
+                datos["valor_real_recibido"],
+                datos["variacion_conversion_porcentaje"] / 100,
+                datos["descuento_comercial_porcentaje"] / 100,
+                datos["descuento_total"],
+                datos["veredicto"],
+            ]
+        )
+        _estilizar_encabezado(hoja, 1)
+        for columna in (1, 3, 7):
+            hoja.cell(2, columna).number_format = '#,##0.00;[Red]-#,##0.00'
+        hoja.cell(2, 2).number_format = '#,##0.0000;[Red]-#,##0.0000'
+        if resultado_cambiario.total_bs is not None:
+            hoja.cell(2, 5).number_format = '#,##0.00;[Red]-#,##0.00'
+        if resultado_cambiario.tasa_paralelo is not None:
+            hoja.cell(2, 6).number_format = '#,##0.00;[Red]-#,##0.00'
+        for columna in (8, 9, 10):
+            hoja.cell(2, columna).number_format = (
+                "+0.00%;[Red]-0.00%;0.00%"
+                if columna == 8
+                else "0.00%;[Red]-0.00%"
+            )
+        hoja.freeze_panes = "A2"
+        hoja.auto_filter.ref = "A1:K2"
+        for columna, ancho in {
+            "A": 22,
+            "B": 16,
+            "C": 21,
+            "D": 19,
+            "E": 18,
+            "F": 18,
+            "G": 28,
+            "H": 24,
+            "I": 23,
+            "J": 21,
+            "K": 54,
+        }.items():
+            hoja.column_dimensions[columna].width = ancho
+        return _guardar_libro(
+            libro,
+            "auditoria-cambiaria.xlsx",
+            filas=1,
+            intencion=chat_dbisam.INTENT_AUDITORIA_CAMBIARIA,
+        )
+
     rango = chat_dbisam.obtener_rango_ventas_administrativas(pregunta)
     if rango is None:
         raise ValueError(
             "La consulta no contiene un período de ventas administrativo válido."
         )
-    desde, hasta, periodo = rango
+    desde, hasta, _periodo = rango
     lineas = estadisticas_ventas.obtener_ventas_detalladas_periodo(
         desde, hasta
     )
+    tasa_bcv = chat_dbisam.auditoria_cambiaria.obtener_tasa_bcv()
+    tasa_paralelo = chat_dbisam.auditoria_cambiaria.obtener_tasa_paralelo(
+        chat_dbisam.RUTA_DBISAM
+    )
     libro = Workbook()
     hoja = libro.active
-    hoja.title = (
-        "Ventas de ayer"
-        if desde == hasta and periodo == "ayer"
-        else "Ventas del período"
+    hoja.title = "Detalle de ventas"
+    fila_encabezado = 7
+    hoja["A1"] = "Detalle de ventas administrativas"
+    hoja.merge_cells("A1:J1")
+    hoja["A1"].font = Font(bold=True, size=14)
+    hoja["A2"] = "Período consultado:"
+    hoja["A2"].font = Font(bold=True)
+    hoja["B2"] = (
+        desde.strftime("%d/%m/%Y")
+        if desde == hasta
+        else f"{desde.strftime('%d/%m/%Y')} a {hasta.strftime('%d/%m/%Y')}"
     )
-    hoja.append(
-        [
-            "Código",
-            "Nombre",
-            "Cantidad vendida",
-            "Precio de Venta",
-            "Precio Final",
-            "Porcentaje de descuento",
-        ]
-    )
+    valor_bcv = float(tasa_bcv)
+    valor_paralelo = float(tasa_paralelo)
+    valores_formula: dict[str, float] = {
+        "F3": valor_paralelo / valor_bcv - 1,
+    }
+    hoja["A3"] = "BCV:"
+    hoja["B3"] = valor_bcv
+    hoja["C3"] = "Paralelo:"
+    hoja["D3"] = valor_paralelo
+    hoja["E3"] = "Brecha cambiaria:"
+    hoja["F3"] = "=(D3/B3-1)"
+    for celda in ("A3", "C3", "E3"):
+        hoja[celda].font = Font(bold=True)
+    for celda in ("B3", "D3"):
+        hoja[celda].number_format = "#,##0.00"
+    hoja["F3"].number_format = "0.00%"
+    hoja["A4"] = "Cómo analizar este Excel"
+    hoja["A4"].font = Font(bold=True)
+    hoja.merge_cells("A4:J4")
+    hoja["A5"] = DESCRIPCION_ANALISIS_ADMIN
+    hoja.merge_cells("A5:J5")
+    hoja["A5"].alignment = Alignment(wrap_text=True, vertical="top")
+    hoja.row_dimensions[5].height = 85
+    for columna, titulo in enumerate(COLUMNAS_DETALLE_ADMIN, start=1):
+        hoja.cell(fila_encabezado, columna, titulo)
+    fila = fila_encabezado + 1
     for linea in lineas:
-        hoja.append(
-            [
-                linea["codigo"],
-                linea["nombre"],
-                linea["cantidad_vendida"],
-                (
-                    linea["precio_venta"]
-                    if linea["precio_venta"] is not None
-                    else "No se encontró registro"
-                ),
-                linea["precio_final"],
-                (
-                    linea["porcentaje_descuento"]
-                    if linea["porcentaje_descuento"] is not None
-                    else 0
-                ),
-            ]
+        precio_lista = linea["precio_venta"]
+        lista_valida = _es_numero(precio_lista) and precio_lista > 0
+        valores = [
+            linea.get("fecha_venta"),
+            linea["codigo"],
+            linea["nombre"],
+            linea["cantidad_vendida"],
+            linea["precio_final"],
+            None,
+            None,
+            None,
+            None,
+            (precio_lista if lista_valida else "No se encontró registro"),
+        ]
+        for columna, valor in enumerate(valores, start=1):
+            hoja.cell(fila, columna, valor)
+        _escribir_formulas_venta(
+            hoja,
+            fila,
+            "$D$3",
+            "$B$3",
+            tasa_paralelo=valor_paralelo,
+            tasa_bcv=valor_bcv,
+            valores_formula=valores_formula,
         )
-    _estilizar_encabezado(hoja, 1)
-    for indice in range(2, hoja.max_row + 1):
-        hoja.cell(indice, 3).number_format = "0.##"
-        hoja.cell(indice, 4).number_format = "#,##0.00;[Red]-#,##0.00"
-        hoja.cell(indice, 5).number_format = "#,##0.00;[Red]-#,##0.00"
-        if isinstance(hoja.cell(indice, 6).value, (int, float)):
-            hoja.cell(indice, 6).number_format = "0.00%"
-    hoja.freeze_panes = "A2"
-    hoja.auto_filter.ref = f"A1:F{max(1, hoja.max_row)}"
+        fila += 1
+
+    _proteger_columnas(hoja, (2, 3, 10))
+    _estilizar_encabezado(hoja, fila_encabezado)
+    hoja.freeze_panes = f"A{fila_encabezado + 1}"
+    hoja.auto_filter.ref = (
+        f"A{fila_encabezado}:J{max(fila_encabezado, fila - 1)}"
+    )
+    for indice in range(fila_encabezado + 1, fila):
+        if isinstance(hoja.cell(indice, 1).value, date):
+            hoja.cell(indice, 1).number_format = "dd/mm/yyyy"
+        hoja.cell(indice, 4).number_format = "0.##"
+        for columna in (5, 6, 7, 8):
+            hoja.cell(indice, columna).number_format = "#,##0.00"
+        hoja.cell(indice, 9).number_format = "0.00%"
+        if _es_numero(hoja.cell(indice, 10).value):
+            hoja.cell(indice, 10).number_format = "#,##0.00"
     for columna, ancho in {
-        "A": 22,
-        "B": 42,
-        "C": 20,
-        "D": 20,
-        "E": 20,
-        "F": 26,
+        "A": 15,
+        "B": 18,
+        "C": 42,
+        "D": 18,
+        "E": 21,
+        "F": 18,
+        "G": 20,
+        "H": 22,
+        "I": 14,
+        "J": 18,
     }.items():
         hoja.column_dimensions[columna].width = ancho
     sufijo = (
@@ -501,6 +758,8 @@ def _generar_excel_ventas_administrativa(pregunta: str) -> ArchivoExcelChat:
         intencion=intencion,
         desde=desde,
         hasta=hasta,
+        proteger_texto=False,
+        valores_formula=valores_formula,
     )
 
 

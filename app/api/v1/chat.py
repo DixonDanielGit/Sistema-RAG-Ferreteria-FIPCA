@@ -59,6 +59,8 @@ def descargar_exportacion_excel(
         )
     except chat_dbisam.FuenteDBISAMNoDisponible as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except chat_dbisam.auditoria_cambiaria.TasaCambioNoDisponible as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     registrar_evento(
@@ -71,6 +73,7 @@ def descargar_exportacion_excel(
             "modo_administrativo": (
                 archivo.intencion
                 in {
+                    chat_dbisam.INTENT_AUDITORIA_CAMBIARIA,
                     chat_dbisam.INTENT_EXPORTACION_ADMIN_VENTAS_AYER,
                     chat_dbisam.INTENT_EXPORTACION_ADMIN_VENTAS_PERIODO,
                 }
@@ -327,6 +330,8 @@ def consultar_chat(
             resultado = chat_dbisam.responder(datos.pregunta)
     except chat_dbisam.FuenteDBISAMNoDisponible as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except chat_dbisam.auditoria_cambiaria.TasaCambioNoDisponible as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
     es_modo_administrativo = (
         datos.modo_administrativo
         or resultado["intencion"]
@@ -335,6 +340,8 @@ def consultar_chat(
             chat_dbisam.INTENT_EXPORTACION_ADMIN_VENTAS_PERIODO,
             "ventas_periodo_administrativa_invalido",
             "ventas_periodo_administrativa_no_reconocido",
+            f"{chat_dbisam.INTENT_AUDITORIA_CAMBIARIA}_invalida",
+            chat_dbisam.INTENT_AUDITORIA_CAMBIARIA,
         }
     )
     try:

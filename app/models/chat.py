@@ -364,7 +364,12 @@ def guardar_interaccion(
     """Guarda pregunta y respuesta de forma atomica en una conversacion propia."""
     _validar_usuario(id_usuario)
     pregunta = " ".join(pregunta.split())
-    respuesta = " ".join(respuesta.split())
+    respuesta = "\n".join(
+        linea.strip(" ")
+        for linea in respuesta.replace("\r\n", "\n")
+        .replace("\r", "\n")
+        .split("\n")
+    ).strip()
     if not pregunta or len(pregunta) > 500:
         raise ValueError("La pregunta debe tener entre 1 y 500 caracteres")
     if not respuesta or len(respuesta) > 5000:

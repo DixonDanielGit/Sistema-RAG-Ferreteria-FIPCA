@@ -389,6 +389,30 @@ def test_modo_administrativo_resuelve_fecha_especifica_para_excel(
         "_fecha_actual_ventas",
         lambda: date(2026, 12, 5),
     )
+    monkeypatch.setattr(
+        estadisticas_ventas,
+        "obtener_ventas_detalladas_periodo",
+        lambda *_args: [
+            {
+                "codigo": "A-1",
+                "nombre": "Martillo",
+                "cantidad_vendida": 2.0,
+                "precio_final": 80.0,
+            },
+            {
+                "codigo": "A-1",
+                "nombre": "Martillo",
+                "cantidad_vendida": 1.0,
+                "precio_final": 95.0,
+            },
+            {
+                "codigo": "B-2",
+                "nombre": "Taladro",
+                "cantidad_vendida": 1.0,
+                "precio_final": 200.0,
+            },
+        ],
+    )
     pregunta = "Dame una lista de productos que se vendieron el 30/11/26"
 
     resultado = chat_dbisam.responder_ventas_administrativas(pregunta)
@@ -397,6 +421,10 @@ def test_modo_administrativo_resuelve_fecha_especifica_para_excel(
         chat_dbisam.INTENT_EXPORTACION_ADMIN_VENTAS_PERIODO
     )
     assert "2026-11-30" in resultado["respuesta"]
+    assert "Excel" in resultado["respuesta"]
+    assert "Descargar Excel" in resultado["respuesta"]
+    assert "Martillo" not in resultado["respuesta"]
+    assert "Taladro" not in resultado["respuesta"]
     assert resultado["exportacion_disponible"] is True
 
 
@@ -411,6 +439,79 @@ def test_modo_administrativo_rechaza_fecha_invalida_sin_exportacion(
         "ventas_periodo_administrativa_invalido"
     )
     assert "fecha indicada no es válida" in resultado["respuesta"]
+    assert resultado["exportacion_disponible"] is False
+
+
+def test_respuesta_administrativa_no_lista_productos_en_burbuja(
+    monkeypatch, datos_chat_dbisam
+):
+    monkeypatch.setattr(
+        chat_dbisam,
+        "_fecha_actual_ventas",
+        lambda: date(2026, 12, 5),
+    )
+    lineas = [
+        {
+            "codigo": f"P-{indice}",
+            "nombre": f"Producto con nombre largo {indice} " + "X" * 120,
+            "cantidad_vendida": 1.0,
+            "precio_final": 10.0,
+        }
+        for indice in range(60)
+    ]
+    monkeypatch.setattr(
+        estadisticas_ventas,
+        "obtener_ventas_detalladas_periodo",
+        lambda *_args: lineas,
+    )
+
+    resultado = chat_dbisam.responder_ventas_administrativas(
+        "Dame una lista de productos que se vendieron el 30/11/26"
+    )
+
+    assert "2026-11-30" in resultado["respuesta"]
+    assert "Excel" in resultado["respuesta"]
+    assert "Descargar Excel" in resultado["respuesta"]
+    assert "P-0" not in resultado["respuesta"]
+    assert "Producto con nombre largo" not in resultado["respuesta"]
+    assert resultado["exportacion_disponible"] is True
+
+
+def test_modo_administrativo_acepta_rango_con_guiones(
+    monkeypatch, datos_chat_dbisam
+):
+    monkeypatch.setattr(
+        estadisticas_ventas,
+        "obtener_ventas_detalladas_periodo",
+        lambda *_args: [],
+    )
+
+    resultado = chat_dbisam.responder_ventas_administrativas(
+        "Dame una lista de productos que se vendieron desde "
+        "12-06-2026 hasta 13-09-2026"
+    )
+
+    assert resultado["intencion"] == (
+        chat_dbisam.INTENT_EXPORTACION_ADMIN_VENTAS_PERIODO
+    )
+    assert "2026-06-12 a 2026-09-13" in resultado["respuesta"]
+    assert "No se encontraron ventas vigentes" in resultado["respuesta"]
+
+
+def test_modo_estandar_no_ejecuta_auditoria_cambiaria(
+    monkeypatch, datos_chat_dbisam
+):
+    monkeypatch.setattr(
+        chat_dbisam,
+        "analizar_operacion_cambiaria",
+        lambda _pregunta: pytest.fail(
+            "El modo estándar no debe calcular la brecha cambiaria"
+        ),
+    )
+
+    resultado = chat_dbisam.responder("Venta en Bs; Monto Sistema USD: 100")
+
+    assert resultado["intencion"] == "no_reconocida"
     assert resultado["exportacion_disponible"] is False
 
 

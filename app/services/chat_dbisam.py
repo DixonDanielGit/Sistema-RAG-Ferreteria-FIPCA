@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from app.services import auditoria_cambiaria
 from app.services.chat_intents import (
     DeteccionIntent,
     detectar,
@@ -56,6 +57,7 @@ INTENT_EXPORTACION_VENTAS_STOCK_BAJO = (
 )
 INTENT_EXPORTACION_ADMIN_VENTAS_AYER = "ventas_ayer_administrativa"
 INTENT_EXPORTACION_ADMIN_VENTAS_PERIODO = "ventas_periodo_administrativa"
+INTENT_AUDITORIA_CAMBIARIA = auditoria_cambiaria.INTENT_AUDITORIA_CAMBIARIA
 PREGUNTA_ADMINISTRATIVA = "Dame una lista de productos que se vendieron ayer"
 INTENTS_EXPORTACION_CATALOGO_FILTRADO = frozenset(
     {
@@ -985,6 +987,27 @@ def obtener_rango_ventas_administrativas(
 
 def responder_ventas_administrativas(pregunta: str) -> dict[str, Any]:
     try:
+        resultado_cambiario = analizar_operacion_cambiaria(pregunta)
+    except auditoria_cambiaria.ConsultaCambiariaInvalida as exc:
+        return {
+            "intencion": f"{INTENT_AUDITORIA_CAMBIARIA}_invalida",
+            "respuesta": str(exc),
+            "fuente": ETIQUETA_FUENTE,
+            "estadisticas_disponibles": False,
+            "exportacion_disponible": False,
+        }
+    if resultado_cambiario is not None:
+        return {
+            "intencion": INTENT_AUDITORIA_CAMBIARIA,
+            "respuesta": auditoria_cambiaria.formatear_respuesta(
+                resultado_cambiario
+            ),
+            "fuente": f"{ETIQUETA_FUENTE}; tasa BCV oficial de DolarAPI",
+            "estadisticas_disponibles": False,
+            "exportacion_disponible": True,
+        }
+
+    try:
         rango = obtener_rango_ventas_administrativas(pregunta)
     except ConsultaPeriodoInvalida as exc:
         return {
@@ -1009,6 +1032,9 @@ def responder_ventas_administrativas(pregunta: str) -> dict[str, Any]:
         }
 
     desde, hasta, periodo = rango
+    from app.services import estadisticas_ventas
+
+    lineas = estadisticas_ventas.obtener_ventas_detalladas_periodo(desde, hasta)
     fecha_texto = (
         desde.isoformat()
         if desde == hasta
@@ -1019,16 +1045,44 @@ def responder_ventas_administrativas(pregunta: str) -> dict[str, Any]:
         if es_pregunta_administrativa(pregunta)
         else INTENT_EXPORTACION_ADMIN_VENTAS_PERIODO
     )
+    if lineas:
+        respuesta = (
+            f"¡Listo! Los datos de ventas del período {fecha_texto} "
+            f"({periodo}) ya están disponibles en el archivo Excel. "
+            "Por favor, descárgalo usando el botón «Descargar Excel»."
+        )
+    else:
+        respuesta = (
+            f"No se encontraron ventas vigentes en {fecha_texto} ({periodo}). "
+            "De igual forma, preparé el archivo Excel por si deseas "
+            "descargarlo con el botón «Descargar Excel»."
+        )
     return {
         "intencion": intencion,
-        "respuesta": (
-            f"He preparado la lista de productos vendidos durante {periodo} "
-            f"({fecha_texto}). Descárgala con el botón «Descargar Excel»."
-        ),
+        "respuesta": respuesta,
         "fuente": ETIQUETA_FUENTE,
         "estadisticas_disponibles": False,
         "exportacion_disponible": True,
     }
+
+
+def analizar_operacion_cambiaria(
+    pregunta: str,
+) -> auditoria_cambiaria.ResultadoAuditoria | None:
+    operacion = auditoria_cambiaria.parsear_operacion(pregunta)
+    if operacion is None:
+        return None
+    tasa_bcv = auditoria_cambiaria.obtener_tasa_bcv()
+    tasa_paralelo = (
+        auditoria_cambiaria.obtener_tasa_paralelo(RUTA_DBISAM)
+        if operacion.tipo_pago == "bs"
+        else None
+    )
+    return auditoria_cambiaria.calcular(
+        operacion,
+        tasa_paralelo=tasa_paralelo,
+        tasa_bcv=tasa_bcv,
+    )
 
 
 def es_intent_ventas(deteccion: DeteccionIntent | None) -> bool:

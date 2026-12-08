@@ -399,6 +399,19 @@ def test_guarda_interaccion_completa_y_actualiza_solo_conversacion_propietaria(
     )
 
 
+def test_guarda_interaccion_conserva_saltos_y_tabuladores(monkeypatch):
+    cursor = _CursorFalso()
+    monkeypatch.setattr(chat, "cursor_usuarios", lambda: cursor)
+    respuesta = "Resumen\n\n\tA\tB\nFila final"
+
+    mensajes = chat.guardar_interaccion(12, 45, "  Pregunta  ", respuesta)
+
+    assert [mensaje["contenido"] for mensaje in mensajes] == [
+        "Pregunta",
+        respuesta,
+    ]
+
+
 def test_eliminar_varias_no_elimina_si_falta_alguna_conversacion(monkeypatch):
     class CursorDeEliminacion:
         def __init__(self):

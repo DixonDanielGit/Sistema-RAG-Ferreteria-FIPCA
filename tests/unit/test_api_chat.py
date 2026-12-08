@@ -451,6 +451,162 @@ def test_modo_administrativo_requiere_acceso_aunque_la_pregunta_no_sea_admin(
     assert "sección Administrativa" in respuesta.json()["detail"]
 
 
+def test_auditoria_cambiaria_requiere_permiso_administrativo(monkeypatch):
+    monkeypatch.setattr(chat_api, "puede_acceder_administrativa", lambda _u: False)
+    monkeypatch.setattr(chat_api.chat_model, "obtener", lambda *_args: {})
+    monkeypatch.setattr(
+        chat_api.chat_dbisam,
+        "responder_ventas_administrativas",
+        lambda _pregunta: pytest.fail("No debe calcular la brecha sin permiso"),
+    )
+
+    respuesta = _cliente().post(
+        "/api/v1/chat/conversaciones/8/consultar",
+        json={
+            "pregunta": "Venta en Bs; Monto Sistema USD: 100",
+            "modo_administrativo": True,
+        },
+    )
+
+    assert respuesta.status_code == 403
+    assert "sección Administrativa" in respuesta.json()["detail"]
+
+
+def test_descarga_auditoria_cambiaria_requiere_permiso(monkeypatch):
+    monkeypatch.setattr(chat_api, "puede_acceder_administrativa", lambda _u: False)
+    monkeypatch.setattr(
+        chat_api.chat_exportaciones,
+        "generar_excel",
+        lambda *_args, **_kwargs: pytest.fail(
+            "No debe generar el Excel cambiario sin permiso"
+        ),
+    )
+
+    respuesta = _cliente().post(
+        "/api/v1/chat/exportaciones/xlsx",
+        json={
+            "pregunta": "Venta en Bs; Monto Sistema USD: 100",
+            "modo_administrativo": True,
+        },
+    )
+
+    assert respuesta.status_code == 403
+    assert "permiso para descargar el reporte Administrativo" in (
+        respuesta.json()["detail"]
+    )
+
+
+def test_auditoria_cambiaria_autorizada_responde_y_marca_modo_admin(
+    monkeypatch,
+):
+    momento = datetime(2026, 12, 5, tzinfo=timezone.utc)
+    auditoria = {}
+    monkeypatch.setattr(chat_api, "puede_acceder_administrativa", lambda _u: True)
+    monkeypatch.setattr(chat_api.chat_model, "obtener", lambda *_args: {})
+    monkeypatch.setattr(
+        chat_api.chat_dbisam,
+        "responder_ventas_administrativas",
+        lambda pregunta: {
+            "intencion": chat_api.chat_dbisam.INTENT_AUDITORIA_CAMBIARIA,
+            "respuesta": "Auditoría cambiaria calculada.",
+            "fuente": chat_api.chat_dbisam.ETIQUETA_FUENTE,
+            "estadisticas_disponibles": False,
+            "exportacion_disponible": True,
+        },
+    )
+    monkeypatch.setattr(
+        chat_api.chat_model,
+        "guardar_interaccion",
+        lambda _usuario, _conversacion, pregunta, respuesta, **_kwargs: [
+            {
+                "id_mensaje": 10,
+                "rol": "usuario",
+                "contenido": pregunta,
+                "creado_en": momento,
+            },
+            {
+                "id_mensaje": 11,
+                "rol": "asistente",
+                "contenido": respuesta,
+                "creado_en": momento,
+            },
+        ],
+    )
+    monkeypatch.setattr(
+        chat_api,
+        "registrar_evento",
+        lambda _request, _accion, *, id_usuario, detalle: auditoria.update(
+            id_usuario=id_usuario, detalle=detalle
+        ),
+    )
+
+    respuesta = _cliente().post(
+        "/api/v1/chat/conversaciones/8/consultar",
+        json={
+            "pregunta": "Venta en Bs; Monto Sistema USD: 100",
+            "modo_administrativo": True,
+        },
+    )
+
+    assert respuesta.status_code == 200
+    assert respuesta.json()["intencion"] == (
+        chat_api.chat_dbisam.INTENT_AUDITORIA_CAMBIARIA
+    )
+    assert respuesta.json()["exportacion_disponible"] is True
+    assert auditoria["detalle"]["modo_administrativo"] is True
+
+
+def test_auditoria_cambiaria_sin_tasa_autorizada_responde_503(monkeypatch):
+    def responder(_pregunta):
+        raise chat_api.chat_dbisam.auditoria_cambiaria.TasaCambioNoDisponible(
+            "No se pudo consultar la tasa BCV en DolarAPI."
+        )
+
+    monkeypatch.setattr(chat_api, "puede_acceder_administrativa", lambda _u: True)
+    monkeypatch.setattr(chat_api.chat_model, "obtener", lambda *_args: {})
+    monkeypatch.setattr(
+        chat_api.chat_dbisam,
+        "responder_ventas_administrativas",
+        responder,
+    )
+
+    respuesta = _cliente().post(
+        "/api/v1/chat/conversaciones/8/consultar",
+        json={
+            "pregunta": "Venta en Bs; Monto Sistema USD: 100",
+            "modo_administrativo": True,
+        },
+    )
+
+    assert respuesta.status_code == 503
+    assert "tasa BCV" in respuesta.json()["detail"]
+
+
+def test_descarga_auditoria_cambiaria_sin_tasa_responde_503(monkeypatch):
+    def generar(*_args, **_kwargs):
+        raise chat_api.chat_dbisam.auditoria_cambiaria.TasaCambioNoDisponible(
+            "No se pudo leer la tasa Paralelo desde Smoneda."
+        )
+
+    monkeypatch.setattr(chat_api, "puede_acceder_administrativa", lambda _u: True)
+    monkeypatch.setattr(
+        chat_api.chat_exportaciones,
+        "generar_excel",
+        generar,
+    )
+
+    respuesta = _cliente().post(
+        "/api/v1/chat/exportaciones/xlsx",
+        json={
+            "pregunta": "Venta en Bs; Monto Sistema USD: 100",
+            "modo_administrativo": True,
+        },
+    )
+
+    assert respuesta.status_code == 503
+    assert "tasa Paralelo" in respuesta.json()["detail"]
+
+
 def test_modo_administrativo_avisa_y_registra_consulta_no_reconocida(
     monkeypatch,
 ):

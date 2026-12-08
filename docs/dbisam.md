@@ -17,6 +17,11 @@ validada en diciembre de 2026; no son valores de registros comerciales.
 | `a2InvCostosPrecios` | `FIC_CODEITEM` texto(50), `FIC_P01PRECIOSINIMPUESTO` float64 | PVP de lista P01 actual para la exportación administrativa |
 | `Anulaciones/SOperacionInv` | `FTI_AUTOINCREMENT` autoincremental, `FTI_TIPO` entero | Referencias candidatas a operaciones anuladas |
 
+Para la auditoría cambiaria también se consultan `Smoneda.FM_DESCRIPCION`
+(texto(50)) y `Smoneda.FM_FACTOR` (float64). Se busca exactamente una fila
+identificada como Dólares para leer la tasa Paralelo vigente; no se fija el
+valor 1100 en el código. Los campos se confirmaron en la cabecera de la copia.
+
 El validador contrasta tipo y longitud de los campos requeridos y el lector
 verifica la geometría de filas `.dat`. La copia contiene, respectivamente,
 7.795, 5.945, 1, 13.222, 49.657, 106.232 y 2.365 filas en las tablas
@@ -66,7 +71,37 @@ tipo, no por número de documento.
   interpretación contable y el significado de estados deben contrastarse con
   A2 antes de tomar cifras como oficiales. El importe neto no equivale al
   dinero cobrado.
-- El Excel administrativo contiene Código, Nombre, Cantidad vendida, Precio de Venta, Precio Final y Porcentaje de descuento. Compara en base sin IVA el P01 actual (`a2InvCostosPrecios.FIC_P01PRECIOSINIMPUESTO`) con el precio final de línea (`SDetalleVenta.FDI_PRECIOCONDESCUENTO`) mediante `((PVP actual - PVF) / PVP actual) * 100`; no suma el IVA solo al PVP. P01 no conserva el precio histórico, así que el resultado es una comparación indicativa. Si P01 falta o no es positivo, Precio de Venta muestra “No se encontró registro” y el porcentaje queda en 0 %.
+- El Excel administrativo sigue el formato de `formato a seguir.xlsx` con una
+  sola hoja **Detalle de ventas**. Arriba de la tabla se escribe el título, el
+  período consultado, las tasas **BCV** y **Paralelo**, la brecha
+  `(Paralelo ÷ BCV − 1)` y una descripción de cómo analizar el archivo. Las
+  columnas son Fecha de venta, Documento, Código, Nombre, Cantidad vendida,
+  Precio por unidad ($), Precio total ($), Conversión Paralelo, Conversión de $
+  a BCV, Descuento (%) y Precio lista (P01). Precio total es `=cantidad × precio
+  unitario`; Conversión Paralelo es `=PRODUCT(precio unitario,$D$3)` y
+  Conversión de $ a BCV es `=Conversión Paralelo/$B$3`, con las tasas en `B3`
+  (BCV) y `D3` (Paralelo). El Descuento se guarda como fracción
+  `=(P01 − precio unitario) ÷ P01` y se muestra con formato `0.00%`; si P01
+  falta, queda en 0 y la columna de apoyo muestra “No se encontró registro”.
+  P01 es el precio de lista actual, no histórico, así que el descuento es
+  indicativo. La brecha cambiaria es un dato global porque
+  `Precio × Paralelo ÷ BCV ÷ Precio − 1` se reduce a `Paralelo ÷ BCV − 1`. La
+  BCV se consulta a DolarAPI y la Paralelo se lee de `Smoneda.FM_FACTOR`; si
+  falta una tasa válida no se genera el archivo.
+- La auditoría cambiaria es una función separada del Excel de ventas: opera solo
+  en Modo Administrativo y genera un XLSX de una fila. Para cobros en Bs usa
+  el promedio USD oficial `promedio` de DolarAPI y la tasa actual de Dólares en
+  `Smoneda.FM_FACTOR`; la BCV expresa la factura en Bs y la tasa Paralelo se usa
+  solo en pagos en Bs. Nunca envía importes a DolarAPI. Para efectivo en USD,
+  la factura se expresa en Bs a la tasa BCV, mientras Bs cobrados y tasa
+  Paralelo son “No aplica”; el ingreso real son los USDT netos recibidos y su
+  diferencia frente al monto mide la conversión USD→USDT. En ese caso la
+  consulta debe indicar `USDT netos recibidos`. El monto informado ya es neto:
+  el descuento comercial indicado se suma al porcentaje de brecha, pero no se
+  vuelve a aplicar al monto. Un descuento total de hasta 20 % es rentable;
+  superar 20 % genera alerta. Si falta o no valida alguna tasa, la consulta
+  falla explícitamente, sin usar valores de respaldo. La fuente DBISAM sigue
+  siendo de solo lectura.
 - `SFixed` se ha inspeccionado estructuralmente, pero no se infiere su
   semántica de mínimos. Los mínimos y agotados siguen deshabilitados.
 - Cuentas, roles, permisos, bitácora e historial permanecen en PostgreSQL.

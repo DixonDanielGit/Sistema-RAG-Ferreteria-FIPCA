@@ -503,6 +503,8 @@ def obtener_ventas_detalladas_periodo(
         )
         resultado.append(
             {
+                "fecha_venta": fecha_operacion,
+                "documento": _texto(operacion["FTI_DOCUMENTO"]),
                 "codigo": codigo,
                 "nombre": producto["nombre"],
                 "cantidad_vendida": cantidad,
