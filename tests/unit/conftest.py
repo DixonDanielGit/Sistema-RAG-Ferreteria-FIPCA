@@ -1,3 +1,6 @@
+from datetime import datetime, timezone
+from types import SimpleNamespace
+
 import pytest
 
 from app.services import chat_dbisam
@@ -47,8 +50,29 @@ def datos_chat_dbisam(monkeypatch, tmp_path):
     def leer_tabla(ruta, _campos):
         return tablas[ruta.name]
 
+    snapshot = SimpleNamespace(
+        capturado_en=datetime.now(timezone.utc),
+        marcas_archivos={},
+    )
     monkeypatch.setattr(chat_dbisam, "RUTA_DBISAM", tmp_path)
     monkeypatch.setattr(chat_dbisam, "leer_tabla_dbisam", leer_tabla)
+    monkeypatch.setattr(
+        chat_dbisam, "obtener_snapshot_actual", lambda: snapshot
+    )
+    monkeypatch.setattr(
+        chat_dbisam,
+        "obtener_metadatos_snapshot",
+        lambda: {
+            "estado": "disponible",
+            "fecha_actualizacion": None,
+            "antiguedad_segundos": 0,
+        },
+    )
+    monkeypatch.setattr(
+        chat_dbisam,
+        "tabla_disponible_snapshot",
+        lambda ruta: ruta.name in tablas,
+    )
     chat_dbisam._cargar_datos.cache_clear()
     yield chat_dbisam._cargar_datos()
     chat_dbisam._cargar_datos.cache_clear()

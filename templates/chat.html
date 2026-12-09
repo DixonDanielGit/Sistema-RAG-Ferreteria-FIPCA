@@ -196,7 +196,7 @@
         </button>
         <span class="chat__estado" data-tour="chat-estado">
           <span class="chat__punto" aria-hidden="true"></span>
-          {% if dbisam_disponible %}Copia DBISAM · solo lectura{% else %}DBISAM no disponible{% endif %}
+          {% if dbisam_disponible %}DBISAM · solo lectura{% else %}DBISAM no disponible{% endif %}
         </span>
         {% set tour_name = 'chat' %}
         {% include "_tour_button.html" %}
@@ -246,6 +246,9 @@
                   dinero cobrado. Los mínimos de reposición no están validados;
                   los productos agotados sí se pueden consultar.
                 </p>
+                {% if chat_corte %}
+                  <p class="chat__corte">{{ chat_corte }}</p>
+                {% endif %}
               {% endif %}
             </div>
           </div>

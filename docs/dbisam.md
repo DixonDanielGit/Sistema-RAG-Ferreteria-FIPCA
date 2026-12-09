@@ -66,6 +66,21 @@ tipo, no por número de documento.
   o reemplaza; no montar `Data` activa.
 - El override Compose monta la ruta anfitriona en `/dbisam` con `read_only`.
   La aplicación no expone escrituras a esos archivos.
+- La API captura las tablas requeridas al arrancar y publica el snapshot solo
+  después de validar su estructura, relaciones y que las marcas de archivo no
+  hayan cambiado durante la lectura. Se refresca cada 30 minutos. Ante un error
+  se conserva la última captura válida; si no existe, la fuente responde como
+  no disponible.
+- Las relaciones de ventas se validan al publicar el snapshot. Las
+  inconsistencias históricas de compras se validan al solicitar sus
+  estadísticas, para que no impidan consultar ventas y el dashboard.
+- El snapshot es inmutable y solo se comparte dentro de un proceso API. Compose
+  ejecuta actualmente una instancia con un worker; múltiples workers o réplicas
+  tendrían snapshots y refrescos independientes y requieren almacenamiento
+  compartido o coordinación de un refrescador único.
+- Comparar marcas antes y después ayuda a descartar algunas lecturas concurrentes,
+  pero no aporta una transacción entre archivos. Para garantizar coherencia,
+  A2 debe permanecer detenido mientras se genera o reemplaza la copia.
 - Los indicadores de ventas se basan en tipo 11, estado 1 y cabecera visible;
   la fecha usa `FDI_FECHAOPERACION` y el importe `FTI_TOTALNETO`. La
   interpretación contable y el significado de estados deben contrastarse con

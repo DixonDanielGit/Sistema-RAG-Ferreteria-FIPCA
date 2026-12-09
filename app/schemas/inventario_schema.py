@@ -184,6 +184,8 @@ class ResumenDashboardDBISAM(BaseModel):
     fuente: str
     corte: str
     fecha_actualizacion: datetime | None
+    estado_snapshot: Literal["disponible", "desactualizada", "no_disponible"]
+    antiguedad_snapshot_segundos: int | None = Field(ge=0)
 
 
 class ProductoBusqueda(BaseModel):

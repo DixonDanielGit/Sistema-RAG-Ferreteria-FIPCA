@@ -47,8 +47,8 @@ def test_resumen_dashboard_incluye_existencias_por_categoria_y_limites_de_la_cop
     assert resumen["fecha_actualizacion"] is None
 
 
-def test_cache_catalogo_se_invalida_cuando_cambia_un_archivo_dbisam(
-    monkeypatch, tmp_path
+def test_cache_catalogo_se_invalida_cuando_se_publica_otro_snapshot(
+    monkeypatch,
 ):
     cantidad_lecturas = 0
 
@@ -57,14 +57,26 @@ def test_cache_catalogo_se_invalida_cuando_cambia_un_archivo_dbisam(
         cantidad_lecturas += 1
         return {"version": cantidad_lecturas}
 
-    monkeypatch.setattr(chat_dbisam, "RUTA_DBISAM", tmp_path)
+    from datetime import datetime, timedelta, timezone
+    from types import SimpleNamespace
+
+    estado = SimpleNamespace(
+        snapshot=SimpleNamespace(
+            capturado_en=datetime.now(timezone.utc),
+        )
+    )
+    monkeypatch.setattr(
+        chat_dbisam, "obtener_snapshot_actual", lambda: estado.snapshot
+    )
     monkeypatch.setattr(chat_dbisam, "_leer_datos", leer_datos)
     chat_dbisam._cargar_datos.cache_clear()
 
     assert chat_dbisam._cargar_datos() == {"version": 1}
     assert chat_dbisam._cargar_datos() == {"version": 1}
 
-    (tmp_path / "SinvDep.dat").write_bytes(b"actualizado")
+    estado.snapshot = SimpleNamespace(
+        capturado_en=estado.snapshot.capturado_en + timedelta(minutes=30)
+    )
 
     assert chat_dbisam._cargar_datos() == {"version": 2}
 
@@ -671,7 +683,7 @@ def test_falla_explicito_si_no_esta_montada_la_copia(monkeypatch, tmp_path):
 
     with pytest.raises(
         chat_dbisam.FuenteDBISAMNoDisponible,
-        match="No está montada la copia DBISAM",
+        match="captura validada",
     ):
         chat_dbisam._cargar_datos()
 

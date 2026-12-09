@@ -13,7 +13,7 @@ from typing import Any, Literal
 from urllib.error import URLError
 from urllib.request import Request, urlopen
 
-from app.services.dbisam_lector import leer_tabla_dbisam
+from app.services.dbisam_snapshot import leer_tabla_dbisam
 
 URL_TASA_BCV = "https://ve.dolarapi.com/v1/dolares/oficial"
 INTENT_AUDITORIA_CAMBIARIA = "auditoria_cambiaria_administrativa"

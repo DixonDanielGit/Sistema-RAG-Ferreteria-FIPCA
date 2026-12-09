@@ -493,11 +493,20 @@
         resumen.fecha_actualizacion
           ? mostrarFecha(resumen.fecha_actualizacion, true)
           : "No informada por la copia DBISAM";
+      if (resumen.estado_snapshot === "desactualizada") {
+        inventarioEstado.textContent =
+          "Advertencia: falló el último refresco. Se conservan los datos de " +
+          "la captura válida del " +
+          mostrarFecha(resumen.fecha_actualizacion, true) +
+          ".";
+        inventarioEstado.hidden = false;
+      } else {
+        inventarioEstado.hidden = true;
+      }
       inventarioMetricas.hidden = false;
       document.getElementById("dashboard-descarga-inventario").hidden = false;
       inventarioMetadatos.hidden = false;
       inventarioGraficas.hidden = false;
-      inventarioEstado.hidden = true;
       mostrarGraficasInventario(resumen);
     } catch (error) {
       inventarioEstado.hidden = true;

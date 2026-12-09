@@ -9,7 +9,10 @@ from pathlib import Path
 from typing import Any, Literal
 
 from app.services import chat_dbisam
-from app.services.dbisam_lector import leer_tabla_dbisam
+from app.services.dbisam_snapshot import (
+    leer_tabla_dbisam,
+    obtener_metadatos as obtener_metadatos_snapshot,
+)
 
 RUTA_DBISAM = Path("/dbisam")
 TIPO_OPERACION_VENTA = 11
@@ -313,6 +316,7 @@ def obtener_estadisticas(
         "mas_vendidos": mas_vendidos,
         "menos_vendidos": menos_vendidos,
         "fuente": "Copia DBISAM · SOperacionInv y SDetalleVenta",
+        "snapshot": obtener_metadatos_snapshot(),
         "nota": (
             "La fecha proviene de FDI_FECHAOPERACION y el total neto de "
             "FTI_TOTALNETO; este no equivale al dinero cobrado. Se excluyen "

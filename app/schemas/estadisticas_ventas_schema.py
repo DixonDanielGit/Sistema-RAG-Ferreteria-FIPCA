@@ -34,6 +34,14 @@ class ProductoRankingVentas(BaseModel):
     unidades_netas: float = Field(gt=0, allow_inf_nan=False)
 
 
+class EstadoSnapshotDBISAM(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    estado: Literal["disponible", "desactualizada", "no_disponible"]
+    fecha_actualizacion: str | None
+    antiguedad_segundos: int | None = Field(ge=0)
+
+
 class RespuestaEstadisticasVentas(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -45,4 +53,5 @@ class RespuestaEstadisticasVentas(BaseModel):
     mas_vendidos: list[ProductoRankingVentas]
     menos_vendidos: list[ProductoRankingVentas]
     fuente: str
+    snapshot: EstadoSnapshotDBISAM
     nota: str

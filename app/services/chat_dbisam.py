@@ -24,7 +24,12 @@ from app.services.chat_intents import (
     productos_por_categoria,
     productos_por_descripcion,
 )
-from app.services.dbisam_lector import leer_tabla_dbisam
+from app.services.dbisam_snapshot import (
+    leer_tabla_dbisam,
+    obtener_metadatos as obtener_metadatos_snapshot,
+    obtener_snapshot_actual,
+    tabla_disponible as tabla_disponible_snapshot,
+)
 
 RUTA_DBISAM = Path("/dbisam")
 logger = logging.getLogger(__name__)
@@ -316,7 +321,7 @@ def _leer_datos() -> dict[str, Any]:
 
 def _leer_tasa_paralelo_opcional() -> float | None:
     ruta_moneda = RUTA_DBISAM / "Smoneda.dat"
-    if not ruta_moneda.is_file():
+    if not tabla_disponible_snapshot(ruta_moneda):
         return None
     try:
         return float(auditoria_cambiaria.obtener_tasa_paralelo(RUTA_DBISAM))
@@ -329,7 +334,7 @@ def _enriquecer_precios_y_tasa(
     catalogo_por_codigo: dict[str, dict[str, Any]],
 ) -> bool:
     ruta_precios = RUTA_DBISAM / "a2InvCostosPrecios.dat"
-    if not ruta_precios.is_file():
+    if not tabla_disponible_snapshot(ruta_precios):
         return False
     try:
         filas = leer_tabla_dbisam(
@@ -399,7 +404,10 @@ def _leer_proveedores_dbisam_opcional() -> tuple[
 ]:
     ruta_prov = RUTA_DBISAM / "Sproveedor.dat"
     ruta_rel = RUTA_DBISAM / "Sprovinvent.dat"
-    if not (ruta_prov.is_file() and ruta_rel.is_file()):
+    if not (
+        tabla_disponible_snapshot(ruta_prov)
+        and tabla_disponible_snapshot(ruta_rel)
+    ):
         return {}, {}, False
     try:
         filas_prov = leer_tabla_dbisam(
@@ -452,20 +460,23 @@ def _leer_fecha_archivo_copia() -> datetime | None:
         "Sinventario.dat",
         "a2InvCostosPrecios.dat",
     )
-    rutas = [
-        RUTA_DBISAM / nombre
-        for nombre in nombres
-        if (RUTA_DBISAM / nombre).is_file()
-    ]
-    if not rutas:
+    snapshot = obtener_snapshot_actual()
+    if snapshot is None:
         return None
-    marca = min(ruta.stat().st_mtime for ruta in rutas)
-    return datetime.fromtimestamp(marca, tz=ZONA_HORARIA_VENTAS)
+    marcas = [
+        snapshot.marcas_archivos[nombre][3] / 1_000_000_000
+        for nombre in nombres
+        if nombre in snapshot.marcas_archivos
+        and snapshot.marcas_archivos[nombre] is not None
+    ]
+    if not marcas:
+        return None
+    return datetime.fromtimestamp(min(marcas), tz=ZONA_HORARIA_VENTAS)
 
 
 def _leer_ultima_fecha_venta_opcional() -> tuple[date | None, bool]:
     ruta_detalles = RUTA_DBISAM / "SDetalleVenta.dat"
-    if not ruta_detalles.is_file():
+    if not tabla_disponible_snapshot(ruta_detalles):
         return None, False
     try:
         filas = leer_tabla_dbisam(
@@ -487,44 +498,17 @@ def _leer_ultima_fecha_venta_opcional() -> tuple[date | None, bool]:
 
 
 @lru_cache(maxsize=1)
-def _cargar_datos_cache(
-    _firma_archivos: tuple[tuple[str, int | None, int | None], ...],
-) -> dict[str, Any]:
+def _cargar_datos_cache(_capturado_en: datetime) -> dict[str, Any]:
     return _leer_datos()
 
 
-def _firma_archivos_copia() -> tuple[tuple[str, int | None, int | None], ...]:
-    nombres = (
-        "Sinventario.dat",
-        "SinvDep.dat",
-        "Scategoria.dat",
-        "a2InvCostosPrecios.dat",
-        "Smoneda.dat",
-        "Sproveedor.dat",
-        "Sprovinvent.dat",
-        "SDetalleVenta.dat",
-    )
-    firma: list[tuple[str, int | None, int | None]] = []
-    for nombre in nombres:
-        ruta = RUTA_DBISAM / nombre
-        try:
-            estadistica = ruta.stat() if ruta.is_file() else None
-        except OSError as exc:
-            raise FuenteDBISAMNoDisponible(
-                f"No se pudo verificar el archivo DBISAM {nombre}."
-            ) from exc
-        firma.append(
-            (
-                str(ruta),
-                estadistica.st_mtime_ns if estadistica else None,
-                estadistica.st_size if estadistica else None,
-            )
-        )
-    return tuple(firma)
-
-
 def _cargar_datos() -> dict[str, Any]:
-    return _cargar_datos_cache(_firma_archivos_copia())
+    snapshot = obtener_snapshot_actual()
+    if snapshot is None:
+        raise FuenteDBISAMNoDisponible(
+            "La copia DBISAM todavía no tiene una captura validada."
+        )
+    return _cargar_datos_cache(snapshot.capturado_en)
 
 
 _cargar_datos.cache_clear = _cargar_datos_cache.cache_clear
@@ -642,6 +626,7 @@ def obtener_resumen_dashboard() -> dict[str, Any]:
         grupo["unidades"] += producto["stock"]
         grupo["referencias"] += 1
 
+    metadatos_snapshot = obtener_metadatos_snapshot()
     return {
         **datos["resumen"],
         "unidades_positivas_registradas": unidades_positivas,
@@ -656,7 +641,11 @@ def obtener_resumen_dashboard() -> dict[str, Any]:
         "deposito": datos["deposito"],
         "fuente": ETIQUETA_FUENTE,
         "corte": datos["corte"],
-        "fecha_actualizacion": None,
+        "fecha_actualizacion": metadatos_snapshot["fecha_actualizacion"],
+        "estado_snapshot": metadatos_snapshot["estado"],
+        "antiguedad_snapshot_segundos": metadatos_snapshot[
+            "antiguedad_segundos"
+        ],
     }
 
 
@@ -2159,7 +2148,20 @@ def _responder_corte_datos(datos: dict[str, Any]) -> str:
 
 def obtener_nota_corte_datos() -> str:
     """Devuelve la vigencia de la copia cargada por el chat."""
-    return _nota_corte_datos(_cargar_datos()).strip()
+    nota = _nota_corte_datos(_cargar_datos()).strip()
+    metadatos = obtener_metadatos_snapshot()
+    if metadatos["fecha_actualizacion"] is not None:
+        capturado = datetime.fromisoformat(metadatos["fecha_actualizacion"])
+        fecha = capturado.astimezone(ZONA_HORARIA_VENTAS).strftime(
+            "%Y-%m-%d %H:%M"
+        )
+        nota += f"\nSnapshot DBISAM publicado: {fecha} (hora de Caracas)."
+    if metadatos["estado"] == "desactualizada":
+        nota += (
+            "\nAdvertencia: falló el último refresco; se conserva la última "
+            "captura válida."
+        )
+    return nota
 
 
 def _responder_criterio_no_disponible(criterio: str) -> str:

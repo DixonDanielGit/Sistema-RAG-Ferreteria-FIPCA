@@ -468,6 +468,20 @@ import { inicializarValidacionFormulario } from "/static/js/expresionesRegulares
     mostrarTendencia(datos);
   }
 
+  function mensajeFrescura(snapshot) {
+    if (!snapshot || !snapshot.fecha_actualizacion) return "";
+    var fecha = new Date(snapshot.fecha_actualizacion);
+    if (Number.isNaN(fecha.getTime())) return "";
+    var fechaTexto = new Intl.DateTimeFormat("es-VE", {
+      dateStyle: "short",
+      timeStyle: "short",
+    }).format(fecha);
+    return snapshot.estado === "desactualizada"
+      ? " Se conserva la última captura válida (" + fechaTexto + ") tras " +
+          "fallar el refresco."
+      : " Datos capturados el " + fechaTexto + ".";
+  }
+
   function prepararAyuda(evento) {
     var origen = evento.target instanceof Element ? evento.target : null;
     if (!origen || !origen.closest('[data-tour-start="estadisticas-ventas"]')) {
@@ -525,9 +539,11 @@ import { inicializarValidacionFormulario } from "/static/js/expresionesRegulares
         "/api/v1/estadisticas-ventas?" + parametros.toString()
       );
       mostrar(datos);
-      estado.textContent = datos.resumen.ventas_validas
-        ? "Estadísticas actualizadas."
-        : "No se encontraron ventas para las fechas seleccionadas.";
+      estado.textContent =
+        (datos.resumen.ventas_validas
+          ? "Estadísticas actualizadas."
+          : "No se encontraron ventas para las fechas seleccionadas.") +
+        mensajeFrescura(datos.snapshot);
     } catch (error) {
       estado.textContent = "No se pudieron cargar las estadísticas.";
       aviso.textContent =

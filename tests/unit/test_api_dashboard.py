@@ -142,6 +142,8 @@ def test_dashboard_devuelve_resumen_de_la_copia_dbisam(monkeypatch):
         "fuente": "Copia DBISAM · solo lectura",
         "corte": "Tabla SinvDep",
         "fecha_actualizacion": None,
+        "estado_snapshot": "disponible",
+        "antiguedad_snapshot_segundos": 0,
     }
     monkeypatch.setattr(
         inventario.chat_dbisam,

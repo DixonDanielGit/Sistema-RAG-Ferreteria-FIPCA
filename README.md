@@ -120,7 +120,18 @@ DBISAM_DATA_PATH="C:/Users/Usuario/Documents/a2 actual/a2_FIPCA_SE/Empre001/Data
 
 El override resuelve la ruta de Windows en el host, la monta en `/dbisam` como
 solo lectura y falla si la variable no está definida o la carpeta no existe.
-No se debe montar la carpeta activa de A2. Construye y arranca la API con:
+No se debe montar la carpeta activa de A2. La API captura y valida las tablas
+DBISAM al arrancar y vuelve a refrescar el snapshot en memoria cada 30 minutos.
+Las consultas del chat y Excel, ventas, dashboard e inventario leen esa captura,
+no recorren los `.dat` por solicitud. El snapshot se publica completo y de forma
+atómica; si falla una actualización, se conserva la última captura válida y las
+vistas informan su fecha. Si aún no hay una captura válida, las consultas
+responden como fuente no disponible. El Compose incluido ejecuta una sola
+instancia API; el snapshot no se comparte entre procesos ni réplicas, por lo que
+no se debe aumentar el número de workers o instancias sin incorporar un
+almacenamiento compartido o un único refrescador coordinado.
+
+Construye y arranca la API con:
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.dbisam.yml up -d --build api
@@ -129,12 +140,15 @@ docker compose -f docker-compose.yml -f docker-compose.dbisam.yml up -d --build 
 `Sinventario` alimenta el catálogo y `SinvDep` las existencias; los productos
 sin fila se informan como “sin registro”, nunca como stock cero. La suma de
 existencias se rechaza si aparece más de un depósito, en vez de consolidarlos
-silenciosamente. El flujo de ventas usa las cabeceras, líneas y anulaciones
+silenciosamente. Las marcas de los archivos se comparan antes y después de
+capturar todas las tablas; si cambian durante la lectura, se descarta el
+snapshot candidato. Esto detecta algunas escrituras concurrentes, pero no
+garantiza una transacción coherente entre archivos mientras A2 escribe. El
+flujo de ventas usa las cabeceras, líneas y anulaciones
 indicadas en [el mapa estructural DBISAM](docs/dbisam.md); sus estados y
 totales siguen sujetos a contraste con A2. Mínimos y productos agotados no se
-ofrecen como indicadores validados. Si reemplazas la copia, recrea la API
-para que vuelva a leerla. Para validar estructura, índices presentes y
-relaciones sin mostrar registros:
+ofrecen como indicadores validados. Para validar estructura, índices presentes
+y relaciones sin mostrar registros:
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.dbisam.yml run --rm --no-deps api python -m scripts.validar_dbisam_copia /dbisam

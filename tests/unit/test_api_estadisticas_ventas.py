@@ -211,6 +211,11 @@ def test_estadisticas_ventas_devuelven_datos_del_servicio(monkeypatch):
             {"codigo": "A-1", "nombre": "Martillo", "unidades_netas": 2.0}
         ],
         "fuente": "Copia DBISAM",
+        "snapshot": {
+            "estado": "disponible",
+            "fecha_actualizacion": "2026-04-30T12:00:00+00:00",
+            "antiguedad_segundos": 60,
+        },
         "nota": "Total neto, no cobrado.",
     }
     monkeypatch.setattr(

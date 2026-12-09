@@ -15,8 +15,9 @@ from starlette.concurrency import run_in_threadpool
 from app.models import alertas_reposicion as alertas_model
 from app.models import notificaciones as notificaciones_model
 from app.services import estadisticas_ventas
+from app.services import dbisam_snapshot
 from app.services.chat_dbisam import FuenteDBISAMNoDisponible
-from app.services.dbisam_lector import leer_tabla_dbisam
+from app.services.dbisam_snapshot import leer_tabla_dbisam
 from app.services.notificaciones_realtime import gestor_notificaciones
 
 logger = logging.getLogger("ferreteria.alertas_reposicion")
@@ -149,6 +150,7 @@ def _leer_stock(deposito_codigo: int) -> list[dict[str, Any]]:
     return list(productos.values())
 
 
+@dbisam_snapshot.con_snapshot
 def calcular_recomendaciones(
     configuracion: dict[str, Any],
     hoy: date | None = None,
