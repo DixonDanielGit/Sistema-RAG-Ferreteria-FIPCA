@@ -1,4 +1,5 @@
 from datetime import date
+from decimal import Decimal
 
 import pytest
 
@@ -107,6 +108,59 @@ def test_responde_cantidad_de_ventas_del_mes(
     assert respuesta["intencion"] == "transacciones_mes"
     assert periodo in respuesta["respuesta"]
     assert "3 ventas válidas con detalle" in respuesta["respuesta"]
+    assert llamada["desde"] == desde
+    assert llamada["hasta"] == hasta
+
+
+@pytest.mark.parametrize(
+    ("pregunta", "desde", "hasta", "periodo"),
+    (
+        (
+            "¿Cuánto se vendió en el mes de noviembre?",
+            date(2026, 11, 1),
+            date(2026, 11, 30),
+            "noviembre de 2026",
+        ),
+        (
+            "¿Cuánto se vendió el trimestre pasado?",
+            date(2026, 7, 1),
+            date(2026, 9, 30),
+            "el trimestre pasado",
+        ),
+        (
+            "¿Cuánto se vendió en el semestre pasado?",
+            date(2026, 1, 1),
+            date(2026, 6, 30),
+            "el semestre pasado",
+        ),
+        (
+            "¿Cuánto se vendió anoche?",
+            date(2026, 12, 8),
+            date(2026, 12, 8),
+            "anoche (ayer)",
+        ),
+        (
+            "¿Cuánto se vendió esta mañana?",
+            date(2026, 12, 9),
+            date(2026, 12, 9),
+            "hoy",
+        ),
+    ),
+)
+def test_interpreta_periodos_que_antes_no_reconocia(
+    monkeypatch, datos_chat_dbisam, pregunta, desde, hasta, periodo
+):
+    llamada = _preparar_consulta(monkeypatch, _datos_ventas())
+    monkeypatch.setattr(
+        chat_dbisam,
+        "_fecha_actual_ventas",
+        lambda: date(2026, 12, 9),
+    )
+
+    respuesta = chat_dbisam.responder(pregunta)
+
+    assert respuesta["intencion"] == "ventas_periodo"
+    assert f"Durante {periodo}" in respuesta["respuesta"]
     assert llamada["desde"] == desde
     assert llamada["hasta"] == hasta
 
@@ -299,16 +353,22 @@ def test_tolera_errores_en_consultas_de_ventas_sin_mencionarlos(
             "los últimos 7 días",
         ),
         (
+            "Ventas de hace 3 días",
+            date(2026, 4, 7),
+            date(2026, 4, 7),
+            "el 2026-04-07 (hace 3 días)",
+        ),
+        (
             "Ventas del 1 al 15 de mayo",
             date(2026, 5, 1),
             date(2026, 5, 15),
-            "del 2026-05-01 al 2026-05-15",
+            "el período del 2026-05-01 al 2026-05-15",
         ),
         (
             "Ventas del 2026-04-01 al 2026-04-05",
             date(2026, 4, 1),
             date(2026, 4, 5),
-            "del 2026-04-01 al 2026-04-05",
+            "el período del 2026-04-01 al 2026-04-05",
         ),
         (
             "Lista los productos vendidos el 27/11/26 con existencia cercana a cero",
@@ -326,7 +386,7 @@ def test_tolera_errores_en_consultas_de_ventas_sin_mencionarlos(
             "Lista los productos vendidos del 27 al 29 de noviembre de 26",
             date(2026, 11, 27),
             date(2026, 11, 29),
-            "del 2026-11-27 al 2026-11-29",
+            "el período del 2026-11-27 al 2026-11-29",
         ),
     ],
 )
@@ -373,7 +433,7 @@ def test_periodo_no_interpretado_se_explica_y_no_ofrece_excel(
     _preparar_consulta(monkeypatch, _datos_ventas())
 
     respuesta = chat_dbisam.responder(
-        "Top 10 productos más vendidos el trimestre pasado"
+        "Top 10 productos más vendidos el lustro pasado"
     )
 
     assert respuesta["intencion"] == "productos_mas_vendidos"
@@ -498,6 +558,86 @@ def test_modo_administrativo_acepta_rango_con_guiones(
     assert "No se encontraron ventas vigentes" in resultado["respuesta"]
     assert resultado["exportacion_disponible"] is False
     assert "Descargar Excel" not in resultado["respuesta"]
+
+
+def test_modo_administrativo_resuelve_ventas_totales_por_periodo(
+    monkeypatch, datos_chat_dbisam
+):
+    monkeypatch.setattr(
+        chat_dbisam,
+        "_fecha_actual_ventas",
+        lambda: date(2026, 12, 5),
+    )
+    monkeypatch.setattr(
+        estadisticas_ventas,
+        "obtener_ventas_detalladas_periodo",
+        lambda *_args: [{"codigo": "A-1", "nombre": "Martillo"}],
+    )
+
+    resultado = chat_dbisam.responder_ventas_administrativas(
+        "¿Cuánto se vendió ayer?"
+    )
+
+    assert resultado["intencion"] == (
+        chat_dbisam.INTENT_EXPORTACION_ADMIN_VENTAS_PERIODO
+    )
+    assert "2026-12-04" in resultado["respuesta"]
+    assert resultado["exportacion_disponible"] is True
+
+
+def test_modo_administrativo_guia_las_consultas_de_inventario(
+    datos_chat_dbisam,
+):
+    resultado = chat_dbisam.responder_ventas_administrativas(
+        "¿Cuánto stock queda del A-1?"
+    )
+
+    assert resultado["intencion"] == (
+        "ventas_periodo_administrativa_no_reconocido"
+    )
+    assert "desactiva el Modo Administrativo" in resultado["respuesta"]
+    assert "No pude interpretar el período" not in resultado["respuesta"]
+    assert resultado["exportacion_disponible"] is False
+
+
+def test_modo_administrativo_guia_los_rankings_al_modo_estandar(
+    datos_chat_dbisam,
+):
+    resultado = chat_dbisam.responder_ventas_administrativas(
+        "¿Cuál es el producto más vendido?"
+    )
+
+    assert resultado["intencion"] == (
+        "ventas_periodo_administrativa_no_reconocido"
+    )
+    assert "rankings de productos" in resultado["respuesta"]
+    assert "Desactiva el Modo Administrativo" in resultado["respuesta"]
+    assert "No indicaste un período" not in resultado["respuesta"]
+
+
+def test_modo_administrativo_responde_las_tasas_vigentes(
+    monkeypatch, datos_chat_dbisam
+):
+    monkeypatch.setattr(
+        chat_dbisam.auditoria_cambiaria,
+        "obtener_tasa_bcv",
+        lambda: Decimal("900"),
+    )
+    monkeypatch.setattr(
+        chat_dbisam.auditoria_cambiaria,
+        "obtener_tasa_paralelo",
+        lambda _ruta: Decimal("990"),
+    )
+
+    resultado = chat_dbisam.responder_ventas_administrativas(
+        "¿Cuál es la tasa BCV?"
+    )
+
+    assert resultado["intencion"] == chat_dbisam.INTENT_TASAS_ADMINISTRATIVAS
+    assert "900,0000" in resultado["respuesta"]
+    assert "990,00" in resultado["respuesta"]
+    assert "10,00 %" in resultado["respuesta"]
+    assert resultado["exportacion_disponible"] is False
 
 
 def test_modo_estandar_no_ejecuta_auditoria_cambiaria(

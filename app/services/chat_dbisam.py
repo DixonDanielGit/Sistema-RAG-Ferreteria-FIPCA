@@ -71,6 +71,7 @@ INTENT_EXPORTACION_VENTAS_STOCK_BAJO = (
 )
 INTENT_EXPORTACION_ADMIN_VENTAS_AYER = "ventas_ayer_administrativa"
 INTENT_EXPORTACION_ADMIN_VENTAS_PERIODO = "ventas_periodo_administrativa"
+INTENT_TASAS_ADMINISTRATIVAS = "tasas_administrativas"
 INTENT_AUDITORIA_CAMBIARIA = auditoria_cambiaria.INTENT_AUDITORIA_CAMBIARIA
 PREGUNTA_ADMINISTRATIVA = "Dame una lista de productos que se vendieron ayer"
 INTENTS_EXPORTACION_CATALOGO_FILTRADO = frozenset(
@@ -1099,6 +1100,11 @@ def obtener_rango_periodo_ventas(
 ) -> tuple[date, date, str]:
     hoy = _fecha_actual_ventas()
     consulta = normalizar(pregunta)
+    if re.search(r"\b(anoche|ayer por la noche)\b", consulta):
+        fecha = hoy - timedelta(days=1)
+        return fecha, fecha, "anoche (ayer)"
+    if re.search(r"\b(esta manana|hoy en la manana)\b", consulta):
+        return hoy, hoy, "hoy"
     if deteccion.clave in {
         "ventas_hoy",
         "transacciones_hoy",
@@ -1147,7 +1153,9 @@ def obtener_rango_periodo_ventas(
         consulta,
     ):
         return hoy.replace(day=1), hoy, "este mes"
-    if re.search(r"\b(ultimo|ultima)\s+trimestre\b", consulta):
+    if re.search(r"\b(ultimo|ultima)\s+trimestre\b", consulta) or re.search(
+        r"\btrimestre\s+(pasado|anterior|previo)\b", consulta
+    ) or re.search(r"\b(pasado|anterior|previo)\s+trimestre\b", consulta):
         trimestre_actual = (hoy.month - 1) // 3
         if trimestre_actual == 0:
             desde = date(hoy.year - 1, 10, 1)
@@ -1157,14 +1165,25 @@ def obtener_rango_periodo_ventas(
             mes_fin = mes_inicio + 2
             desde = date(hoy.year, mes_inicio, 1)
             hasta = date(hoy.year, mes_fin, monthrange(hoy.year, mes_fin)[1])
-        return desde, hasta, "el último trimestre"
+        etiqueta = (
+            "el trimestre pasado"
+            if re.search(r"\btrimestre\s+(pasado|anterior|previo)\b", consulta)
+            or re.search(r"\b(pasado|anterior|previo)\s+trimestre\b", consulta)
+            else "el último trimestre"
+        )
+        return desde, hasta, etiqueta
     if re.search(r"\b(este|actual)\s+trimestre\b|\btrimestre\s+actual\b", consulta):
         mes_inicio = ((hoy.month - 1) // 3) * 3 + 1
         return date(hoy.year, mes_inicio, 1), hoy, "este trimestre"
     if re.search(r"\b(ultimo|ultima|pasado|anterior)\s+semestre\b|\bsemestre\s+(pasado|anterior)\b", consulta):
+        etiqueta = (
+            "el semestre pasado"
+            if re.search(r"\bsemestre\s+(pasado|anterior)\b", consulta)
+            else "el último semestre"
+        )
         if hoy.month <= 6:
-            return date(hoy.year - 1, 7, 1), date(hoy.year - 1, 12, 31), "el último semestre"
-        return date(hoy.year, 1, 1), date(hoy.year, 6, 30), "el último semestre"
+            return date(hoy.year - 1, 7, 1), date(hoy.year - 1, 12, 31), etiqueta
+        return date(hoy.year, 1, 1), date(hoy.year, 6, 30), etiqueta
     if re.search(r"\b(este|actual)\s+semestre\b|\bsemestre\s+actual\b", consulta):
         mes_inicio = 1 if hoy.month <= 6 else 7
         return date(hoy.year, mes_inicio, 1), hoy, "este semestre"
@@ -1177,6 +1196,22 @@ def obtener_rango_periodo_ventas(
         cantidad = _limite_meses(pregunta)
         desde = _restar_meses(hoy, cantidad)
         return desde, hoy, f"los últimos {cantidad} meses"
+    hace_dias = re.search(
+        r"\bhace\s+(\d+|uno|una|dos|tres|cuatro|cinco|seis|siete|ocho|"
+        r"nueve|diez|quince|veinte|treinta)\s+dias?\b",
+        consulta,
+    )
+    if hace_dias is not None:
+        texto = hace_dias.group(1)
+        cantidad = int(texto) if texto.isdigit() else _NUMEROS_DIAS[texto]
+        if not 1 <= cantidad <= MAX_DIAS_CONSULTA_CHAT:
+            raise ConsultaPeriodoInvalida(
+                f"Solo puedo consultar hasta {MAX_DIAS_CONSULTA_CHAT} días "
+                "hacia atrás."
+            )
+        fecha = hoy - timedelta(days=cantidad)
+        return fecha, fecha, f"el {fecha.isoformat()} (hace {cantidad} días)"
+
     if re.search(r"\bultimos?\b", consulta) or re.search(
         r"\b(?:en(?:\s+los)?|durante(?:\s+los)?)\s+\d+\s+dias?\b",
         consulta,
@@ -1197,7 +1232,9 @@ def obtener_rango_periodo_ventas(
         if desde == hasta:
             periodo = f"el {desde.isoformat()}"
         else:
-            periodo = f"del {desde.isoformat()} al {hasta.isoformat()}"
+            periodo = (
+                f"el período del {desde.isoformat()} al {hasta.isoformat()}"
+            )
         return desde, hasta, periodo
 
     meses = "|".join(_MESES)
@@ -1275,12 +1312,84 @@ def obtener_rango_ventas_administrativas(
         return fecha_ayer, fecha_ayer, "ayer"
 
     deteccion = detectar(pregunta, _cargar_datos()["productos"])
-    if deteccion is None or deteccion.clave != "productos_vendidos_periodo":
+    if deteccion is None or deteccion.clave not in {
+        "productos_vendidos_periodo",
+        "ventas_periodo",
+        "ventas_hoy",
+        "ventas_mes",
+        "transacciones_periodo",
+        "transacciones_hoy",
+        "transacciones_mes",
+    }:
         return None
     return obtener_rango_periodo_ventas(deteccion, pregunta)
 
 
+def _es_consulta_tasas(consulta: str) -> bool:
+    if not re.search(
+        r"\b(tasas?|bcv|paralelo|brecha cambiaria|tipo de cambio|cotizacion)\b",
+        consulta,
+    ):
+        return False
+    return re.search(r"\bmonto\b", consulta) is None
+
+
+def _responder_tasas_actuales() -> str:
+    tasa_bcv = auditoria_cambiaria.obtener_tasa_bcv()
+    tasa_paralelo = auditoria_cambiaria.obtener_tasa_paralelo(RUTA_DBISAM)
+    diferencia = (tasa_paralelo - tasa_bcv) / tasa_bcv * 100
+    return (
+        "Tasas vigentes: "
+        f"BCV {auditoria_cambiaria._formato_es(tasa_bcv, 4)} Bs/USD · "
+        f"Paralelo {auditoria_cambiaria._formato_es(tasa_paralelo, 2)} Bs/USD. "
+        "Diferencia Paralelo vs BCV: "
+        f"{auditoria_cambiaria._formato_es(diferencia, 2)} %. "
+        "Para auditar una venta concreta, indica el monto del sistema en USD "
+        "y la forma de pago (Bs o efectivo USD)."
+    )
+
+
+def _respuesta_fuera_de_periodo(consulta: str) -> str:
+    if re.search(
+        r"\b(producto|articulo)\s+(mas|menos)\s+vendid[oa]s?\b", consulta
+    ):
+        return (
+            "El Modo Administrativo exporta el detalle de ventas por "
+            "período; los rankings de productos se consultan en el modo "
+            "estándar. Desactiva el Modo Administrativo o indica un período "
+            "(ayer, este mes, noviembre 2026) si quieres el detalle exportado."
+        )
+    if re.search(
+        r"\b(stock|existencias?|inventario|proveedor(?:es)?|precio(?:s)?|"
+        r"agotad\w*|categoria(?:s)?|marca(?:s)?|unidades)\b",
+        consulta,
+    ):
+        return (
+            "El Modo Administrativo responde con exportación de ventas por "
+            "período y auditoría cambiaria. Para consultas de inventario, "
+            "precios, stock o proveedores, desactiva el Modo Administrativo. "
+            "Si quieres ventas, indica un período: una fecha (30/11/2026), "
+            "un mes (noviembre 2026), «ayer», «este mes», «año pasado» o "
+            "«últimos 3 meses»."
+        )
+    return (
+        "No indicaste un período para las ventas. En Modo Administrativo "
+        "puedo exportar el detalle por fecha, mes o año. Prueba con una "
+        "fecha como 30/11/2026, un mes como noviembre 2026, «ayer», "
+        "«este mes», «año pasado», «últimos 3 meses» o «últimos 3 años»."
+    )
+
+
 def responder_ventas_administrativas(pregunta: str) -> dict[str, Any]:
+    consulta = normalizar(pregunta)
+    if _es_consulta_tasas(consulta):
+        return {
+            "intencion": INTENT_TASAS_ADMINISTRATIVAS,
+            "respuesta": _responder_tasas_actuales(),
+            "fuente": f"{ETIQUETA_FUENTE}; tasa BCV oficial de DolarAPI",
+            "estadisticas_disponibles": False,
+            "exportacion_disponible": False,
+        }
     try:
         resultado_cambiario = analizar_operacion_cambiaria(pregunta)
     except auditoria_cambiaria.ConsultaCambiariaInvalida as exc:
@@ -1315,12 +1424,7 @@ def responder_ventas_administrativas(pregunta: str) -> dict[str, Any]:
     if rango is None:
         return {
             "intencion": "ventas_periodo_administrativa_no_reconocido",
-            "respuesta": (
-                "No pude interpretar el período. Prueba con una fecha "
-                "como 30/11/2026, un mes como noviembre 2026, "
-                "«últimos 3 meses», «este año», «año pasado» o "
-                "«últimos 3 años»."
-            ),
+            "respuesta": _respuesta_fuera_de_periodo(consulta),
             "fuente": ETIQUETA_FUENTE,
             "estadisticas_disponibles": False,
             "exportacion_disponible": False,
@@ -1565,9 +1669,12 @@ def _responder_ventas(
             f"{_ventas_validas_texto(resumen['ventas_validas'])} con detalle."
         )
     elif clave in {"producto_mas_vendido", "productos_mas_vendidos"}:
+        productos = datos.get("productos")
+        if productos is None:
+            productos = datos["mas_vendidos"]
         productos = [
             producto
-            for producto in datos.get("productos", datos["mas_vendidos"])
+            for producto in productos
             if producto["unidades_netas"] > 0
         ]
         productos.sort(
@@ -1608,9 +1715,12 @@ def _responder_ventas(
                 f"{periodo}:\n" + "\n".join(lineas)
             )
     elif clave == "producto_menos_vendido":
+        productos = datos.get("productos")
+        if productos is None:
+            productos = datos["menos_vendidos"]
         productos = [
             producto
-            for producto in datos.get("productos", datos["menos_vendidos"])
+            for producto in productos
             if producto["unidades_netas"] > 0
         ]
         productos.sort(
@@ -1825,6 +1935,67 @@ def _responder_intent(
             f"Hay {len(categorias)} categorías registradas en el inventario "
             f"DBISAM: {', '.join(categorias)}."
         )
+
+    if clave == "listar_marcas":
+        marcas = sorted(
+            {p["marca"] for p in productos if p.get("marca")},
+            key=str.casefold,
+        )
+        if not marcas:
+            return "No hay marcas registradas en la copia DBISAM."
+        return (
+            f"Hay {len(marcas)} marcas registradas en el inventario "
+            f"DBISAM: {', '.join(marcas)}."
+        )
+
+    if clave == "categoria_producto":
+        producto = deteccion.producto
+        if producto is None:
+            return "Indique el producto para consultar su categoría."
+        categoria = producto.get("categoria") or "sin categoría registrada"
+        return (
+            f"{producto['nombre']} ({producto['codigo']}) pertenece a la "
+            f"categoría “{categoria}”."
+        )
+
+    if clave == "marca_producto":
+        producto = deteccion.producto
+        if producto is None:
+            return "Indique el producto para consultar su marca."
+        marca = producto.get("marca") or "sin marca registrada"
+        return (
+            f"{producto['nombre']} ({producto['codigo']}) es de la marca "
+            f"“{marca}”."
+        )
+
+    if clave == "productos_iva":
+        if not any("iva_porcentaje" in p for p in productos):
+            return (
+                "La copia DBISAM no incluye la lista de precios e impuestos; "
+                "no puedo confirmar qué productos tienen IVA."
+            )
+        con_iva = [p for p in productos if not p.get("exento_iva")]
+        exentos = [p for p in productos if p.get("exento_iva")]
+        if not con_iva:
+            return "Todos los productos del catálogo están exentos de IVA."
+        porcentajes = sorted(
+            {p.get("iva_porcentaje", 16.0) for p in con_iva}
+        )
+        etiqueta = " / ".join(f"{_cantidad(p)} %" for p in porcentajes)
+        total = f"{len(productos)} producto" + (
+            "" if len(productos) == 1 else "s"
+        )
+        verbo = "tiene" if len(con_iva) == 1 else "tienen"
+        respuesta = (
+            f"De {total} del catálogo, {len(con_iva)} {verbo} IVA "
+            f"({etiqueta})."
+        )
+        if exentos:
+            estado = (
+                "está exento" if len(exentos) == 1 else "están exentos"
+            )
+            respuesta += f" {len(exentos)} {estado} de IVA."
+        return respuesta
 
     if clave == "stock_marca":
         if deteccion.marca is None:
@@ -2113,7 +2284,10 @@ def _responder_intent(
     if clave in {"proveedores_lista", "proveedor_producto"}:
         return _responder_proveedores(deteccion, datos)[0]
 
-    raise ValueError(f"No hay respuesta configurada para el intent: {clave}")
+    return (
+        "No pude resolver esa consulta con los datos disponibles. "
+        "Reformúlala indicando un producto, un código o un período."
+    )
 
 
 def _responder_saludo_ayuda() -> str:

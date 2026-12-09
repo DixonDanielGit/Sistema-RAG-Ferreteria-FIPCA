@@ -30,7 +30,7 @@ COLUMNAS_DETALLE_ADMIN = (
     "Código",
     "Producto",
     "Unidades vendidas",
-    "Precio unitario estimado (+16%) (USD)",
+    "Precio unitario (+16%) (USD)",
     "Precio de venta unitario (USD)",
     "Total (Bs)",
     "Recargo sobre costo %",
@@ -38,7 +38,7 @@ COLUMNAS_DETALLE_ADMIN = (
 )
 DESCRIPCION_ANALISIS_ADMIN = (
     "Cada fila es una línea de venta vigente. Precio de venta unitario toma "
-    "a2InvCostosPrecios.FIC_P01PRECIOTOTALEXT. Precio unitario estimado (+16%) "
+    "a2InvCostosPrecios.FIC_P01PRECIOTOTALEXT. Precio unitario (+16%) "
     "es el precio de venta unitario incrementado en 16%. Total (Bs) se calcula "
     "como Precio de venta unitario × tasa Paralelo × unidades vendidas; es una "
     "estimación con precios actuales, no el total histórico facturado. Costo "

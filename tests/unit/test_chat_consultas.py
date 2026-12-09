@@ -402,3 +402,129 @@ def test_tolera_transposicion_sin_mencionar_la_correccion(datos_chat_dbisam):
     assert "Interpreté" not in resultado["respuesta"]
     assert "mínimos" in resultado["respuesta"]
 
+
+@pytest.mark.parametrize(
+    ("pregunta", "esperada"),
+    (
+        ("¿Qué productos están por agotarse?", "productos_stock_cercano_cero"),
+        ("¿Qué productos se agotaron?", "stock_agotado"),
+        (
+            "¿Qué productos quedan con pocas unidades?",
+            "productos_stock_cercano_cero",
+        ),
+        ("¿Cuáles son los productos de FuerzaPro?", "productos_marca"),
+        ("¿Qué productos vende FuerzaPro?", "productos_marca"),
+        ("¿Cuál es la categoría del martillo?", "categoria_producto"),
+        ("¿Cuál es la marca del martillo?", "marca_producto"),
+        ("¿Qué productos tienen IVA?", "productos_iva"),
+        ("código A-1", "consultar_producto"),
+        ("A-1", "consultar_producto"),
+        ("¿Cuál es el promedio de ventas por día?", "ticket_promedio_periodo"),
+        ("ingresos de ayer", "ventas_periodo"),
+        ("¿Cuánto entró por ventas ayer?", "ventas_periodo"),
+        ("¿Qué marcas de productos manejan?", "listar_marcas"),
+        ("¿Qué marcas hay?", "listar_marcas"),
+        ("Dame los productos con existencia menor a 5", "productos_stock_rango"),
+        (
+            "¿Cuánto se vendió la semana pasada comparado con la anterior?",
+            "comparacion_ventas_periodos",
+        ),
+    ),
+)
+def test_detecta_variantes_que_antes_no_tenian_respuesta(
+    datos_chat_dbisam, pregunta, esperada
+):
+    deteccion = detectar(pregunta, datos_chat_dbisam["productos"])
+
+    assert deteccion is not None
+    assert deteccion.clave == esperada
+
+
+def test_responde_las_marcas_registradas(datos_chat_dbisam):
+    resultado = chat_dbisam.responder("¿Qué marcas de productos manejan?")
+
+    assert resultado["intencion"] == "listar_marcas"
+    assert "FuerzaPro" in resultado["respuesta"]
+    assert "OtraMarca" in resultado["respuesta"]
+    assert resultado["exportacion_disponible"] is False
+
+
+def test_responde_filtro_de_existencia_menor_a_un_umbral(datos_chat_dbisam):
+    resultado = chat_dbisam.responder(
+        "Dame los productos con existencia menor a 5"
+    )
+
+    assert resultado["intencion"] == "productos_stock_rango"
+    assert "entre 0 y 5 unidades" in resultado["respuesta"]
+    assert "Puedes descargar el listado en Excel." in resultado["respuesta"]
+
+
+def test_responde_categoria_y_marca_de_un_producto(datos_chat_dbisam):
+    categoria = chat_dbisam.responder("¿Cuál es la categoría del martillo?")
+    marca = chat_dbisam.responder("¿Cuál es la marca del martillo?")
+
+    assert categoria["intencion"] == "categoria_producto"
+    assert "Martillo (A-1)" in categoria["respuesta"]
+    assert "Herramientas" in categoria["respuesta"]
+    assert marca["intencion"] == "marca_producto"
+    assert "Martillo (A-1)" in marca["respuesta"]
+    assert "FuerzaPro" in marca["respuesta"]
+
+
+def test_responde_un_codigo_suelto_con_la_ficha_del_producto(datos_chat_dbisam):
+    resultado = chat_dbisam.responder("A-1")
+
+    assert resultado["intencion"] == "consultar_producto"
+    assert "Martillo (A-1)" in resultado["respuesta"]
+    assert resultado["exportacion_disponible"] is True
+
+
+def test_responde_cuantos_productos_tienen_iva(datos_chat_dbisam):
+    resultado = chat_dbisam.responder("¿Qué productos tienen IVA?")
+
+    assert resultado["intencion"] == "productos_iva"
+    assert "no incluye la lista de precios e impuestos" in resultado["respuesta"]
+    assert resultado["exportacion_disponible"] is False
+
+
+def test_detalla_el_iva_cuando_la_lista_de_precios_esta_disponible(
+    datos_chat_dbisam,
+):
+    from app.services.chat_intents import DeteccionIntent
+
+    datos = dict(datos_chat_dbisam)
+    datos["productos"] = [
+        {
+            "codigo": "A-1",
+            "nombre": "Martillo",
+            "stock": 5.0,
+            "exento_iva": False,
+            "iva_porcentaje": 16.0,
+        },
+        {
+            "codigo": "C-3",
+            "nombre": "Cinta",
+            "stock": 2.0,
+            "exento_iva": True,
+            "iva_porcentaje": 0.0,
+        },
+    ]
+
+    texto = chat_dbisam._responder_intent(
+        DeteccionIntent("productos_iva"), datos
+    )
+
+    assert "De 2 productos del catálogo, 1 tiene IVA (16 %)." in texto
+    assert "1 está exento de IVA." in texto
+
+
+def test_intent_sin_rama_configurada_no_provoca_error(datos_chat_dbisam):
+    from app.services.chat_intents import DeteccionIntent
+
+    texto = chat_dbisam._responder_intent(
+        DeteccionIntent("clave_sin_respuesta"), datos_chat_dbisam
+    )
+
+    assert "No pude resolver esa consulta" in texto
+
+

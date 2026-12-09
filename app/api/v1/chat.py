@@ -357,6 +357,7 @@ def consultar_chat(
             chat_dbisam.INTENT_EXPORTACION_ADMIN_VENTAS_PERIODO,
             "ventas_periodo_administrativa_invalido",
             "ventas_periodo_administrativa_no_reconocido",
+            chat_dbisam.INTENT_TASAS_ADMINISTRATIVAS,
             f"{chat_dbisam.INTENT_AUDITORIA_CAMBIARIA}_invalida",
             chat_dbisam.INTENT_AUDITORIA_CAMBIARIA,
         }

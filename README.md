@@ -268,9 +268,10 @@ Debajo de cada bloque estadístico del Dashboard y de estadísticas de ventas
 hay un botón «Descargas». Cada botón genera un XLSX con las filas y columnas
 de su propia estadística: indicadores, productos con existencia positiva,
 categorías, actividad diaria, resumen del período, evolución o ranking.
-Las consultas de ventas admiten hoy, ayer (también “día anterior”), anteayer,
-esta semana, la semana completa anterior, este mes, el mes anterior, el
-trimestre y semestre actual o anterior, fechas concretas y ventanas móviles de
+Las consultas de ventas admiten hoy (también “esta mañana”), ayer (también “día
+anterior” y “anoche”), anteayer, esta semana, la semana completa anterior, este
+mes, el mes anterior, el trimestre y semestre actual o anterior, fechas
+concretas, “hace N días” y ventanas móviles de
 “últimos N días” que incluyen hoy (máximo 365), siempre con fecha local de
 Caracas. Si no se indica período, se usa el mes actual hasta hoy y se menciona
 en la respuesta. Los rankings respetan el N pedido hasta 100;

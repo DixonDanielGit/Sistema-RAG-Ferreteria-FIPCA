@@ -436,7 +436,7 @@ def test_genera_excel_administrativo_con_columnas_exactas_y_filas_por_linea(
         "Código",
         "Producto",
         "Unidades vendidas",
-        "Precio unitario estimado (+16%) (USD)",
+        "Precio unitario (+16%) (USD)",
         "Precio de venta unitario (USD)",
         "Total (Bs)",
         "Recargo sobre costo %",
