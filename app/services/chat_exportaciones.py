@@ -37,22 +37,19 @@ COLUMNAS_DETALLE_ADMIN = (
     "Precio base",
 )
 DESCRIPCION_ANALISIS_ADMIN = (
-    "Cada fila es una línea de venta vigente. Los precios unitarios paralelo "
-    "y BCV están en dólares: los precios fuente en Bs se dividen entre la "
-    "tasa correspondiente; los que ya están en USD conservan ese valor. "
-    "Todas las filas usan la última tasa Paralelo registrada en Smoneda y el "
-    "promedio BCV más reciente publicado por DolarAPI. "
-    "La conversión total en Bs multiplica la cantidad por el precio unitario "
-    "paralelo y su tasa; usar BCV da el mismo total. "
-    "«Descuento (%)» compara el Precio base actual con el precio vendido: "
-    "si es bajo (cercano a 0 % o negativo), "
-    "gana la ferretería porque conserva o mejora su margen; si es alto "
-    "(especialmente sobre 20 %), gana el cliente al pagar menos y la "
-    "ferretería cede margen. Los importes y porcentajes muestran hasta tres "
-    "decimales; las fórmulas conservan su precisión completa."
+    "Cada fila es una línea de venta vigente. Conversión total en Bs conserva "
+    "el cálculo con la tasa Paralelo registrada y el precio de venta fuente. "
+    "Precio por unidad paralelo se calcula como Conversión total en Bs "
+    "dividida entre la tasa BCV vigente y la cantidad vendida. Precio por "
+    "unidad BCV se toma de a2InvCostosPrecios.FIC_P01PRECIOTOTALEXT (P01 "
+    "vigente en moneda extranjera). Descuento (%) compara Precio base con "
+    "Precio por unidad paralelo: positivo indica venta por debajo del P01 y "
+    "negativo por encima; no equivale a la rentabilidad, que requiere conocer "
+    "el costo. Las tasas vigentes se consultan una vez al generar el archivo. "
+    "Los valores muestran dos decimales y las fórmulas conservan su precisión."
 )
-FORMATO_PRECISION_CALCULO = "#,##0.###"
-FORMATO_PORCENTAJE_PRECISION = "0.###%"
+FORMATO_PRECISION_CALCULO = "#,##0.00"
+FORMATO_PORCENTAJE_PRECISION = "0.00%"
 
 
 @dataclass(frozen=True)
@@ -538,14 +535,20 @@ def _escribir_formulas_venta(
     tasa_bcv: float,
     valores_formula: dict[str, float],
 ) -> None:
-    """Completa la fila con precios por tasa, totales y descuento."""
+    """Completa la fila con precios DBISAM, total Bs y descuento."""
     cantidad = hoja[f"D{fila}"].value
     precio_final = linea["precio_final"]
-    lista = hoja[f"I{fila}"].value
+    precio_bcv_dbisam = linea.get("precio_unidad_bcv_dbisam")
 
     if linea.get("precio_final_es_usd", True):
         precio_paralelo = float(precio_final)
-        hoja[f"E{fila}"] = precio_paralelo
+        if not _es_numero(cantidad) or cantidad <= 0:
+            raise ValueError(
+                "No se puede calcular el precio unitario sin una cantidad "
+                "vendida positiva."
+            )
+        total_bs = float(cantidad) * precio_paralelo * tasa_paralelo
+        hoja[f"G{fila}"] = f"=D{fila}*{precio_paralelo!r}*$D$3"
     else:
         precio_bruto = linea.get("precio_final_bruto")
         if not _es_numero(precio_bruto) or tasa_paralelo <= 0:
@@ -553,35 +556,37 @@ def _escribir_formulas_venta(
                 "No se puede convertir a USD un precio fuente en Bs "
                 "sin su importe y una tasa Paralelo válida."
             )
+        if not _es_numero(cantidad) or cantidad <= 0:
+            raise ValueError(
+                "No se puede calcular el precio unitario sin una cantidad "
+                "vendida positiva."
+            )
         precio_paralelo = float(precio_bruto) / tasa_paralelo
-        hoja[f"E{fila}"] = f"={float(precio_bruto)!r}/$D$3"
-        valores_formula[f"E{fila}"] = precio_paralelo
+        total_bs = float(cantidad) * float(precio_bruto)
+        hoja[f"G{fila}"] = f"=D{fila}*{float(precio_bruto)!r}"
 
-    hoja[f"F{fila}"] = f"=E{fila}*$D$3/$B$3"
-    hoja[f"G{fila}"] = f"=D{fila}*E{fila}*$D$3"
-    precio_bcv = (
-        precio_paralelo * tasa_paralelo / tasa_bcv
-        if tasa_bcv > 0
-        else None
-    )
-    if precio_bcv is not None:
-        valores_formula[f"F{fila}"] = precio_bcv
-    if _es_numero(cantidad):
-        valores_formula[f"G{fila}"] = (
-            float(cantidad) * precio_paralelo * tasa_paralelo
-        )
+    hoja[f"E{fila}"] = f"=(G{fila}/$B$3)/D{fila}"
+    precio_unitario_paralelo = total_bs / tasa_bcv / float(cantidad)
+    valores_formula[f"E{fila}"] = precio_unitario_paralelo
+    valores_formula[f"G{fila}"] = total_bs
+
+    if _es_numero(precio_bcv_dbisam) and precio_bcv_dbisam > 0:
+        hoja[f"F{fila}"] = float(precio_bcv_dbisam)
+    else:
+        hoja[f"F{fila}"] = "No se encontró registro"
+
+    lista = hoja[f"I{fila}"].value
     if (
-        _es_numero(precio_paralelo)
-        and precio_paralelo >= 0
+        precio_unitario_paralelo >= 0
         and _es_numero(lista)
         and lista > 0
     ):
         hoja[f"H{fila}"] = f"=(I{fila}-E{fila})/I{fila}"
         valores_formula[f"H{fila}"] = (
-            float(lista) - precio_paralelo
+            float(lista) - precio_unitario_paralelo
         ) / float(lista)
     else:
-        hoja[f"H{fila}"] = 0
+        hoja[f"H{fila}"] = "No calculable"
 
 
 def _generar_excel_ventas_administrativa(pregunta: str) -> ArchivoExcelChat:
@@ -626,7 +631,7 @@ def _generar_excel_ventas_administrativa(pregunta: str) -> ArchivoExcelChat:
         _estilizar_encabezado(hoja, 1)
         for columna in (1, 3, 7):
             hoja.cell(2, columna).number_format = '#,##0.00;[Red]-#,##0.00'
-        hoja.cell(2, 2).number_format = '#,##0.###;[Red]-#,##0.###'
+        hoja.cell(2, 2).number_format = '#,##0.00;[Red]-#,##0.00'
         if resultado_cambiario.total_bs is not None:
             hoja.cell(2, 5).number_format = '#,##0.00;[Red]-#,##0.00'
         if resultado_cambiario.tasa_paralelo is not None:
@@ -748,7 +753,7 @@ def _generar_excel_ventas_administrativa(pregunta: str) -> ArchivoExcelChat:
     for indice in range(fila_encabezado + 1, fila):
         if isinstance(hoja.cell(indice, 1).value, date):
             hoja.cell(indice, 1).number_format = "dd/mm/yyyy"
-        hoja.cell(indice, 4).number_format = "0.##"
+        hoja.cell(indice, 4).number_format = "0"
         for columna in (5, 6, 7, 9):
             hoja.cell(indice, columna).number_format = (
                 FORMATO_PRECISION_CALCULO

@@ -114,6 +114,8 @@ def test_genera_xlsx_de_auditoria_cambiaria_con_una_fila(monkeypatch):
     ]
     assert hoja["A2"].value == 100
     assert hoja["B2"].value == 880
+    assert hoja["A2"].number_format == '#,##0.00;[Red]-#,##0.00'
+    assert hoja["B2"].number_format == '#,##0.00;[Red]-#,##0.00'
     assert hoja["C2"].value == 88000
     assert hoja["D2"].value == "Bolívares"
     assert hoja["E2"].value == 88000
@@ -372,6 +374,7 @@ def test_genera_excel_administrativo_con_columnas_exactas_y_filas_por_linea(
                 "cantidad_actual": 7.0,
                 "precio_venta": 100.0,
                 "precio_final": 80.0,
+                "precio_unidad_bcv_dbisam": 90.0,
                 "porcentaje_descuento": 0.2,
             },
             {
@@ -382,6 +385,7 @@ def test_genera_excel_administrativo_con_columnas_exactas_y_filas_por_linea(
                 "cantidad_actual": 7.0,
                 "precio_venta": None,
                 "precio_final": 95.0,
+                "precio_unidad_bcv_dbisam": None,
                 "porcentaje_descuento": 0.0,
             },
             {
@@ -394,6 +398,7 @@ def test_genera_excel_administrativo_con_columnas_exactas_y_filas_por_linea(
                 "precio_final": 0.03644545454545455,
                 "precio_final_bruto": 40.09,
                 "precio_final_es_usd": False,
+                "precio_unidad_bcv_dbisam": 0.05,
                 "porcentaje_descuento": 0.4793506493506493,
             },
         ],
@@ -420,8 +425,7 @@ def test_genera_excel_administrativo_con_columnas_exactas_y_filas_por_linea(
     assert hoja["F3"].value == "BCV: DolarAPI · Paralelo: Smoneda"
     assert hoja["A4"].value == "Cómo analizar este Excel"
     assert hoja["A5"].value == chat_exportaciones.DESCRIPCION_ANALISIS_ADMIN
-    assert "gana la ferretería" in hoja["A5"].value
-    assert "gana el cliente" in hoja["A5"].value
+    assert "FIC_P01PRECIOTOTALEXT" in hoja["A5"].value
     encabezados_esperados = [
         "Fecha de venta",
         "Codigo",
@@ -442,34 +446,36 @@ def test_genera_excel_administrativo_con_columnas_exactas_y_filas_por_linea(
     assert hoja["B8"].value == "A-1"
     assert hoja["C8"].value == '=HYPERLINK("https://example.invalid")'
     assert hoja["D8"].value == 2
-    assert hoja["E8"].value == 80
-    assert hoja["F8"].value == "=E8*$D$3/$B$3"
-    assert hoja["G8"].value == "=D8*E8*$D$3"
+    assert hoja["E8"].value == "=(G8/$B$3)/D8"
+    assert hoja["F8"].value == 90
+    assert hoja["G8"].value == "=D8*80.0*$D$3"
     assert hoja["H8"].value == "=(I8-E8)/I8"
     assert hoja["I8"].value == 100
-    assert hoja["E9"].value == 95
-    assert hoja["F9"].value == "=E9*$D$3/$B$3"
-    assert hoja["G9"].value == "=D9*E9*$D$3"
-    assert hoja["H9"].value == 0
+    assert hoja["E9"].value == "=(G9/$B$3)/D9"
+    assert hoja["F9"].value == "No se encontró registro"
+    assert hoja["G9"].value == "=D9*95.0*$D$3"
+    assert hoja["H9"].value == "No calculable"
     assert hoja["I9"].value == "No se encontró registro"
     assert hoja["C8"].data_type == "s"
-    assert hoja["E10"].value == "=40.09/$D$3"
-    assert hoja["E10"].number_format == (
-        chat_exportaciones.FORMATO_PRECISION_CALCULO
-    )
-    assert hoja["G10"].number_format == (
-        chat_exportaciones.FORMATO_PRECISION_CALCULO
-    )
-    assert chat_exportaciones.FORMATO_PRECISION_CALCULO == "#,##0.###"
-    assert chat_exportaciones.FORMATO_PORCENTAJE_PRECISION == "0.###%"
-    assert hoja["H10"].number_format == "0.###%"
+    assert hoja["E10"].value == "=(G10/$B$3)/D10"
+    assert hoja["F10"].value == 0.05
+    assert hoja["G10"].value == "=D10*40.09"
+    assert hoja["H10"].value == "=(I10-E10)/I10"
+    assert hoja["D8"].number_format == "0"
+    assert hoja["D9"].number_format == "0"
+    assert hoja["D10"].number_format == "0"
+    for celda in ("B3", "D3", "E10", "F10", "G10", "I10"):
+        assert hoja[celda].number_format == "#,##0.00"
+    assert chat_exportaciones.FORMATO_PRECISION_CALCULO == "#,##0.00"
+    assert chat_exportaciones.FORMATO_PORCENTAJE_PRECISION == "0.00%"
+    assert hoja["H10"].number_format == "0.00%"
     libro_valores = load_workbook(BytesIO(archivo.contenido), data_only=True)
     hoja_valores = libro_valores["Detalle de ventas"]
-    assert hoja_valores["E10"].value == pytest.approx(40.09 / 1100)
-    assert hoja_valores["F10"].value == pytest.approx(40.09 / 936)
+    assert hoja_valores["E10"].value == pytest.approx(6 * 40.09 / 936 / 6)
+    assert hoja_valores["F10"].value == pytest.approx(0.05)
     assert hoja_valores["G10"].value == pytest.approx(6 * 40.09)
     assert hoja_valores["H10"].value == pytest.approx(
-        (0.07 - 0.03644545454545455) / 0.07
+        (0.07 - (6 * 40.09 / 936 / 6)) / 0.07
     )
     assert hoja_valores["I10"].value == pytest.approx(0.07)
 
@@ -495,6 +501,7 @@ def test_genera_excel_administrativo_para_fecha_explicita(monkeypatch):
                 "cantidad_actual": 7.0,
                 "precio_venta": 100.0,
                 "precio_final": 80.0,
+                "precio_unidad_bcv_dbisam": 90.0,
                 "porcentaje_descuento": 0.2,
             }
         ]
@@ -523,8 +530,8 @@ def test_genera_excel_administrativo_para_fecha_explicita(monkeypatch):
     assert hoja["B2"].value == "30/11/2026"
     assert hoja["D3"].value == 1100
     assert hoja["B8"].value == "A-1"
-    assert hoja["E8"].value == 80
-    assert hoja["F8"].value == "=E8*$D$3/$B$3"
+    assert hoja["E8"].value == "=(G8/$B$3)/D8"
+    assert hoja["F8"].value == 90
     assert hoja["H8"].value == "=(I8-E8)/I8"
     assert hoja["I8"].value == 100
     assert hoja["H8"].number_format == (
@@ -550,6 +557,7 @@ def test_descuento_administrativo_varia_por_producto(monkeypatch):
                 "cantidad_vendida": 1.0,
                 "precio_venta": 100.0,
                 "precio_final": 80.0,
+                "precio_unidad_bcv_dbisam": 90.0,
                 "fecha_venta": desde,
                 "documento": "F-1",
             },
@@ -559,6 +567,7 @@ def test_descuento_administrativo_varia_por_producto(monkeypatch):
                 "cantidad_vendida": 1.0,
                 "precio_venta": 50.0,
                 "precio_final": 47.5,
+                "precio_unidad_bcv_dbisam": 40.0,
                 "fecha_venta": desde,
                 "documento": "F-2",
             },
@@ -572,12 +581,10 @@ def test_descuento_administrativo_varia_por_producto(monkeypatch):
     libro = load_workbook(BytesIO(archivo.contenido), data_only=False)
     hoja = libro["Detalle de ventas"]
 
-    assert (hoja["E8"].value, hoja["I8"].value) == (80, 100)
-    assert (hoja["E9"].value, hoja["I9"].value) == (47.5, 50)
+    assert (hoja["F8"].value, hoja["I8"].value) == (90, 100)
+    assert (hoja["F9"].value, hoja["I9"].value) == (40, 50)
     assert hoja["H8"].value == "=(I8-E8)/I8"
     assert hoja["H9"].value == "=(I9-E9)/I9"
-    assert hoja["F8"].value == "=E8*$D$3/$B$3"
-    assert hoja["F9"].value == "=E9*$D$3/$B$3"
 
 
 def test_excel_administrativo_guarda_valores_cacheados_junto_a_formulas(
@@ -602,6 +609,7 @@ def test_excel_administrativo_guarda_valores_cacheados_junto_a_formulas(
                 "cantidad_vendida": 3.0,
                 "precio_venta": 100.0,
                 "precio_final": 80.0,
+                "precio_unidad_bcv_dbisam": 90.0,
             },
             {
                 "fecha_venta": desde,
@@ -611,6 +619,7 @@ def test_excel_administrativo_guarda_valores_cacheados_junto_a_formulas(
                 "cantidad_vendida": 2.0,
                 "precio_venta": None,
                 "precio_final": 50.0,
+                "precio_unidad_bcv_dbisam": None,
             },
         ],
     )
@@ -627,17 +636,22 @@ def test_excel_administrativo_guarda_valores_cacheados_junto_a_formulas(
     )["Detalle de ventas"]
 
     assert hoja_formulas["F3"].value == "BCV: DolarAPI · Paralelo: Smoneda"
-    assert hoja_formulas["F8"].value == "=E8*$D$3/$B$3"
-    assert hoja_formulas["G8"].value == "=D8*E8*$D$3"
+    assert hoja_formulas["E8"].value == "=(G8/$B$3)/D8"
+    assert hoja_formulas["F8"].value == 90
+    assert hoja_formulas["G8"].value == "=D8*80.0*$D$3"
     assert hoja_formulas["H8"].value == "=(I8-E8)/I8"
 
-    assert hoja_valores["F8"].value == pytest.approx(80 * 1100 / 936)
+    assert hoja_valores["E8"].value == pytest.approx(264000 / 936 / 3)
+    assert hoja_valores["F8"].value == pytest.approx(90)
     assert hoja_valores["G8"].value == pytest.approx(264000.0)
-    assert hoja_valores["H8"].value == pytest.approx(0.2)
+    assert hoja_valores["H8"].value == pytest.approx(
+        (100 - (264000 / 936 / 3)) / 100
+    )
     assert hoja_valores["I8"].value == pytest.approx(100.0)
-    assert hoja_valores["F9"].value == pytest.approx(50 * 1100 / 936)
+    assert hoja_valores["E9"].value == pytest.approx(110000 / 936 / 2)
+    assert hoja_valores["F9"].value == "No se encontró registro"
     assert hoja_valores["G9"].value == pytest.approx(110000.0)
-    assert hoja_valores["H9"].value == 0
+    assert hoja_valores["H9"].value == "No calculable"
     assert hoja_valores["I9"].value == "No se encontró registro"
 
 

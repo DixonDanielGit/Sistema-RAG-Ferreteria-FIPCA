@@ -14,7 +14,7 @@ validada en diciembre de 2026; no son valores de registros comerciales.
 | `SFixed` | `FX_TIPO` texto(10), `FX_CODIGO` texto(50), `FX_EXISTENCIA` float64, `FX_EXISTENCIAMINIMA` float64 | Campos candidatos para mínimos; no habilitan alertas |
 | `SOperacionInv` | `FTI_AUTOINCREMENT` autoincremental, `FTI_DOCUMENTO` texto(15), `FTI_TIPO` entero, `FTI_STATUS` entero, `FTI_VISIBLE` booleano, `FTI_TOTALNETO` float64 | Cabeceras de operaciones |
 | `SDetalleVenta` | `FDI_OPERACION_AUTOINCREMENT` entero, `FDI_TIPOOPERACION` entero, `FDI_DOCUMENTO` texto(20), `FDI_CODIGO` texto(40), `FDI_CANTIDAD` float64, `FDI_STATUS` entero, `FDI_FECHAOPERACION` fecha | Líneas y fechas de operación |
-| `a2InvCostosPrecios` | `FIC_CODEITEM` texto(50), `FIC_P01PRECIOSINIMPUESTO` float64 | PVP de lista P01 actual para la exportación administrativa |
+| `a2InvCostosPrecios` | `FIC_CODEITEM` texto(50), `FIC_P01PRECIOSINIMPUESTO` float64, `FIC_P01PRECIOTOTALEXT` float64 | PVP de lista P01 actual; el campo en moneda extranjera alimenta Precio por unidad BCV del Excel administrativo |
 | `Anulaciones/SOperacionInv` | `FTI_AUTOINCREMENT` autoincremental, `FTI_TIPO` entero | Referencias candidatas a operaciones anuladas |
 
 Para la auditoría cambiaria también se consultan `Smoneda.FM_DESCRIPCION`
@@ -76,12 +76,18 @@ tipo, no por número de documento.
   unidad ($) paralelo, Precio por unidad ($) BCV, Conversión total en Bs,
   Descuento (%) y Precio base. Todas las filas usan la última tasa Paralelo
   registrada en `Smoneda.FM_FACTOR` y el promedio BCV más reciente publicado
-  por DolarAPI; las tasas se consultan una vez al generar el archivo. Si no hay
-  una tasa válida, la exportación falla explícitamente. La Conversión total en Bs es
-  `cantidad × precio unitario paralelo × tasa Paralelo`; usando el precio BCV
-  y su tasa se obtiene el mismo total. El Descuento se calcula contra el P01
-  actual, no histórico, por lo que es indicativo. Si falta P01, el descuento
-  queda en 0 y Precio base indica “No se encontró registro”. Se excluyen
+  por DolarAPI; las tasas se consultan una vez al generar el archivo. La
+  Conversión total en Bs conserva su cálculo con el precio fuente de venta y
+  la tasa Paralelo. Precio por unidad paralelo es `Conversión total en Bs /
+  tasa BCV / cantidad vendida`. Precio por unidad BCV se toma de
+  `a2InvCostosPrecios.FIC_P01PRECIOTOTALEXT`, el P01 vigente en moneda
+  extranjera, y no necesariamente el precio histórico de la operación.
+  Descuento (%) compara Precio base con Precio por unidad paralelo:
+  `(Precio base − Precio por unidad paralelo) / Precio base`. Positivo indica
+  venta por debajo del P01 y negativo por encima; no equivale a rentabilidad,
+  que requiere conocer el costo. Si falta Precio base, indica “No calculable”.
+  Los valores se muestran con dos decimales y los cálculos conservan precisión.
+  Si no hay una tasa válida, la exportación falla explícitamente. Se excluyen
   operaciones anuladas.
 - La auditoría cambiaria es una función separada del Excel de ventas: opera solo
   en Modo Administrativo y genera un XLSX de una fila. Para cobros en Bs usa

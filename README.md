@@ -942,24 +942,27 @@ la pregunta que quieras enviar. El Excel administrativo sigue el formato de
 fila por línea vigente. Más arriba de la tabla se muestran el título, el período
 consultado, las tasas **BCV** y **Paralelo**, la brecha cambiaria y una
 descripción de cómo analizar el archivo. Los importes y porcentajes muestran
-hasta tres decimales, mientras que los cálculos conservan su precisión. Si no
-hay ventas en el período, no se muestra el botón ni se genera un Excel vacío.
+exactamente dos decimales visibles, mientras que los cálculos conservan su
+precisión. Si no hay ventas en el período, no se muestra el botón ni se genera
+un Excel vacío.
 Las columnas son **Fecha de venta**, **Codigo**, **Nombre**, **Cantidad
 vendida**, **Precio por unidad ($) paralelo**, **Precio por unidad ($) BCV**,
-**Conversión total en Bs**, **Descuento (%)** y **Precio base**. Para precios
-fuente en Bs, cada precio unitario en dólares se
-calcula dividiendo el importe entre la tasa correspondiente. Si la lógica
-existente identifica un precio fuente que ya está en USD, evita convertirlo por
-segunda vez y calcula su equivalente BCV con ambas tasas. Cada conversión
-total en Bs multiplica la cantidad vendida por el precio unitario paralelo en
-USD y la tasa Paralelo; la conversión calculada con BCV da el mismo total. El
-**Descuento** se muestra en porcentaje: `(Precio base − Precio por unidad
-paralelo) ÷ Precio base`; si P01 falta, queda en 0 y la columna indica “No se
-encontró registro”. Precio base corresponde al P01 actual, no histórico, así
-que el descuento es indicativo. Todas las filas usan la última tasa Paralelo
-registrada en `Smoneda.FM_FACTOR` y el promedio BCV más reciente publicado por
-DolarAPI; las tasas se consultan una vez al generar el archivo. Si falta una
-tasa válida, la descarga responde 503. Se excluyen operaciones anuladas.
+**Conversión total en Bs**, **Descuento (%)** y **Precio base**. La conversión
+total en Bs conserva su cálculo con el precio fuente de venta y la última tasa
+Paralelo registrada. Precio por unidad paralelo se calcula como conversión
+total en Bs dividida entre la tasa BCV vigente y la cantidad vendida. Precio
+por unidad BCV se toma directamente de
+`a2InvCostosPrecios.FIC_P01PRECIOTOTALEXT` (P01 vigente en moneda extranjera),
+no representa necesariamente el precio histórico de la operación. Descuento
+(%) compara el Precio base con el precio por unidad paralelo:
+`(Precio base − Precio por unidad paralelo) ÷ Precio base`. Positivo indica
+que se vendió por debajo del P01 y negativo por encima; no equivale a
+rentabilidad, que requiere conocer el costo. Si no se encuentra Precio base,
+muestra “No calculable”. Precio base sigue siendo el P01 actual. Todas las
+filas usan la última tasa Paralelo registrada en
+`Smoneda.FM_FACTOR` y el promedio BCV más reciente publicado por DolarAPI; las
+tasas se consultan una vez al generar el archivo. Si falta una tasa válida, la
+descarga responde 503. Se excluyen operaciones anuladas.
 
 Las preguntas y descargas de esta intención se conservan en la bitácora con el
 marcador `modo_administrativo`; solo el username `admin` puede ver esas filas
