@@ -1,7 +1,9 @@
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
+from app.config import Settings
 from app.services import dbisam_snapshot
 
 
@@ -54,6 +56,32 @@ def test_publica_snapshot_inmutable_y_atiende_proyecciones(
     assert dbisam_snapshot.obtener_metadatos()["estado"] == "disponible"
     with pytest.raises(TypeError):
         snapshot.filas["Tabla.dat"][0]["VALOR"] = 20
+
+
+def test_refresco_usa_la_ruta_configurada_si_no_se_indica_raiz(
+    monkeypatch, tmp_path
+):
+    _preparar_tabla(
+        monkeypatch,
+        tmp_path,
+        lambda _ruta, _campos: [{"CODIGO": "A-1", "VALOR": 12}],
+    )
+    monkeypatch.setattr(
+        dbisam_snapshot,
+        "get_settings",
+        lambda: SimpleNamespace(dbisam_data_path=tmp_path),
+    )
+
+    snapshot = dbisam_snapshot.refrescar_snapshot()
+
+    assert snapshot.raiz == tmp_path.resolve()
+
+
+def test_settings_admite_ruta_unc_de_dbisam(monkeypatch):
+    ruta = "//servidor/a2_app_soft_b&s_$/a2_FIPCA_SE/Empre001/Data"
+    monkeypatch.setenv("DBISAM_DATA_PATH", ruta)
+
+    assert Settings().dbisam_data_path.as_posix() == ruta
 
 
 def test_refresco_fallido_conserva_ultimo_snapshot_y_marca_estado(

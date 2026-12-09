@@ -33,10 +33,14 @@ En palabras sencillas:
   bitácora.
 
 La copia DBISAM validada tiene la misma estructura que la base real del Sistema
-de Ventas. Para la puesta en marcha definitiva solo se debe cambiar
-`DBISAM_DATA_PATH` al directorio `Data` de producción, mantenerlo en solo
-lectura y recrear la API. La interpretación contable de los estados y totales
-debe contrastarse con A2 antes de publicar cifras como oficiales.
+de Ventas. La puesta en marcha actual también permite ejecutar la API
+nativamente en Windows y apuntar `DBISAM_DATA_PATH` a una ruta local, UNC o
+unidad mapeada accesible para la cuenta de Windows; PostgreSQL permanece en
+Docker. Para el modo contenedorizado se usa `DBISAM_HOST_PATH` con una carpeta
+local del host. En ambos casos la aplicación no escribe en DBISAM. Leer la
+carpeta activa de A2 es de mejor esfuerzo y no garantiza una transacción
+coherente entre archivos mientras A2 los modifica. La interpretación contable
+de estados y totales debe contrastarse con A2 antes de publicar cifras oficiales.
 
 **Resultado técnico:** la suite unitaria reportó **833 pruebas aprobadas y 22
 omitidas**; las 21 pruebas de integración de bitácora pasaron; las pruebas
@@ -52,7 +56,7 @@ latencia quedó documentada en `docs/mediciones_chat_dbisam.md`.
 | Componente | Entrega |
 |---|---|
 | Lector DBISAM | `app/services/dbisam_lector.py` interpreta la geometría de los archivos `.dat` sin depender de ODBC ni de un motor SQL |
-| Montaje | `docker-compose.dbisam.yml` monta `${DBISAM_DATA_PATH}` en `/dbisam` con `read_only: true` y sin crear la ruta si no existe |
+| Montaje | API nativa: `DBISAM_DATA_PATH`; API en Docker: `DBISAM_HOST_PATH` se monta en `/dbisam` con `read_only: true` |
 | Validación | `scripts/validar_dbisam_copia.py` contrasta tablas, campos, índices presentes, conteos y relaciones sin exponer registros |
 | Catálogo | `app/services/chat_dbisam.py` lee `Sinventario`, `SinvDep` y `Scategoria` |
 | Ventas | `app/services/estadisticas_ventas.py` lee `SOperacionInv`, `SDetalleVenta` y `Anulaciones/SOperacionInv` |
@@ -208,21 +212,28 @@ referencias quedan fuera del subconjunto vigente usado por el cálculo.
 
 ### 5.1 Requisitos
 
-- Copia DBISAM consistente del directorio `Data` del Sistema de Ventas.
-- Ruta de la copia accesible desde la PC anfitriona.
+- Para API nativa: ruta DBISAM accesible para la misma cuenta de Windows que inicia Uvicorn.
+- Para API en Docker: copia local consistente accesible desde Docker Desktop.
 - Migraciones `22_0`, `24_0` y `25_0` aplicadas en `ferreteria_usuarios`.
 - Variables de producción configuradas fuera del repositorio.
 
 ### 5.2 Pasos
 
-1. Detener A2 o generar una copia consistente. No montar la carpeta activa.
-2. Configurar la ruta definitiva en `.env`:
+1. Para API nativa, configura `DBISAM_DATA_PATH` en `.env`. Si la unidad `Z:`
+   está mapeada para la sesión de Windows que ejecutará Uvicorn:
 
    ```text
-   DBISAM_DATA_PATH="C:/ruta/definitiva/Data"
+   DBISAM_DATA_PATH='Z:/a2_FIPCA_SE/Empre001/Data'
    ```
 
-3. Aplicar las migraciones pendientes:
+2. Asegura que las URL de PostgreSQL en `.env` usen `localhost` y el puerto
+   publicado por Compose; inicia solo PostgreSQL:
+
+   ```powershell
+   docker compose up -d db
+   ```
+
+3. Aplica las migraciones pendientes, si las hubiera:
 
    ```powershell
    venv\Scripts\python.exe scripts\aplicar_migracion.py 22_0
@@ -230,25 +241,26 @@ referencias quedan fuera del subconjunto vigente usado por el cálculo.
    venv\Scripts\python.exe scripts\aplicar_migracion.py 25_0
    ```
 
-4. Recrear la API con el override de DBISAM:
+4. Ejecuta la API nativamente en Windows para que use el acceso de la cuenta
+   al recurso SMB:
 
    ```powershell
-   docker compose -f docker-compose.yml -f docker-compose.dbisam.yml up -d --force-recreate api
+   venv\Scripts\python.exe -m uvicorn app.main:app --host 0.0.0.0 --port 8000
    ```
 
-5. Validar la copia y la salud del servicio:
-
-   ```powershell
-   docker compose -f docker-compose.yml -f docker-compose.dbisam.yml run --rm --no-deps api python -m scripts.validar_dbisam_copia /dbisam
-   ```
+5. Permite TCP 8000 en el Firewall de Windows solo para la red privada y
+   configura `URL_BASE` con el origen que usarán los navegadores. Comprueba la
+   salud local:
 
    ```powershell
    Invoke-WebRequest -UseBasicParsing http://localhost:8000/salud
    ```
 
-Si la ruta no existe o la copia está incompleta, la API responde `503` en las
-consultas DBISAM y no modifica ningún dato. El sistema no tiene una ruta de
-escritura hacia la base de ventas.
+Para usar la API en Docker en lugar de la modalidad nativa, define
+`DBISAM_HOST_PATH` con una copia local consistente y sigue el comando Docker
+del [README](../../README.md). No uses una unidad mapeada SMB como origen bind
+de Docker Desktop. En la modalidad nativa, si la ruta no existe o no es
+accesible a la cuenta de Windows, la fuente DBISAM responde como no disponible.
 
 ---
 

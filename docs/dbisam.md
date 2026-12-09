@@ -1,8 +1,19 @@
 # Mapa estructural de la copia DBISAM
 
-La aplicación consume una copia A2 separada y montada en `/dbisam` en modo
-solo lectura. Los conteos y tamaños siguientes corresponden a la copia
-validada en diciembre de 2026; no son valores de registros comerciales.
+Los servicios DBISAM leen un snapshot inmutable en memoria. Si la API corre
+nativamente en Windows, `DBISAM_DATA_PATH` identifica la carpeta local, UNC o
+unidad mapeada accesible para la cuenta de Windows. Si la API corre en Docker,
+el override monta una carpeta local del host en `/dbisam` en modo solo lectura.
+Los conteos y tamaños siguientes corresponden a una copia validada en diciembre
+de 2026; no son valores de registros comerciales.
+
+Para la API nativa de Windows, las unidades mapeadas pertenecen a la sesión del
+usuario y podrían no estar disponibles si la API se ejecuta como servicio. En
+modo nativo, el snapshot usa la ruta configurada al arrancar y cada 30 minutos.
+También se conserva el modo contenedorizado: usa `DBISAM_HOST_PATH` como origen
+local del montaje y la API ve `/dbisam`. Si se lee la carpeta activa mientras
+A2 escribe, las marcas detectan algunos cambios concurrentes, pero no
+garantizan una transacción coherente entre todos los archivos.
 
 ## Tablas y campos utilizados
 
@@ -14,7 +25,7 @@ validada en diciembre de 2026; no son valores de registros comerciales.
 | `SFixed` | `FX_TIPO` texto(10), `FX_CODIGO` texto(50), `FX_EXISTENCIA` float64, `FX_EXISTENCIAMINIMA` float64 | Campos candidatos para mínimos; no habilitan alertas |
 | `SOperacionInv` | `FTI_AUTOINCREMENT` autoincremental, `FTI_DOCUMENTO` texto(15), `FTI_TIPO` entero, `FTI_STATUS` entero, `FTI_VISIBLE` booleano, `FTI_TOTALNETO` float64 | Cabeceras de operaciones |
 | `SDetalleVenta` | `FDI_OPERACION_AUTOINCREMENT` entero, `FDI_TIPOOPERACION` entero, `FDI_DOCUMENTO` texto(20), `FDI_CODIGO` texto(40), `FDI_CANTIDAD` float64, `FDI_STATUS` entero, `FDI_FECHAOPERACION` fecha | Líneas y fechas de operación |
-| `a2InvCostosPrecios` | `FIC_CODEITEM` texto(50), `FIC_P01PRECIOSINIMPUESTO` float64, `FIC_P01PRECIOTOTALEXT` float64 | PVP de lista P01 actual; el campo en moneda extranjera alimenta Precio por unidad BCV del Excel administrativo |
+| `a2InvCostosPrecios` | `FIC_CODEITEM` texto(50), `FIC_COSTOACTEXTRANJERO` float64, `FIC_P01PRECIOSINIMPUESTO` float64, `FIC_P01PRECIOTOTALEXT` float64 | Costo actual en moneda extranjera para Precio por unidad BCV del Excel administrativo; P01 sigue siendo el precio base |
 | `Anulaciones/SOperacionInv` | `FTI_AUTOINCREMENT` autoincremental, `FTI_TIPO` entero | Referencias candidatas a operaciones anuladas |
 
 Para la auditoría cambiaria también se consultan `Smoneda.FM_DESCRIPCION`
@@ -95,8 +106,9 @@ tipo, no por número de documento.
   Conversión total en Bs conserva su cálculo con el precio fuente de venta y
   la tasa Paralelo. Precio por unidad paralelo es `Conversión total en Bs /
   tasa BCV / cantidad vendida`. Precio por unidad BCV se toma de
-  `a2InvCostosPrecios.FIC_P01PRECIOTOTALEXT`, el P01 vigente en moneda
-  extranjera, y no necesariamente el precio histórico de la operación.
+  `a2InvCostosPrecios.FIC_COSTOACTEXTRANJERO` (costo actual en moneda
+  extranjera); Precio base sigue siendo el P01 vigente y no necesariamente el
+  precio histórico de la operación.
   Descuento (%) compara Precio base con Precio por unidad paralelo:
   `(Precio base − Precio por unidad paralelo) / Precio base`. Positivo indica
   venta por debajo del P01 y negativo por encima; no equivale a rentabilidad,

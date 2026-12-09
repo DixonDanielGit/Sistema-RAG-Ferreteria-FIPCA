@@ -8,13 +8,14 @@ from datetime import date, timedelta
 from pathlib import Path
 from typing import Any, Literal
 
+from app.config import get_settings
 from app.services import chat_dbisam
 from app.services.dbisam_snapshot import (
     leer_tabla_dbisam,
     obtener_metadatos as obtener_metadatos_snapshot,
 )
 
-RUTA_DBISAM = Path("/dbisam")
+RUTA_DBISAM = get_settings().dbisam_data_path
 TIPO_OPERACION_VENTA = 11
 TIPO_OPERACION_COMPRA = 6
 ESTADO_VIGENTE = 1
@@ -431,6 +432,7 @@ def obtener_ventas_detalladas_periodo(
             RUTA_DBISAM / "a2InvCostosPrecios.dat",
             (
                 "FIC_CODEITEM",
+                "FIC_COSTOACTEXTRANJERO",
                 "FIC_P01PRECIOSINIMPUESTO",
                 "FIC_P01PRECIOTOTALEXT",
             ),
@@ -447,7 +449,7 @@ def obtener_ventas_detalladas_periodo(
         ) from exc
 
     productos = {producto["codigo"]: producto for producto in inventario}
-    precios_por_codigo: dict[str, tuple[Any, Any]] = {}
+    precios_por_codigo: dict[str, tuple[Any, Any, Any]] = {}
     for fila in precios_lista:
         codigo = _texto(fila["FIC_CODEITEM"])
         if not codigo:
@@ -457,6 +459,7 @@ def obtener_ventas_detalladas_periodo(
                 "a2InvCostosPrecios contiene códigos de producto duplicados."
             )
         precios_por_codigo[codigo] = (
+            fila.get("FIC_COSTOACTEXTRANJERO"),
             fila["FIC_P01PRECIOSINIMPUESTO"],
             fila.get("FIC_P01PRECIOTOTALEXT"),
         )
@@ -548,8 +551,8 @@ def obtener_ventas_detalladas_periodo(
                 "Una línea de venta no coincide con un producto del catálogo."
             )
 
-        precio_lista_bs_raw, precio_lista_ext_raw = precios_por_codigo.get(
-            codigo, (None, None)
+        costo_ext_raw, precio_lista_bs_raw, precio_lista_ext_raw = (
+            precios_por_codigo.get(codigo, (None, None, None))
         )
         precio_final_bruto = _numero(
             detalle["FDI_PRECIOCONDESCUENTO"],
@@ -566,8 +569,8 @@ def obtener_ventas_detalladas_periodo(
             factor_referencia,
         )
         precio_unidad_bcv_dbisam = _numero_opcional(
-            precio_lista_ext_raw,
-            "FIC_P01PRECIOTOTALEXT",
+            costo_ext_raw,
+            "FIC_COSTOACTEXTRANJERO",
         )
         if (
             precio_unidad_bcv_dbisam is not None

@@ -59,6 +59,11 @@ def _directorio_respaldos() -> Path | None:
     return ruta if ruta.is_absolute() else RAIZ_PROYECTO / ruta
 
 
+def _directorio_dbisam() -> Path:
+    valor = os.getenv("DBISAM_DATA_PATH", "").strip()
+    return Path(valor).expanduser() if valor else Path("/dbisam")
+
+
 @dataclass(frozen=True)
 class Settings:
     """Valores de configuracion inmutables de la aplicacion."""
@@ -85,6 +90,7 @@ class Settings:
     db_pool_maximo: int = field(default_factory=lambda: _entero("DB_POOL_MAXIMO", 5))
     uploads_dir: Path = field(default_factory=_directorio_cargas)
     backup_dir: Path | None = field(default_factory=_directorio_respaldos)
+    dbisam_data_path: Path = field(default_factory=_directorio_dbisam)
     backup_host_path: str = field(
         default_factory=lambda: os.getenv("BACKUP_HOST_PATH", "").strip()
     )

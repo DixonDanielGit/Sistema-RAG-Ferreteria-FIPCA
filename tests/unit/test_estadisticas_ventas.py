@@ -571,16 +571,19 @@ def test_normaliza_precios_a_usd_y_excluye_lineas_sin_precio(
         "a2InvCostosPrecios.dat": [
             {
                 "FIC_CODEITEM": "A-1",
+                "FIC_COSTOACTEXTRANJERO": 7.0,
                 "FIC_P01PRECIOSINIMPUESTO": -14107.99,
                 "FIC_P01PRECIOTOTALEXT": 0.8,
             },
             {
                 "FIC_CODEITEM": "B-2",
+                "FIC_COSTOACTEXTRANJERO": 4.5,
                 "FIC_P01PRECIOSINIMPUESTO": 6600.0,
                 "FIC_P01PRECIOTOTALEXT": 6.0,
             },
             {
                 "FIC_CODEITEM": "C-3",
+                "FIC_COSTOACTEXTRANJERO": None,
                 "FIC_P01PRECIOSINIMPUESTO": 100.0,
                 "FIC_P01PRECIOTOTALEXT": 1.0,
             },
@@ -619,7 +622,7 @@ def test_normaliza_precios_a_usd_y_excluye_lineas_sin_precio(
     assert ventas[0]["precio_final_bruto"] == pytest.approx(880.0)
     assert ventas[0]["precio_final_es_usd"] is False
     assert ventas[0]["precio_venta"] == pytest.approx(0.8)
-    assert ventas[0]["precio_unidad_bcv_dbisam"] == pytest.approx(0.8)
+    assert ventas[0]["precio_unidad_bcv_dbisam"] == pytest.approx(7.0)
     assert ventas[0]["porcentaje_descuento"] == pytest.approx(0.0)
 
     assert ventas[1]["codigo"] == "B-2"
@@ -627,5 +630,5 @@ def test_normaliza_precios_a_usd_y_excluye_lineas_sin_precio(
     assert ventas[1]["precio_final_bruto"] == pytest.approx(5.4)
     assert ventas[1]["precio_final_es_usd"] is True
     assert ventas[1]["precio_venta"] == pytest.approx(6.0)
-    assert ventas[1]["precio_unidad_bcv_dbisam"] == pytest.approx(6.0)
+    assert ventas[1]["precio_unidad_bcv_dbisam"] == pytest.approx(4.5)
     assert ventas[1]["porcentaje_descuento"] == pytest.approx(0.1)

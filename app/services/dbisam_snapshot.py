@@ -16,6 +16,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Callable, Mapping, ParamSpec, Sequence, TypeVar
 
+from app.config import get_settings
 from app.services.dbisam_lector import (
     FormatoDBISAMInvalido,
     leer_tabla_dbisam as _leer_tabla_dbisam_directo,
@@ -77,6 +78,7 @@ _TABLAS = (
         "a2InvCostosPrecios.dat",
         (
             "FIC_CODEITEM",
+            "FIC_COSTOACTEXTRANJERO",
             "FIC_P01PRECIOSINIMPUESTO",
             "FIC_P01IPRECIOTOTAL",
             "FIC_P01PRECIOTOTALEXT",
@@ -353,9 +355,10 @@ def _validar_relaciones(
                 )
 
 
-def refrescar_snapshot(raiz: Path = Path("/dbisam")) -> SnapshotDBISAM:
+def refrescar_snapshot(raiz: Path | None = None) -> SnapshotDBISAM:
     """Lee y valida todas las tablas antes de publicar el nuevo snapshot."""
     global _estado
+    raiz = raiz or get_settings().dbisam_data_path
     with _candado_refresco:
         try:
             directorio = raiz.resolve(strict=True)

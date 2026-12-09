@@ -425,7 +425,7 @@ def test_genera_excel_administrativo_con_columnas_exactas_y_filas_por_linea(
     assert hoja["F3"].value == "BCV: DolarAPI · Paralelo: Smoneda"
     assert hoja["A4"].value == "Cómo analizar este Excel"
     assert hoja["A5"].value == chat_exportaciones.DESCRIPCION_ANALISIS_ADMIN
-    assert "FIC_P01PRECIOTOTALEXT" in hoja["A5"].value
+    assert "FIC_COSTOACTEXTRANJERO" in hoja["A5"].value
     encabezados_esperados = [
         "Fecha de venta",
         "Codigo",

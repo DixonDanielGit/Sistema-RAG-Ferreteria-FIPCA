@@ -14,6 +14,7 @@ from zoneinfo import ZoneInfo
 
 import psycopg2
 
+from app.config import get_settings
 from app.services import auditoria_cambiaria
 from app.services.chat_intents import (
     DeteccionIntent,
@@ -31,7 +32,7 @@ from app.services.dbisam_snapshot import (
     tabla_disponible as tabla_disponible_snapshot,
 )
 
-RUTA_DBISAM = Path("/dbisam")
+RUTA_DBISAM = get_settings().dbisam_data_path
 logger = logging.getLogger(__name__)
 ETIQUETA_FUENTE = "Copia DBISAM · solo lectura"
 ZONA_HORARIA_VENTAS = ZoneInfo("America/Caracas")

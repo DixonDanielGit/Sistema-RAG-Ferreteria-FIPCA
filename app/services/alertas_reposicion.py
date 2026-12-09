@@ -12,6 +12,7 @@ from zoneinfo import ZoneInfo
 
 from starlette.concurrency import run_in_threadpool
 
+from app.config import get_settings
 from app.models import alertas_reposicion as alertas_model
 from app.models import notificaciones as notificaciones_model
 from app.services import estadisticas_ventas
@@ -21,7 +22,7 @@ from app.services.dbisam_snapshot import leer_tabla_dbisam
 from app.services.notificaciones_realtime import gestor_notificaciones
 
 logger = logging.getLogger("ferreteria.alertas_reposicion")
-RUTA_DBISAM = Path("/dbisam")
+RUTA_DBISAM = get_settings().dbisam_data_path
 ZONA_HORARIA = ZoneInfo("America/Caracas")
 _CANDADO_CICLO = asyncio.Lock()
 _HORAS_FRECUENCIA = {
