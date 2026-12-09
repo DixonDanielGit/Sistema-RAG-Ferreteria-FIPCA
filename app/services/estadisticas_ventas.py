@@ -568,15 +568,19 @@ def obtener_ventas_detalladas_periodo(
             precio_lista_ext_raw,
             factor_referencia,
         )
+        costo_actual_ext = _numero_opcional(
+            costo_ext_raw, "FIC_COSTOACTEXTRANJERO"
+        )
         precio_unidad_bcv_dbisam = _numero_opcional(
-            costo_ext_raw,
-            "FIC_COSTOACTEXTRANJERO",
+            precio_lista_ext_raw, "FIC_P01PRECIOTOTALEXT"
         )
         if (
             precio_unidad_bcv_dbisam is not None
             and precio_unidad_bcv_dbisam <= 0
         ):
             precio_unidad_bcv_dbisam = None
+        if costo_actual_ext is not None and costo_actual_ext <= 0:
+            costo_actual_ext = None
         if precio_final <= 0:
             continue
         # Compara ambos precios normalizados a USD; P01 es actual, no histórico.
@@ -598,6 +602,7 @@ def obtener_ventas_detalladas_periodo(
                 "precio_final_bruto": precio_final_bruto,
                 "precio_final_es_usd": precio_final_es_usd,
                 "precio_unidad_bcv_dbisam": precio_unidad_bcv_dbisam,
+                "precio_base": costo_actual_ext,
                 "porcentaje_descuento": descuento,
             }
         )

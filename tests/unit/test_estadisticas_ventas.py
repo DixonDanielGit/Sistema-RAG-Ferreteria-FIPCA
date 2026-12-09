@@ -325,6 +325,7 @@ def test_obtiene_lineas_del_dia_con_stock_y_precios_sin_incluir_anuladas(
             "precio_final_bruto": 80.0,
             "precio_final_es_usd": True,
             "precio_unidad_bcv_dbisam": None,
+            "precio_base": None,
             "porcentaje_descuento": 0.2,
         }
     ]
@@ -622,7 +623,8 @@ def test_normaliza_precios_a_usd_y_excluye_lineas_sin_precio(
     assert ventas[0]["precio_final_bruto"] == pytest.approx(880.0)
     assert ventas[0]["precio_final_es_usd"] is False
     assert ventas[0]["precio_venta"] == pytest.approx(0.8)
-    assert ventas[0]["precio_unidad_bcv_dbisam"] == pytest.approx(7.0)
+    assert ventas[0]["precio_unidad_bcv_dbisam"] == pytest.approx(0.8)
+    assert ventas[0]["precio_base"] == pytest.approx(7.0)
     assert ventas[0]["porcentaje_descuento"] == pytest.approx(0.0)
 
     assert ventas[1]["codigo"] == "B-2"
@@ -630,5 +632,6 @@ def test_normaliza_precios_a_usd_y_excluye_lineas_sin_precio(
     assert ventas[1]["precio_final_bruto"] == pytest.approx(5.4)
     assert ventas[1]["precio_final_es_usd"] is True
     assert ventas[1]["precio_venta"] == pytest.approx(6.0)
-    assert ventas[1]["precio_unidad_bcv_dbisam"] == pytest.approx(4.5)
+    assert ventas[1]["precio_unidad_bcv_dbisam"] == pytest.approx(6.0)
+    assert ventas[1]["precio_base"] == pytest.approx(4.5)
     assert ventas[1]["porcentaje_descuento"] == pytest.approx(0.1)

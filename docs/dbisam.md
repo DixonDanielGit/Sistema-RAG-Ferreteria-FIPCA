@@ -25,7 +25,7 @@ garantizan una transacción coherente entre todos los archivos.
 | `SFixed` | `FX_TIPO` texto(10), `FX_CODIGO` texto(50), `FX_EXISTENCIA` float64, `FX_EXISTENCIAMINIMA` float64 | Campos candidatos para mínimos; no habilitan alertas |
 | `SOperacionInv` | `FTI_AUTOINCREMENT` autoincremental, `FTI_DOCUMENTO` texto(15), `FTI_TIPO` entero, `FTI_STATUS` entero, `FTI_VISIBLE` booleano, `FTI_TOTALNETO` float64 | Cabeceras de operaciones |
 | `SDetalleVenta` | `FDI_OPERACION_AUTOINCREMENT` entero, `FDI_TIPOOPERACION` entero, `FDI_DOCUMENTO` texto(20), `FDI_CODIGO` texto(40), `FDI_CANTIDAD` float64, `FDI_STATUS` entero, `FDI_FECHAOPERACION` fecha | Líneas y fechas de operación |
-| `a2InvCostosPrecios` | `FIC_CODEITEM` texto(50), `FIC_COSTOACTEXTRANJERO` float64, `FIC_P01PRECIOSINIMPUESTO` float64, `FIC_P01PRECIOTOTALEXT` float64 | Costo actual en moneda extranjera para Precio por unidad BCV del Excel administrativo; P01 sigue siendo el precio base |
+| `a2InvCostosPrecios` | `FIC_CODEITEM` texto(50), `FIC_COSTOACTEXTRANJERO` float64, `FIC_P01PRECIOSINIMPUESTO` float64, `FIC_P01PRECIOTOTALEXT` float64 | Costo actual en moneda extranjera para Costo unitario base; P01 en moneda extranjera para Precio de venta unitario |
 | `Anulaciones/SOperacionInv` | `FTI_AUTOINCREMENT` autoincremental, `FTI_TIPO` entero | Referencias candidatas a operaciones anuladas |
 
 Para la auditoría cambiaria también se consultan `Smoneda.FM_DESCRIPCION`
@@ -98,23 +98,20 @@ tipo, no por número de documento.
   A2 antes de tomar cifras como oficiales. El importe neto no equivale al
   dinero cobrado.
 - El Excel administrativo contiene una sola hoja **Detalle de ventas**, con
-  las columnas Fecha de venta, Codigo, Nombre, Cantidad vendida, Precio por
-  unidad ($) paralelo, Precio por unidad ($) BCV, Conversión total en Bs,
-  Descuento (%) y Precio base. Todas las filas usan la última tasa Paralelo
-  registrada en `Smoneda.FM_FACTOR` y el promedio BCV más reciente publicado
-  por DolarAPI; las tasas se consultan una vez al generar el archivo. La
-  Conversión total en Bs conserva su cálculo con el precio fuente de venta y
-  la tasa Paralelo. Precio por unidad paralelo es `Conversión total en Bs /
-  tasa BCV / cantidad vendida`. Precio por unidad BCV se toma de
-  `a2InvCostosPrecios.FIC_COSTOACTEXTRANJERO` (costo actual en moneda
-  extranjera); Precio base sigue siendo el P01 vigente y no necesariamente el
-  precio histórico de la operación.
-  Descuento (%) compara Precio base con Precio por unidad paralelo:
-  `(Precio base − Precio por unidad paralelo) / Precio base`. Positivo indica
-  venta por debajo del P01 y negativo por encima; no equivale a rentabilidad,
-  que requiere conocer el costo. Si falta Precio base, indica “No calculable”.
-  Los valores se muestran con dos decimales y los cálculos conservan precisión.
-  Si no hay una tasa válida, la exportación falla explícitamente. Se excluyen
+  las columnas Fecha de venta, Código, Producto, Unidades vendidas, Precio
+  unitario estimado (+16%) (USD), Precio de venta unitario (USD), Total (Bs),
+  Recargo sobre costo % y Costo unitario base (USD). Precio de venta unitario
+  se toma de `a2InvCostosPrecios.FIC_P01PRECIOTOTALEXT`; Precio unitario
+  estimado es ese valor incrementado en 16%. Costo unitario base es el costo
+  actual de compra en moneda extranjera (`FIC_COSTOACTEXTRANJERO`). Recargo
+  sobre costo % se calcula como `(Precio de venta unitario − Costo unitario
+  base) / Costo unitario base`. Total (Bs) se calcula como `Precio de venta
+  unitario × tasa Paralelo de Smoneda.FM_FACTOR × unidades vendidas`; representa
+  una estimación a partir del precio actual, no el importe histórico facturado.
+  La tasa Paralelo se consulta una vez al generar el archivo. Los valores se
+  muestran con dos decimales y los cálculos conservan precisión. Si falta el
+  precio de venta unitario o el costo, se indica que no se encontró registro;
+  si no hay una tasa válida, la exportación falla explícitamente. Se excluyen
   operaciones anuladas.
 - La auditoría cambiaria es una función separada del Excel de ventas: opera solo
   en Modo Administrativo y genera un XLSX de una fila. Para cobros en Bs usa

@@ -27,26 +27,26 @@ _NS_OOXML = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 _NS_REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 COLUMNAS_DETALLE_ADMIN = (
     "Fecha de venta",
-    "Codigo",
-    "Nombre",
-    "Cantidad vendida",
-    "Precio por unidad ($) paralelo",
-    "Precio por unidad ($) BCV",
-    "Conversión total en Bs",
-    "Descuento (%)",
-    "Precio base",
+    "Código",
+    "Producto",
+    "Unidades vendidas",
+    "Precio unitario estimado (+16%) (USD)",
+    "Precio de venta unitario (USD)",
+    "Total (Bs)",
+    "Recargo sobre costo %",
+    "Costo unitario base (USD)",
 )
 DESCRIPCION_ANALISIS_ADMIN = (
-    "Cada fila es una línea de venta vigente. Conversión total en Bs conserva "
-    "el cálculo con la tasa Paralelo registrada y el precio de venta fuente. "
-    "Precio por unidad paralelo se calcula como Conversión total en Bs "
-    "dividida entre la tasa BCV vigente y la cantidad vendida. Precio por "
-    "unidad BCV muestra el costo actual en moneda extranjera de "
-    "a2InvCostosPrecios.FIC_COSTOACTEXTRANJERO. Descuento (%) compara Precio "
-    "base (P01 vigente) con Precio por unidad paralelo: positivo indica venta "
-    "por debajo del P01 y negativo por encima; no equivale a la rentabilidad. "
-    "Las tasas vigentes se consultan una vez al generar el archivo. Los valores "
-    "muestran dos decimales y las fórmulas conservan su precisión."
+    "Cada fila es una línea de venta vigente. Precio de venta unitario toma "
+    "a2InvCostosPrecios.FIC_P01PRECIOTOTALEXT. Precio unitario estimado (+16%) "
+    "es el precio de venta unitario incrementado en 16%. Total (Bs) se calcula "
+    "como Precio de venta unitario × tasa Paralelo × unidades vendidas; es una "
+    "estimación con precios actuales, no el total histórico facturado. Costo "
+    "unitario base es el costo de compra actual en moneda extranjera, "
+    "a2InvCostosPrecios.FIC_COSTOACTEXTRANJERO. Recargo sobre costo % se "
+    "calcula como (Precio de venta unitario − Costo unitario base) / Costo "
+    "unitario base. Los valores muestran dos decimales y las fórmulas conservan "
+    "su precisión."
 )
 FORMATO_PRECISION_CALCULO = "#,##0.00"
 FORMATO_PORCENTAJE_PRECISION = "0.00%"
@@ -532,59 +532,47 @@ def _escribir_formulas_venta(
     *,
     linea: dict[str, Any],
     tasa_paralelo: float,
-    tasa_bcv: float,
     valores_formula: dict[str, float],
 ) -> None:
-    """Completa la fila con precios DBISAM, total Bs y descuento."""
+    """Completa la fila con precios DBISAM, conversión a Bs y recargo."""
     cantidad = hoja[f"D{fila}"].value
-    precio_final = linea["precio_final"]
     precio_bcv_dbisam = linea.get("precio_unidad_bcv_dbisam")
-
-    if linea.get("precio_final_es_usd", True):
-        precio_paralelo = float(precio_final)
-        if not _es_numero(cantidad) or cantidad <= 0:
-            raise ValueError(
-                "No se puede calcular el precio unitario sin una cantidad "
-                "vendida positiva."
-            )
-        total_bs = float(cantidad) * precio_paralelo * tasa_paralelo
-        hoja[f"G{fila}"] = f"=D{fila}*{precio_paralelo!r}*$D$3"
-    else:
-        precio_bruto = linea.get("precio_final_bruto")
-        if not _es_numero(precio_bruto) or tasa_paralelo <= 0:
-            raise ValueError(
-                "No se puede convertir a USD un precio fuente en Bs "
-                "sin su importe y una tasa Paralelo válida."
-            )
-        if not _es_numero(cantidad) or cantidad <= 0:
-            raise ValueError(
-                "No se puede calcular el precio unitario sin una cantidad "
-                "vendida positiva."
-            )
-        precio_paralelo = float(precio_bruto) / tasa_paralelo
-        total_bs = float(cantidad) * float(precio_bruto)
-        hoja[f"G{fila}"] = f"=D{fila}*{float(precio_bruto)!r}"
-
-    hoja[f"E{fila}"] = f"=(G{fila}/$B$3)/D{fila}"
-    precio_unitario_paralelo = total_bs / tasa_bcv / float(cantidad)
-    valores_formula[f"E{fila}"] = precio_unitario_paralelo
-    valores_formula[f"G{fila}"] = total_bs
+    precio_base = linea.get("precio_base")
 
     if _es_numero(precio_bcv_dbisam) and precio_bcv_dbisam > 0:
+        if not _es_numero(cantidad) or cantidad <= 0:
+            raise ValueError(
+                "No se puede calcular la conversión total sin una cantidad "
+                "vendida positiva."
+            )
+        total_bs = float(precio_bcv_dbisam) * tasa_paralelo * float(cantidad)
         hoja[f"F{fila}"] = float(precio_bcv_dbisam)
+        hoja[f"E{fila}"] = f"=F{fila}*1.16"
+        hoja[f"G{fila}"] = f"=D{fila}*F{fila}*$D$3"
+        valores_formula[f"E{fila}"] = float(precio_bcv_dbisam) * 1.16
+        valores_formula[f"G{fila}"] = total_bs
     else:
+        hoja[f"E{fila}"] = "No se encontró registro"
         hoja[f"F{fila}"] = "No se encontró registro"
+        hoja[f"G{fila}"] = "No se encontró registro"
 
-    lista = hoja[f"I{fila}"].value
+    if _es_numero(precio_base) and precio_base > 0:
+        hoja[f"I{fila}"] = float(precio_base)
+    else:
+        hoja[f"I{fila}"] = "No se encontró registro"
+
+    precio_venta_unitario = hoja[f"F{fila}"].value
+    costo_base = hoja[f"I{fila}"].value
     if (
-        precio_unitario_paralelo >= 0
-        and _es_numero(lista)
-        and lista > 0
+        _es_numero(precio_venta_unitario)
+        and precio_venta_unitario > 0
+        and _es_numero(costo_base)
+        and costo_base > 0
     ):
-        hoja[f"H{fila}"] = f"=(I{fila}-E{fila})/I{fila}"
+        hoja[f"H{fila}"] = f"=(F{fila}-I{fila})/I{fila}"
         valores_formula[f"H{fila}"] = (
-            float(lista) - precio_unitario_paralelo
-        ) / float(lista)
+            float(precio_venta_unitario) - float(costo_base)
+        ) / float(costo_base)
     else:
         hoja[f"H{fila}"] = "No calculable"
 
@@ -704,7 +692,9 @@ def _generar_excel_ventas_administrativa(pregunta: str) -> ArchivoExcelChat:
     hoja["D3"] = tasa_paralelo
     hoja["E3"] = "Fuentes:"
     hoja["F3"] = "BCV: DolarAPI · Paralelo: Smoneda"
-    for celda in ("A3", "C3", "E3"):
+    hoja["G3"] = "Ajuste paralelo:"
+    hoja["H3"] = "16% sobre BCV"
+    for celda in ("A3", "C3", "E3", "G3"):
         hoja[celda].font = Font(bold=True)
     hoja["B3"].number_format = FORMATO_PRECISION_CALCULO
     hoja["D3"].number_format = FORMATO_PRECISION_CALCULO
@@ -719,8 +709,6 @@ def _generar_excel_ventas_administrativa(pregunta: str) -> ArchivoExcelChat:
         hoja.cell(fila_encabezado, columna, titulo)
     fila = fila_encabezado + 1
     for linea in lineas:
-        precio_lista = linea["precio_venta"]
-        lista_valida = _es_numero(precio_lista) and precio_lista > 0
         valores = [
             linea.get("fecha_venta"),
             linea["codigo"],
@@ -730,7 +718,7 @@ def _generar_excel_ventas_administrativa(pregunta: str) -> ArchivoExcelChat:
             None,
             None,
             None,
-            (precio_lista if lista_valida else "No se encontró registro"),
+            None,
         ]
         for columna, valor in enumerate(valores, start=1):
             hoja.cell(fila, columna, valor)
@@ -739,7 +727,6 @@ def _generar_excel_ventas_administrativa(pregunta: str) -> ArchivoExcelChat:
             fila,
             linea=linea,
             tasa_paralelo=tasa_paralelo,
-            tasa_bcv=tasa_bcv,
             valores_formula=valores_formula,
         )
         fila += 1
