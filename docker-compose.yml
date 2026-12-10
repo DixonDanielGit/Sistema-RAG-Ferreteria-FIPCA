@@ -86,6 +86,15 @@ services:
       # Paginas maximas de PDF y Word: los catalogos largos superan las 500.
       ETL_MAX_PAGINAS_PDF: ${ETL_MAX_PAGINAS_PDF:-500}
       ETL_MAX_PAGINAS_DOCX: ${ETL_MAX_PAGINAS_DOCX:-500}
+      # Sincronizacion DBISAM -> PostgreSQL y conmutacion de fuente
+      DBISAM_SYNC_HABILITADO: ${DBISAM_SYNC_HABILITADO:-false}
+      DBISAM_SYNC_INTERVALO_MINUTOS: ${DBISAM_SYNC_INTERVALO_MINUTOS:-15}
+      DBISAM_SYNC_SOLAPE_DIAS: ${DBISAM_SYNC_SOLAPE_DIAS:-7}
+      DBISAM_SYNC_RECUPERACION_DIAS: ${DBISAM_SYNC_RECUPERACION_DIAS:-30}
+      DBISAM_SYNC_RECONCILIACION_HORAS: ${DBISAM_SYNC_RECONCILIACION_HORAS:-168}
+      DBISAM_SYNC_LOTE: ${DBISAM_SYNC_LOTE:-2000}
+      FUENTE_VENTAS: ${FUENTE_VENTAS:-dbisam}
+      FUENTE_CATALOGO: ${FUENTE_CATALOGO:-dbisam}
     ports:
       # Unico puerto que puede publicarse en la red local (BIND_ADDRESS).
       - "${BIND_ADDRESS:-127.0.0.1}:${API_HOST_PORT:-8000}:8000"
@@ -102,6 +111,7 @@ services:
       - "${BACKUP_HOST_PATH:-../Respaldos}:/respaldos"
       - ./app:/app/app:ro
       - ./templates:/app/templates:ro
+      - ./scripts:/app/scripts:ro
 
   respaldo:
     image: ferreteria-api:4.0

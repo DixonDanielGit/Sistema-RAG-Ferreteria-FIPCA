@@ -172,6 +172,10 @@ def _sin_fila_texto(cantidad: int) -> str:
 
 
 def _leer_datos() -> dict[str, Any]:
+    if get_settings().fuente_catalogo == "postgres":
+        from app.services import catalogo_postgres
+
+        return catalogo_postgres.obtener_datos_chat()
     if not RUTA_DBISAM.is_dir():
         raise FuenteDBISAMNoDisponible(
             "No está montada la copia DBISAM. Configure DBISAM_DATA_PATH y "
@@ -505,6 +509,10 @@ def _cargar_datos_cache(_capturado_en: datetime) -> dict[str, Any]:
 
 
 def _cargar_datos() -> dict[str, Any]:
+    if get_settings().fuente_catalogo == "postgres":
+        from app.services import catalogo_postgres
+
+        return catalogo_postgres.obtener_datos_chat()
     snapshot = obtener_snapshot_actual()
     if snapshot is None:
         raise FuenteDBISAMNoDisponible(
@@ -516,8 +524,20 @@ def _cargar_datos() -> dict[str, Any]:
 _cargar_datos.cache_clear = _cargar_datos_cache.cache_clear
 
 
+def _obtener_metadatos() -> dict[str, Any]:
+    if get_settings().fuente_catalogo == "postgres":
+        from app.services import catalogo_postgres
+
+        return catalogo_postgres.obtener_metadatos()
+    return obtener_metadatos_snapshot()
+
+
 def obtener_catalogo_actual() -> dict[str, Any]:
     """Lee el catálogo y las existencias actuales de la copia DBISAM."""
+    if get_settings().fuente_catalogo == "postgres":
+        from app.services import catalogo_postgres
+
+        return catalogo_postgres.obtener_datos_chat()
     return _leer_datos()
 
 
@@ -628,7 +648,7 @@ def obtener_resumen_dashboard() -> dict[str, Any]:
         grupo["unidades"] += producto["stock"]
         grupo["referencias"] += 1
 
-    metadatos_snapshot = obtener_metadatos_snapshot()
+    metadatos_snapshot = _obtener_metadatos()
     return {
         **datos["resumen"],
         "unidades_positivas_registradas": unidades_positivas,
@@ -2324,18 +2344,30 @@ def _responder_corte_datos(datos: dict[str, Any]) -> str:
 def obtener_nota_corte_datos() -> str:
     """Devuelve la vigencia de la copia cargada por el chat."""
     nota = _nota_corte_datos(_cargar_datos()).strip()
-    metadatos = obtener_metadatos_snapshot()
+    metadatos = _obtener_metadatos()
+    es_postgres = get_settings().fuente_catalogo == "postgres"
     if metadatos["fecha_actualizacion"] is not None:
         capturado = datetime.fromisoformat(metadatos["fecha_actualizacion"])
         fecha = capturado.astimezone(ZONA_HORARIA_VENTAS).strftime(
             "%Y-%m-%d %H:%M"
         )
-        nota += f"\nSnapshot DBISAM publicado: {fecha} (hora de Caracas)."
+        etiqueta = (
+            "Última sincronización PostgreSQL"
+            if es_postgres
+            else "Snapshot DBISAM publicado"
+        )
+        nota += f"\n{etiqueta}: {fecha} (hora de Caracas)."
     if metadatos["estado"] == "desactualizada":
         nota += (
             "\nAdvertencia: falló el último refresco; se conserva la última "
             "captura válida."
         )
+    elif (
+        es_postgres
+        and metadatos.get("antiguedad_segundos") is not None
+        and metadatos["antiguedad_segundos"] > 86_400
+    ):
+        nota += "\nAdvertencia: la última sincronización tiene más de 24 horas."
     return nota
 
 

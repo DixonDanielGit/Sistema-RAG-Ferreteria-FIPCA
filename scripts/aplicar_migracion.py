@@ -81,6 +81,7 @@ MIGRACIONES = {
     "29_0": ("database_url_usuarios", "ferreteria_usuarios"),
     "30_0": ("database_url_usuarios", "ferreteria_usuarios"),
     "31_0": ("database_url_usuarios", "ferreteria_usuarios"),
+    "32_0": ("database_url_rag", "ferreteria_rag"),
 }
 
 
@@ -104,7 +105,25 @@ def main() -> int:
         default="2_5",
         help="version de migracion (por defecto: 2_5)",
     )
+    argumentos.add_argument(
+        "--baja",
+        action="store_true",
+        help="elimina la migracion en lugar de aplicarla",
+    )
+    argumentos.add_argument(
+        "--confirmar",
+        action="store_true",
+        help="confirma que la baja eliminara datos",
+    )
     opciones = argumentos.parse_args()
+    if opciones.baja and not opciones.confirmar:
+        print(
+            "La baja elimina las tablas dbisam_* y sus datos. "
+            "Repita con --confirmar si hizo un respaldo.",
+            file=sys.stderr,
+        )
+        return 2
+
     load_dotenv(RAIZ / ".env")
     config = get_settings()
 
@@ -118,7 +137,12 @@ def main() -> int:
         print(f"Falta la URL de conexion para {nombre_base}", file=sys.stderr)
         return 1
 
-    sql = RAIZ / "scripts" / f"migracion_{opciones.version}.sql"
+    nombre_sql = (
+        f"eliminar_migracion_{opciones.version}.sql"
+        if opciones.baja
+        else f"migracion_{opciones.version}.sql"
+    )
+    sql = RAIZ / "scripts" / nombre_sql
     if not sql.is_file():
         print(f"No existe {sql}", file=sys.stderr)
         return 1
@@ -136,7 +160,8 @@ def main() -> int:
         return 1
 
     base = urlsplit(dsn).path.lstrip("/")
-    print(f"Migracion {opciones.version} aplicada sobre {base} (idempotente).")
+    accion = "eliminada" if opciones.baja else "aplicada"
+    print(f"Migracion {opciones.version} {accion} sobre {base} (idempotente).")
     return 0
 
 

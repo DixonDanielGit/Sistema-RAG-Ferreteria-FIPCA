@@ -605,6 +605,40 @@
       return;
     }
 
+    var botonSync = evento.target.closest("[data-sincronizar]");
+    if (botonSync) {
+      evento.preventDefault();
+      if (botonSync.disabled) return;
+      botonSync.disabled = true;
+      Fipca.pedir("/api/v1/sincronizacion/dbisam", { method: "POST" })
+        .then(function () {
+          Fipca.notificar("Sincronización iniciada en segundo plano.", "info");
+          var intentos = 0;
+          var timer = window.setInterval(function () {
+            intentos += 1;
+            Fipca.pedir("/api/v1/sincronizacion/dbisam/estado")
+              .then(function (estado) {
+                if (!estado.en_curso || intentos >= 60) {
+                  window.clearInterval(timer);
+                  botonSync.disabled = false;
+                  if (!estado.en_curso) {
+                    Fipca.notificar("Sincronización completada.", "success");
+                  }
+                }
+              })
+              .catch(function () {
+                window.clearInterval(timer);
+                botonSync.disabled = false;
+              });
+          }, 3000);
+        })
+        .catch(function (err) {
+          botonSync.disabled = false;
+          Fipca.notificar((err && err.message) || "No se pudo iniciar la sincronización.", "error");
+        });
+      return;
+    }
+
     var ver = evento.target.closest("[data-ver-password]");
     if (ver) {
       var campo = ver.parentElement.querySelector("input");

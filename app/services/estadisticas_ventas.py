@@ -14,6 +14,14 @@ from app.services.dbisam_snapshot import (
     leer_tabla_dbisam,
     obtener_metadatos as obtener_metadatos_snapshot,
 )
+from app.services.ventas_precios import (
+    normalizar_precios_usd as _normalizar_precios_usd_compartido,
+    numero_opcional as _numero_opcional_compartido,
+)
+
+
+def _usar_postgres_ventas() -> bool:
+    return get_settings().fuente_ventas == "postgres"
 
 RUTA_DBISAM = get_settings().dbisam_data_path
 TIPO_OPERACION_VENTA = 11
@@ -129,6 +137,12 @@ def obtener_estadisticas(
 ) -> dict[str, Any]:
     """Calcula totales y rankings de ventas en fechas inclusivas."""
     validar_rango(desde, hasta)
+    if _usar_postgres_ventas():
+        from app.services import ventas_postgres
+
+        return ventas_postgres.obtener_estadisticas(
+            desde, hasta, incluir_productos=incluir_productos
+        )
 
     operaciones, detalles, anulaciones, filas_catalogo = _leer_fuentes()
     agrupacion = _seleccionar_agrupacion(desde, hasta)
@@ -341,9 +355,7 @@ def obtener_estadisticas(
 
 
 def _numero_opcional(valor: Any, campo: str) -> float | None:
-    if valor is None:
-        return None
-    return _numero(valor, campo)
+    return _numero_opcional_compartido(valor, campo)
 
 
 def _normalizar_precios_usd(
@@ -353,43 +365,9 @@ def _normalizar_precios_usd(
     factor_raw: Any,
 ) -> tuple[float, float | None, bool]:
     """Normaliza el precio unitario y el P01 a dólares estadounidenses."""
-    factor = _numero_opcional(factor_raw, "FTI_FACTORREFERENCIA")
-    precio_lista_bs = _numero_opcional(
-        precio_lista_bs_raw, "FIC_P01PRECIOSINIMPUESTO"
+    return _normalizar_precios_usd_compartido(
+        precio_final_bruto, precio_lista_bs_raw, precio_lista_ext_raw, factor_raw
     )
-    precio_lista_ext = _numero_opcional(
-        precio_lista_ext_raw, "FIC_P01PRECIOTOTALEXT"
-    )
-
-    if precio_lista_ext is not None and precio_lista_ext > 0:
-        precio_lista_usd: float | None = precio_lista_ext
-    elif precio_lista_bs is not None and precio_lista_bs > 0:
-        precio_lista_usd = (
-            precio_lista_bs / factor
-            if factor is not None and factor > 1
-            else precio_lista_bs
-        )
-    else:
-        precio_lista_usd = None
-
-    if precio_final_bruto <= 0:
-        return 0.0, precio_lista_usd, False
-
-    if factor is not None and factor > 1:
-        if (
-            precio_lista_usd is not None
-            and precio_final_bruto < precio_lista_usd * math.sqrt(factor)
-        ):
-            # Precio ingresado directamente en USD dentro del campo en Bs.
-            precio_final_usd = precio_final_bruto
-            precio_final_es_usd = True
-        else:
-            precio_final_usd = precio_final_bruto / factor
-            precio_final_es_usd = False
-    else:
-        precio_final_usd = precio_final_bruto
-        precio_final_es_usd = True
-    return precio_final_usd, precio_lista_usd, precio_final_es_usd
 
 
 def obtener_ventas_detalladas_periodo(
@@ -398,6 +376,10 @@ def obtener_ventas_detalladas_periodo(
 ) -> list[dict[str, Any]]:
     """Devuelve líneas vigentes del rango y el stock actual del catálogo."""
     validar_rango(desde, hasta)
+    if _usar_postgres_ventas():
+        from app.services import ventas_postgres
+
+        return ventas_postgres.obtener_ventas_detalladas_periodo(desde, hasta)
     if not RUTA_DBISAM.is_dir():
         raise chat_dbisam.FuenteDBISAMNoDisponible(
             "No está montada la copia DBISAM para consultar ventas."
@@ -701,6 +683,10 @@ def obtener_resumen_ventas_avanzado(
 ) -> dict[str, Any]:
     """Calcula extremos, ticket promedio, promedio diario y última venta."""
     validar_rango(desde, hasta)
+    if _usar_postgres_ventas():
+        from app.services import ventas_postgres
+
+        return ventas_postgres.obtener_resumen_ventas_avanzado(desde, hasta)
     operaciones, detalles, anulaciones, _catalogo = _leer_fuentes()
     anuladas = {
         (int(fila["FTI_AUTOINCREMENT"]), TIPO_OPERACION_VENTA)
@@ -797,6 +783,10 @@ def obtener_estadisticas_compras(
 ) -> dict[str, Any]:
     """Calcula totales y última compra desde SOperacionInv y SDetalleCompra."""
     validar_rango(desde, hasta)
+    if _usar_postgres_ventas():
+        from app.services import ventas_postgres
+
+        return ventas_postgres.obtener_estadisticas_compras(desde, hasta)
     if not RUTA_DBISAM.is_dir():
         raise chat_dbisam.FuenteDBISAMNoDisponible(
             "No está montada la copia DBISAM para consultar compras."

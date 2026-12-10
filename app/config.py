@@ -147,6 +147,32 @@ class Settings:
         default_factory=lambda: _entero("LOGIN_VENTANA_MINUTOS", 15)
     )
 
+    # Sincronizacion DBISAM -> PostgreSQL
+    dbisam_sync_habilitado: bool = field(
+        default_factory=lambda: _booleano("DBISAM_SYNC_HABILITADO", False)
+    )
+    dbisam_sync_intervalo_minutos: int = field(
+        default_factory=lambda: _entero("DBISAM_SYNC_INTERVALO_MINUTOS", 15)
+    )
+    dbisam_sync_solape_dias: int = field(
+        default_factory=lambda: _entero("DBISAM_SYNC_SOLAPE_DIAS", 7)
+    )
+    dbisam_sync_recuperacion_dias: int = field(
+        default_factory=lambda: _entero("DBISAM_SYNC_RECUPERACION_DIAS", 30)
+    )
+    dbisam_sync_reconciliacion_horas: int = field(
+        default_factory=lambda: _entero("DBISAM_SYNC_RECONCILIACION_HORAS", 168)
+    )
+    dbisam_sync_lote: int = field(
+        default_factory=lambda: _entero("DBISAM_SYNC_LOTE", 2000)
+    )
+    fuente_ventas: str = field(
+        default_factory=lambda: os.getenv("FUENTE_VENTAS", "dbisam").strip().lower()
+    )
+    fuente_catalogo: str = field(
+        default_factory=lambda: os.getenv("FUENTE_CATALOGO", "dbisam").strip().lower()
+    )
+
     @property
     def es_produccion(self) -> bool:
         return self.entorno == "produccion"
@@ -224,6 +250,23 @@ class Settings:
 
         if not self.cookie_nombre.strip():
             problemas.append("COOKIE_NOMBRE no puede estar vacio")
+
+        if self.dbisam_sync_intervalo_minutos < 1:
+            problemas.append("DBISAM_SYNC_INTERVALO_MINUTOS debe ser >= 1")
+        if self.dbisam_sync_solape_dias < 2:
+            problemas.append("DBISAM_SYNC_SOLAPE_DIAS debe ser >= 2")
+        if self.dbisam_sync_recuperacion_dias < self.dbisam_sync_solape_dias:
+            problemas.append(
+                "DBISAM_SYNC_RECUPERACION_DIAS debe ser >= DBISAM_SYNC_SOLAPE_DIAS"
+            )
+        if self.dbisam_sync_reconciliacion_horas < 1:
+            problemas.append("DBISAM_SYNC_RECONCILIACION_HORAS debe ser >= 1")
+        if self.dbisam_sync_lote < 1:
+            problemas.append("DBISAM_SYNC_LOTE debe ser >= 1")
+        if self.fuente_ventas not in {"dbisam", "postgres"}:
+            problemas.append("FUENTE_VENTAS debe ser 'dbisam' o 'postgres'")
+        if self.fuente_catalogo not in {"dbisam", "postgres"}:
+            problemas.append("FUENTE_CATALOGO debe ser 'dbisam' o 'postgres'")
 
         if problemas:
             raise ValueError("Configuracion invalida: " + "; ".join(problemas))

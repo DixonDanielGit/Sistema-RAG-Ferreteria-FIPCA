@@ -134,3 +134,12 @@ tipo, no por número de documento.
 - `SFixed` se ha inspeccionado estructuralmente, pero no se infiere su
   semántica de mínimos. Los mínimos y agotados siguen deshabilitados.
 - Cuentas, roles, permisos, bitácora e historial permanecen en PostgreSQL.
+
+## Espejo incremental en PostgreSQL (migración `32_0`)
+
+Las tablas `dbisam_*` en `ferreteria_rag` actúan como espejo de solo lectura
+alimentado por `scripts/sincronizar_dbisam.py` (`app/services/dbisam_sync.py`),
+usando carga completa para catálogo/existencias/precios/proveedores/tasas/anulaciones
+y ventana temporal con solape + reconciliación periódica para ventas y líneas.
+Las banderas `FUENTE_VENTAS` y `FUENTE_CATALOGO` (`dbisam` | `postgres`)
+permiten conmutar las lecturas y revertir sin tocar A2.

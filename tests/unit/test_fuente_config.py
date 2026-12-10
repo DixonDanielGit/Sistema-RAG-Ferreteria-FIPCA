@@ -1,0 +1,35 @@
+import pytest
+
+from app.config import Settings
+
+
+def _settings_base(**overrides) -> Settings:
+    datos = {
+        "database_url_rag": "postgresql://app:pass@localhost:5432/rag",
+        "database_url_usuarios": "postgresql://app:pass@localhost:5432/usr",
+        "jwt_secret": "x" * 40,
+    }
+    datos.update(overrides)
+    return Settings(**datos)
+
+
+def test_config_fuente_y_sync_valores_validos():
+    cfg = _settings_base(fuente_ventas="postgres", fuente_catalogo="dbisam")
+    cfg.validar()
+
+
+@pytest.mark.parametrize(
+    "campo,valor,mensaje",
+    [
+        ("fuente_ventas", "mysql", "FUENTE_VENTAS"),
+        ("fuente_catalogo", "sqlite", "FUENTE_CATALOGO"),
+        ("dbisam_sync_intervalo_minutos", 0, "DBISAM_SYNC_INTERVALO_MINUTOS"),
+        ("dbisam_sync_solape_dias", 1, "DBISAM_SYNC_SOLAPE_DIAS"),
+        ("dbisam_sync_recuperacion_dias", 5, "DBISAM_SYNC_RECUPERACION_DIAS"),
+        ("dbisam_sync_reconciliacion_horas", 0, "DBISAM_SYNC_RECONCILIACION_HORAS"),
+    ],
+)
+def test_config_fuente_y_sync_rechaza_valores_invalidos(campo, valor, mensaje):
+    cfg = _settings_base(**{campo: valor})
+    with pytest.raises(ValueError, match=mensaje):
+        cfg.validar()

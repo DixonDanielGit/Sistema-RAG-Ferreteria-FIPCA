@@ -1,0 +1,1566 @@
+"""Sincronizacion incremental y completa de tablas DBISAM hacia PostgreSQL."""
+
+from __future__ import annotations
+
+import datetime as dt
+import json
+import os
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Callable, Sequence
+from zoneinfo import ZoneInfo
+
+import psycopg2
+import psycopg2.extras
+
+from app.config import get_settings
+from app.services.dbisam_lector import FormatoDBISAMInvalido, leer_tabla_dbisam
+from app.services.dbisam_sync_normalizacion import (
+    normalizar_anulacion,
+    normalizar_categoria,
+    normalizar_deposito,
+    normalizar_existencia,
+    normalizar_precio,
+    normalizar_producto,
+    normalizar_producto_proveedor,
+    normalizar_proveedor,
+    normalizar_tasa,
+    normalizar_venta_cabecera,
+    normalizar_venta_linea,
+)
+from app.services.dbisam_sync_ventana import (
+    calcular_marca_agua,
+    calcular_ventana,
+    requiere_reconciliacion,
+    seleccionar_operaciones_ventana,
+)
+
+ZONA_HORARIA_VENTAS = ZoneInfo("America/Caracas")
+LOCK_NOMBRE = "ferreteria.dbisam_sync"
+MODOS_VALIDOS = frozenset({"auto", "incremental", "completa", "reconciliacion", "ventas", "catalogo"})
+CONJUNTOS_VALIDOS = frozenset(
+    {"anulaciones", "catalogo", "existencias", "precios", "proveedores", "tasas", "ventas"}
+)
+
+
+@dataclass
+class ResultadoConjunto:
+    tabla: str
+    resultado: str
+    filas_leidas: int = 0
+    filas_escritas: int = 0
+    filas_incidencia: int = 0
+    duracion_ms: int = 0
+    mensaje: str = ""
+
+
+@dataclass
+class ResultadoSincronizacion:
+    resultado: str
+    modo: str
+    ejecucion_id: int | None = None
+    dry_run: bool = False
+    mensaje: str = ""
+    conjuntos: dict[str, ResultadoConjunto] = field(default_factory=dict)
+
+    def a_dict(self) -> dict[str, Any]:
+        return {
+            "resultado": self.resultado,
+            "modo": self.modo,
+            "ejecucion_id": self.ejecucion_id,
+            "dry_run": self.dry_run,
+            "mensaje": self.mensaje,
+            "conjuntos": {
+                k: {
+                    "tabla": v.tabla,
+                    "resultado": v.resultado,
+                    "filas_leidas": v.filas_leidas,
+                    "filas_escritas": v.filas_escritas,
+                    "filas_incidencia": v.filas_incidencia,
+                    "duracion_ms": v.duracion_ms,
+                    "mensaje": v.mensaje,
+                }
+                for k, v in self.conjuntos.items()
+            },
+        }
+
+
+def _ahora_local() -> dt.datetime:
+    return dt.datetime.now(ZONA_HORARIA_VENTAS).replace(tzinfo=None)
+
+
+def _ahora_utc() -> dt.datetime:
+    return dt.datetime.now(dt.timezone.utc)
+
+
+def _resolver_archivo(base_dir: Path, *partes: str) -> Path | None:
+    actual = base_dir
+    for parte in partes:
+        candidato = actual / parte
+        if candidato.exists():
+            actual = candidato
+            continue
+        if not actual.is_dir():
+            return None
+        objetivo = parte.casefold()
+        encontrado = next(
+            (item for item in actual.iterdir() if item.name.casefold() == objetivo),
+            None,
+        )
+        if encontrado is None:
+            return None
+        actual = encontrado
+    return actual if actual.is_file() else None
+
+
+def _marca_archivo(ruta: Path) -> tuple[int, int, int, int, int]:
+    st = os.stat(ruta)
+    return (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+
+
+def _leer_tabla_estable(
+    ruta: Path | None,
+    campos: Sequence[str],
+    *,
+    opcional: bool = False,
+) -> tuple[str, list[dict[str, Any]]]:
+    """Lee una tabla DBISAM validando que la marca de archivo no cambie."""
+    if ruta is None or not ruta.is_file():
+        if opcional:
+            return "no_disponible", []
+        raise FileNotFoundError(f"No existe el archivo DBISAM requerido: {ruta}")
+
+    for intento in range(2):
+        marca_antes = _marca_archivo(ruta)
+        filas = leer_tabla_dbisam(ruta, campos)
+        marca_despues = _marca_archivo(ruta)
+        if marca_antes == marca_despues:
+            return "ok", filas
+        if intento == 0:
+            time.sleep(0.2)
+
+    return "inestable", filas
+
+
+def _deduplicar(
+    registros: list[dict[str, Any]],
+    clave_fn: Callable[[dict[str, Any]], Any],
+    tabla: str,
+    incidencias: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Conserva el ultimo registro por PK para evitar errores de ON CONFLICT en lotes."""
+    por_pk: dict[Any, dict[str, Any]] = {}
+    for reg in registros:
+        pk = clave_fn(reg)
+        if pk in por_pk:
+            incidencias.append(
+                {
+                    "tabla": tabla,
+                    "clave": str(pk),
+                    "motivo": "clave_duplicada",
+                    "datos": {},
+                }
+            )
+        por_pk[pk] = reg
+    return list(por_pk.values())
+
+
+def _ejecutar_lotes(
+    cur,
+    sql: str,
+    tuplas: list[tuple[Any, ...]],
+    template: str,
+    page_size: int,
+) -> int:
+    """Ejecuta execute_values en bloques de ``page_size`` y suma todas las filas afectadas."""
+    total = 0
+    for inicio in range(0, len(tuplas), page_size):
+        lote = tuplas[inicio : inicio + page_size]
+        psycopg2.extras.execute_values(
+            cur,
+            sql,
+            lote,
+            template=template,
+            page_size=page_size,
+        )
+        total += max(cur.rowcount, 0)
+    return total
+
+
+def _registrar_incidencias(
+    cur,
+    id_ejecucion: int | None,
+    incidencias: list[dict[str, Any]],
+    page_size: int,
+) -> None:
+    if not incidencias or id_ejecucion is None:
+        return
+    filas = [
+        (
+            id_ejecucion,
+            inc["tabla"],
+            inc.get("clave"),
+            inc["motivo"],
+            json.dumps(inc.get("datos") or {}, default=str, ensure_ascii=False),
+        )
+        for inc in incidencias
+    ]
+    psycopg2.extras.execute_values(
+        cur,
+        """
+        INSERT INTO dbisam_sync_incidencia (id_ejecucion, tabla, clave, motivo, datos)
+        VALUES %s
+        """,
+        filas,
+        template="(%s, %s, %s, %s, %s::jsonb)",
+        page_size=page_size,
+    )
+
+
+def _upsert_anulaciones(cur, filas: list[dict[str, Any]], reconciliar: bool, page_size: int) -> int:
+    escritas = 0
+    if filas:
+        tuplas = [(f["id_operacion"], f["tipo"]) for f in filas]
+        escritas += _ejecutar_lotes(
+            cur,
+            """
+            INSERT INTO dbisam_anulacion (id_operacion, tipo, presente_origen, actualizado_en)
+            VALUES %s
+            ON CONFLICT (id_operacion, tipo) DO UPDATE SET
+                presente_origen = TRUE,
+                actualizado_en = CURRENT_TIMESTAMP
+            WHERE dbisam_anulacion.presente_origen IS DISTINCT FROM TRUE
+            """,
+            tuplas,
+            "(%s, %s, TRUE, CURRENT_TIMESTAMP)",
+            page_size,
+        )
+
+    if reconciliar:
+        claves = [(f["id_operacion"], f["tipo"]) for f in filas]
+        if claves:
+            cur.execute(
+                """
+                UPDATE dbisam_anulacion a
+                   SET presente_origen = FALSE,
+                       actualizado_en = CURRENT_TIMESTAMP
+                 WHERE a.presente_origen
+                   AND NOT EXISTS (
+                       SELECT 1 FROM unnest(%s::integer[], %s::smallint[]) AS k(id_op, t)
+                        WHERE k.id_op = a.id_operacion AND k.t = a.tipo
+                   )
+                """,
+                ([c[0] for c in claves], [c[1] for c in claves]),
+            )
+        else:
+            cur.execute(
+                """
+                UPDATE dbisam_anulacion
+                   SET presente_origen = FALSE,
+                       actualizado_en = CURRENT_TIMESTAMP
+                 WHERE presente_origen
+                """
+            )
+        escritas += max(cur.rowcount, 0)
+    return escritas
+
+
+def _upsert_categorias(cur, filas: list[dict[str, Any]], reconciliar: bool, page_size: int) -> int:
+    escritas = 0
+    if filas:
+        tuplas = [(f["codigo"], f["descripcion"], f["estado"]) for f in filas]
+        escritas += _ejecutar_lotes(
+            cur,
+            """
+            INSERT INTO dbisam_categoria (codigo, descripcion, estado, presente_origen, actualizado_en)
+            VALUES %s
+            ON CONFLICT (codigo) DO UPDATE SET
+                descripcion = EXCLUDED.descripcion,
+                estado = EXCLUDED.estado,
+                presente_origen = TRUE,
+                actualizado_en = CURRENT_TIMESTAMP
+            WHERE (dbisam_categoria.descripcion, dbisam_categoria.estado, dbisam_categoria.presente_origen)
+                  IS DISTINCT FROM (EXCLUDED.descripcion, EXCLUDED.estado, TRUE)
+            """,
+            tuplas,
+            "(%s, %s, %s, TRUE, CURRENT_TIMESTAMP)",
+            page_size,
+        )
+    if reconciliar:
+        codigos = [f["codigo"] for f in filas]
+        cur.execute(
+            """
+            UPDATE dbisam_categoria
+               SET presente_origen = FALSE, actualizado_en = CURRENT_TIMESTAMP
+             WHERE presente_origen AND NOT (codigo = ANY(%s))
+            """,
+            (codigos,),
+        )
+        escritas += max(cur.rowcount, 0)
+    return escritas
+
+
+def _upsert_productos(cur, filas: list[dict[str, Any]], reconciliar: bool, page_size: int) -> int:
+    escritas = 0
+    if filas:
+        tuplas = [
+            (f["codigo"], f["descripcion"], f["categoria_codigo"], f["marca"], f["estado"])
+            for f in filas
+        ]
+        escritas += _ejecutar_lotes(
+            cur,
+            """
+            INSERT INTO dbisam_producto (codigo, descripcion, categoria_codigo, marca, estado, presente_origen, actualizado_en)
+            VALUES %s
+            ON CONFLICT (codigo) DO UPDATE SET
+                descripcion = EXCLUDED.descripcion,
+                categoria_codigo = EXCLUDED.categoria_codigo,
+                marca = EXCLUDED.marca,
+                estado = EXCLUDED.estado,
+                presente_origen = TRUE,
+                actualizado_en = CURRENT_TIMESTAMP
+            WHERE (dbisam_producto.descripcion, dbisam_producto.categoria_codigo, dbisam_producto.marca, dbisam_producto.estado, dbisam_producto.presente_origen)
+                  IS DISTINCT FROM (EXCLUDED.descripcion, EXCLUDED.categoria_codigo, EXCLUDED.marca, EXCLUDED.estado, TRUE)
+            """,
+            tuplas,
+            "(%s, %s, %s, %s, %s, TRUE, CURRENT_TIMESTAMP)",
+            page_size,
+        )
+    if reconciliar:
+        codigos = [f["codigo"] for f in filas]
+        cur.execute(
+            """
+            UPDATE dbisam_producto
+               SET presente_origen = FALSE, actualizado_en = CURRENT_TIMESTAMP
+             WHERE presente_origen AND NOT (codigo = ANY(%s))
+            """,
+            (codigos,),
+        )
+        escritas += max(cur.rowcount, 0)
+    return escritas
+
+
+def _upsert_depositos(cur, filas: list[dict[str, Any]], reconciliar: bool, page_size: int) -> int:
+    escritas = 0
+    if filas:
+        tuplas = [(f["codigo"], f["descripcion"], f["estado"]) for f in filas]
+        psycopg2.extras.execute_values(
+            cur,
+            """
+            INSERT INTO dbisam_deposito (codigo, descripcion, estado, presente_origen, actualizado_en)
+            VALUES %s
+            ON CONFLICT (codigo) DO UPDATE SET
+                descripcion = EXCLUDED.descripcion,
+                estado = EXCLUDED.estado,
+                presente_origen = TRUE,
+                actualizado_en = CURRENT_TIMESTAMP
+            WHERE (dbisam_deposito.descripcion, dbisam_deposito.estado, dbisam_deposito.presente_origen)
+                  IS DISTINCT FROM (EXCLUDED.descripcion, EXCLUDED.estado, TRUE)
+            """,
+            tuplas,
+            template="(%s, %s, %s, TRUE, CURRENT_TIMESTAMP)",
+            page_size=page_size,
+        )
+        escritas += max(cur.rowcount, 0)
+    if reconciliar:
+        codigos = [f["codigo"] for f in filas]
+        cur.execute(
+            """
+            UPDATE dbisam_deposito
+               SET presente_origen = FALSE, actualizado_en = CURRENT_TIMESTAMP
+             WHERE presente_origen AND NOT (codigo = ANY(%s::integer[]))
+            """,
+            (codigos,),
+        )
+        escritas += max(cur.rowcount, 0)
+    return escritas
+
+
+def _upsert_existencias(cur, filas: list[dict[str, Any]], reconciliar: bool, page_size: int) -> int:
+    escritas = 0
+    if filas:
+        tuplas = [
+            (f["codigo"], f["deposito"], f["lote"], f["existencia"], f["tipo"], f["estado"], f["visible"])
+            for f in filas
+        ]
+        escritas += _ejecutar_lotes(
+            cur,
+            """
+            INSERT INTO dbisam_existencia (codigo, deposito, lote, existencia, tipo, estado, visible, presente_origen, actualizado_en)
+            VALUES %s
+            ON CONFLICT (codigo, deposito, lote) DO UPDATE SET
+                existencia = EXCLUDED.existencia,
+                tipo = EXCLUDED.tipo,
+                estado = EXCLUDED.estado,
+                visible = EXCLUDED.visible,
+                presente_origen = TRUE,
+                actualizado_en = CURRENT_TIMESTAMP
+            WHERE (dbisam_existencia.existencia, dbisam_existencia.tipo, dbisam_existencia.estado, dbisam_existencia.visible, dbisam_existencia.presente_origen)
+                  IS DISTINCT FROM (EXCLUDED.existencia, EXCLUDED.tipo, EXCLUDED.estado, EXCLUDED.visible, TRUE)
+            """,
+            tuplas,
+            "(%s, %s, %s, %s, %s, %s, %s, TRUE, CURRENT_TIMESTAMP)",
+            page_size,
+        )
+    if reconciliar:
+        if filas:
+            cur.execute(
+                """
+                UPDATE dbisam_existencia e
+                   SET presente_origen = FALSE, actualizado_en = CURRENT_TIMESTAMP
+                 WHERE e.presente_origen
+                   AND NOT EXISTS (
+                       SELECT 1 FROM unnest(%s::varchar[], %s::integer[], %s::varchar[]) AS k(c, d, l)
+                        WHERE k.c = e.codigo AND k.d = e.deposito AND k.l = e.lote
+                   )
+                """,
+                ([f["codigo"] for f in filas], [f["deposito"] for f in filas], [f["lote"] for f in filas]),
+            )
+        else:
+            cur.execute(
+                """
+                UPDATE dbisam_existencia
+                   SET presente_origen = FALSE, actualizado_en = CURRENT_TIMESTAMP
+                 WHERE presente_origen
+                """
+            )
+        escritas += max(cur.rowcount, 0)
+    return escritas
+
+
+def _upsert_precios(cur, filas: list[dict[str, Any]], reconciliar: bool, page_size: int) -> int:
+    escritas = 0
+    if filas:
+        tuplas = [
+            (
+                f["codigo"],
+                f["costo_actual_ext"],
+                f["p01_sin_impuesto"],
+                f["p01_total"],
+                f["p01_total_ext"],
+                f["iva_activo"],
+                f["iva_exento"],
+                f["iva_monto"],
+            )
+            for f in filas
+        ]
+        escritas += _ejecutar_lotes(
+            cur,
+            """
+            INSERT INTO dbisam_precio (
+                codigo, costo_actual_ext, p01_sin_impuesto, p01_total, p01_total_ext,
+                iva_activo, iva_exento, iva_monto, presente_origen, actualizado_en
+            )
+            VALUES %s
+            ON CONFLICT (codigo) DO UPDATE SET
+                costo_actual_ext = EXCLUDED.costo_actual_ext,
+                p01_sin_impuesto = EXCLUDED.p01_sin_impuesto,
+                p01_total = EXCLUDED.p01_total,
+                p01_total_ext = EXCLUDED.p01_total_ext,
+                iva_activo = EXCLUDED.iva_activo,
+                iva_exento = EXCLUDED.iva_exento,
+                iva_monto = EXCLUDED.iva_monto,
+                presente_origen = TRUE,
+                actualizado_en = CURRENT_TIMESTAMP
+            WHERE (
+                dbisam_precio.costo_actual_ext, dbisam_precio.p01_sin_impuesto,
+                dbisam_precio.p01_total, dbisam_precio.p01_total_ext,
+                dbisam_precio.iva_activo, dbisam_precio.iva_exento,
+                dbisam_precio.iva_monto, dbisam_precio.presente_origen
+            ) IS DISTINCT FROM (
+                EXCLUDED.costo_actual_ext, EXCLUDED.p01_sin_impuesto,
+                EXCLUDED.p01_total, EXCLUDED.p01_total_ext,
+                EXCLUDED.iva_activo, EXCLUDED.iva_exento,
+                EXCLUDED.iva_monto, TRUE
+            )
+            """,
+            tuplas,
+            "(%s, %s, %s, %s, %s, %s, %s, %s, TRUE, CURRENT_TIMESTAMP)",
+            page_size,
+        )
+    if reconciliar:
+        codigos = [f["codigo"] for f in filas]
+        cur.execute(
+            """
+            UPDATE dbisam_precio
+               SET presente_origen = FALSE, actualizado_en = CURRENT_TIMESTAMP
+             WHERE presente_origen AND NOT (codigo = ANY(%s))
+            """,
+            (codigos,),
+        )
+        escritas += max(cur.rowcount, 0)
+    return escritas
+
+
+def _upsert_proveedores(
+    cur,
+    provs: list[dict[str, Any]],
+    rels: list[dict[str, Any]],
+    reconciliar: bool,
+    page_size: int,
+) -> int:
+    escritas = 0
+    if provs:
+        tuplas = [
+            (f["codigo"], f["descripcion"], f["telefono"], f["email"], f["contacto"], f["rif"], f["estado"])
+            for f in provs
+        ]
+        psycopg2.extras.execute_values(
+            cur,
+            """
+            INSERT INTO dbisam_proveedor (codigo, descripcion, telefono, email, contacto, rif, estado, presente_origen, actualizado_en)
+            VALUES %s
+            ON CONFLICT (codigo) DO UPDATE SET
+                descripcion = EXCLUDED.descripcion,
+                telefono = EXCLUDED.telefono,
+                email = EXCLUDED.email,
+                contacto = EXCLUDED.contacto,
+                rif = EXCLUDED.rif,
+                estado = EXCLUDED.estado,
+                presente_origen = TRUE,
+                actualizado_en = CURRENT_TIMESTAMP
+            WHERE (
+                dbisam_proveedor.descripcion, dbisam_proveedor.telefono, dbisam_proveedor.email,
+                dbisam_proveedor.contacto, dbisam_proveedor.rif, dbisam_proveedor.estado,
+                dbisam_proveedor.presente_origen
+            ) IS DISTINCT FROM (
+                EXCLUDED.descripcion, EXCLUDED.telefono, EXCLUDED.email,
+                EXCLUDED.contacto, EXCLUDED.rif, EXCLUDED.estado, TRUE
+            )
+            """,
+            tuplas,
+            template="(%s, %s, %s, %s, %s, %s, %s, TRUE, CURRENT_TIMESTAMP)",
+            page_size=page_size,
+        )
+        escritas += max(cur.rowcount, 0)
+
+    if rels:
+        tuplas_rel = [(r["codigo_producto"], r["codigo_proveedor"]) for r in rels]
+        escritas += _ejecutar_lotes(
+            cur,
+            """
+            INSERT INTO dbisam_producto_proveedor (codigo_producto, codigo_proveedor, presente_origen, actualizado_en)
+            VALUES %s
+            ON CONFLICT (codigo_producto, codigo_proveedor) DO UPDATE SET
+                presente_origen = TRUE,
+                actualizado_en = CURRENT_TIMESTAMP
+            WHERE dbisam_producto_proveedor.presente_origen IS DISTINCT FROM TRUE
+            """,
+            tuplas_rel,
+            "(%s, %s, TRUE, CURRENT_TIMESTAMP)",
+            page_size,
+        )
+
+    if reconciliar:
+        codigos_p = [f["codigo"] for f in provs]
+        cur.execute(
+            """
+            UPDATE dbisam_proveedor
+               SET presente_origen = FALSE, actualizado_en = CURRENT_TIMESTAMP
+             WHERE presente_origen AND NOT (codigo = ANY(%s))
+            """,
+            (codigos_p,),
+        )
+        escritas += max(cur.rowcount, 0)
+
+        if rels:
+            cur.execute(
+                """
+                UPDATE dbisam_producto_proveedor pp
+                   SET presente_origen = FALSE, actualizado_en = CURRENT_TIMESTAMP
+                 WHERE pp.presente_origen
+                   AND NOT EXISTS (
+                       SELECT 1 FROM unnest(%s::varchar[], %s::varchar[]) AS k(cp, cpr)
+                        WHERE k.cp = pp.codigo_producto AND k.cpr = pp.codigo_proveedor
+                   )
+                """,
+                ([r["codigo_producto"] for r in rels], [r["codigo_proveedor"] for r in rels]),
+            )
+        else:
+            cur.execute(
+                """
+                UPDATE dbisam_producto_proveedor
+                   SET presente_origen = FALSE, actualizado_en = CURRENT_TIMESTAMP
+                 WHERE presente_origen
+                """
+            )
+        escritas += max(cur.rowcount, 0)
+    return escritas
+
+
+def _upsert_tasas(cur, filas: list[dict[str, Any]], reconciliar: bool, page_size: int) -> int:
+    escritas = 0
+    if filas:
+        tuplas = [(f["codigo"], f["descripcion"], f["factor"], f["estado"]) for f in filas]
+        psycopg2.extras.execute_values(
+            cur,
+            """
+            INSERT INTO dbisam_tasa (codigo, descripcion, factor, estado, presente_origen, actualizado_en)
+            VALUES %s
+            ON CONFLICT (codigo) DO UPDATE SET
+                descripcion = EXCLUDED.descripcion,
+                factor = EXCLUDED.factor,
+                estado = EXCLUDED.estado,
+                presente_origen = TRUE,
+                actualizado_en = CURRENT_TIMESTAMP
+            WHERE (dbisam_tasa.descripcion, dbisam_tasa.factor, dbisam_tasa.estado, dbisam_tasa.presente_origen)
+                  IS DISTINCT FROM (EXCLUDED.descripcion, EXCLUDED.factor, EXCLUDED.estado, TRUE)
+            """,
+            tuplas,
+            template="(%s, %s, %s, %s, TRUE, CURRENT_TIMESTAMP)",
+            page_size=page_size,
+        )
+        escritas += max(cur.rowcount, 0)
+    if reconciliar:
+        codigos = [f["codigo"] for f in filas]
+        cur.execute(
+            """
+            UPDATE dbisam_tasa
+               SET presente_origen = FALSE, actualizado_en = CURRENT_TIMESTAMP
+             WHERE presente_origen AND NOT (codigo = ANY(%s::integer[]))
+            """,
+            (codigos,),
+        )
+        escritas += max(cur.rowcount, 0)
+    return escritas
+
+
+def _upsert_ventas(
+    cur,
+    cabeceras: list[dict[str, Any]],
+    lineas: list[dict[str, Any]],
+    *,
+    reconciliar: bool,
+    page_size: int,
+    incidencias: list[dict[str, Any]],
+) -> int:
+    escritas = 0
+    if cabeceras:
+        tuplas_cab = [
+            (
+                c["id_operacion"],
+                c["tipo"],
+                c["documento"],
+                c["estado"],
+                c["visible"],
+                c["total_neto"],
+                c["factor_referencia"],
+                c["fecha_emision"],
+                c["hora_emision"],
+                c["emitida_en"],
+                c["fecha_factura"],
+                c["deposito_origen"],
+            )
+            for c in cabeceras
+        ]
+        escritas += _ejecutar_lotes(
+            cur,
+            """
+            INSERT INTO dbisam_venta (
+                id_operacion, tipo, documento, estado, visible, total_neto,
+                factor_referencia, fecha_emision, hora_emision, emitida_en,
+                fecha_factura, deposito_origen, presente_origen, actualizado_en
+            )
+            VALUES %s
+            ON CONFLICT (id_operacion, tipo) DO UPDATE SET
+                documento = EXCLUDED.documento,
+                estado = EXCLUDED.estado,
+                visible = EXCLUDED.visible,
+                total_neto = EXCLUDED.total_neto,
+                factor_referencia = EXCLUDED.factor_referencia,
+                fecha_emision = EXCLUDED.fecha_emision,
+                hora_emision = EXCLUDED.hora_emision,
+                emitida_en = EXCLUDED.emitida_en,
+                fecha_factura = EXCLUDED.fecha_factura,
+                deposito_origen = EXCLUDED.deposito_origen,
+                presente_origen = TRUE,
+                actualizado_en = CURRENT_TIMESTAMP
+            WHERE (
+                dbisam_venta.documento, dbisam_venta.estado, dbisam_venta.visible,
+                dbisam_venta.total_neto, dbisam_venta.factor_referencia,
+                dbisam_venta.fecha_emision, dbisam_venta.hora_emision,
+                dbisam_venta.emitida_en, dbisam_venta.fecha_factura,
+                dbisam_venta.deposito_origen, dbisam_venta.presente_origen
+            ) IS DISTINCT FROM (
+                EXCLUDED.documento, EXCLUDED.estado, EXCLUDED.visible,
+                EXCLUDED.total_neto, EXCLUDED.factor_referencia,
+                EXCLUDED.fecha_emision, EXCLUDED.hora_emision,
+                EXCLUDED.emitida_en, EXCLUDED.fecha_factura,
+                EXCLUDED.deposito_origen, TRUE
+            )
+            """,
+            tuplas_cab,
+            "(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, TRUE, CURRENT_TIMESTAMP)",
+            page_size,
+        )
+
+    if lineas:
+        tuplas_lin = [
+            (
+                l["id_linea"],
+                l["id_operacion"],
+                l["linea"],
+                l["documento"],
+                l["tipo_operacion"],
+                l["estado"],
+                l["visible"],
+                l["codigo"],
+                l["cantidad"],
+                l["fecha_operacion"],
+                l["precio_con_descuento"],
+                l["precio_sin_descuento"],
+                l["costo_actual_ext"],
+            )
+            for l in lineas
+        ]
+        escritas += _ejecutar_lotes(
+            cur,
+            """
+            INSERT INTO dbisam_venta_linea (
+                id_linea, id_operacion, linea, documento, tipo_operacion,
+                estado, visible, codigo, cantidad, fecha_operacion,
+                precio_con_descuento, precio_sin_descuento, costo_actual_ext,
+                presente_origen, actualizado_en
+            )
+            VALUES %s
+            ON CONFLICT (id_linea) DO UPDATE SET
+                id_operacion = EXCLUDED.id_operacion,
+                linea = EXCLUDED.linea,
+                documento = EXCLUDED.documento,
+                tipo_operacion = EXCLUDED.tipo_operacion,
+                estado = EXCLUDED.estado,
+                visible = EXCLUDED.visible,
+                codigo = EXCLUDED.codigo,
+                cantidad = EXCLUDED.cantidad,
+                fecha_operacion = EXCLUDED.fecha_operacion,
+                precio_con_descuento = EXCLUDED.precio_con_descuento,
+                precio_sin_descuento = EXCLUDED.precio_sin_descuento,
+                costo_actual_ext = EXCLUDED.costo_actual_ext,
+                presente_origen = TRUE,
+                actualizado_en = CURRENT_TIMESTAMP
+            WHERE (
+                dbisam_venta_linea.id_operacion, dbisam_venta_linea.linea,
+                dbisam_venta_linea.documento, dbisam_venta_linea.tipo_operacion,
+                dbisam_venta_linea.estado, dbisam_venta_linea.visible,
+                dbisam_venta_linea.codigo, dbisam_venta_linea.cantidad,
+                dbisam_venta_linea.fecha_operacion, dbisam_venta_linea.precio_con_descuento,
+                dbisam_venta_linea.precio_sin_descuento, dbisam_venta_linea.costo_actual_ext,
+                dbisam_venta_linea.presente_origen
+            ) IS DISTINCT FROM (
+                EXCLUDED.id_operacion, EXCLUDED.linea,
+                EXCLUDED.documento, EXCLUDED.tipo_operacion,
+                EXCLUDED.estado, EXCLUDED.visible,
+                EXCLUDED.codigo, EXCLUDED.cantidad,
+                EXCLUDED.fecha_operacion, EXCLUDED.precio_con_descuento,
+                EXCLUDED.precio_sin_descuento, EXCLUDED.costo_actual_ext, TRUE
+            )
+            """,
+            tuplas_lin,
+            "(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, TRUE, CURRENT_TIMESTAMP)",
+            page_size,
+        )
+
+    if reconciliar:
+        if cabeceras:
+            cur.execute(
+                """
+                UPDATE dbisam_venta v
+                   SET presente_origen = FALSE, actualizado_en = CURRENT_TIMESTAMP
+                 WHERE v.presente_origen
+                   AND NOT EXISTS (
+                       SELECT 1 FROM unnest(%s::integer[], %s::smallint[]) AS k(id_op, t)
+                        WHERE k.id_op = v.id_operacion AND k.t = v.tipo
+                   )
+                """,
+                ([c["id_operacion"] for c in cabeceras], [c["tipo"] for c in cabeceras]),
+            )
+        else:
+            cur.execute(
+                """
+                UPDATE dbisam_venta
+                   SET presente_origen = FALSE, actualizado_en = CURRENT_TIMESTAMP
+                 WHERE presente_origen
+                """
+            )
+        escritas += max(cur.rowcount, 0)
+
+        if lineas:
+            cur.execute(
+                """
+                UPDATE dbisam_venta_linea l
+                   SET presente_origen = FALSE, actualizado_en = CURRENT_TIMESTAMP
+                 WHERE l.presente_origen
+                   AND NOT (l.id_linea = ANY(%s::bigint[]))
+                """,
+                ([l["id_linea"] for l in lineas],),
+            )
+        else:
+            cur.execute(
+                """
+                UPDATE dbisam_venta_linea
+                   SET presente_origen = FALSE, actualizado_en = CURRENT_TIMESTAMP
+                 WHERE presente_origen
+                """
+            )
+        escritas += max(cur.rowcount, 0)
+
+    afectadas = {(c["id_operacion"], c["tipo"]) for c in cabeceras} | {
+        (l["id_operacion"], l["tipo_operacion"]) for l in lineas
+    }
+    if afectadas:
+        ids_af = [p[0] for p in afectadas]
+        tipos_af = [p[1] for p in afectadas]
+        cur.execute(
+            """
+            WITH afectadas AS (
+                SELECT id_op, t FROM unnest(%s::integer[], %s::smallint[]) AS a(id_op, t)
+            ),
+            fechas AS (
+                SELECT l.id_operacion,
+                       l.tipo_operacion,
+                       MIN(l.fecha_operacion) AS minima,
+                       COUNT(DISTINCT l.fecha_operacion) AS distintas,
+                       COUNT(*) FILTER (WHERE l.fecha_operacion IS NULL) AS nulas
+                  FROM dbisam_venta_linea l
+                  JOIN afectadas a
+                    ON a.id_op = l.id_operacion AND a.t = l.tipo_operacion
+                 WHERE l.presente_origen
+                   AND l.estado = 1
+                 GROUP BY l.id_operacion, l.tipo_operacion
+            ),
+            actualizadas AS (
+                UPDATE dbisam_venta v
+                   SET fecha_operacion = CASE
+                           WHEN f.distintas = 1 AND f.nulas = 0 THEN f.minima
+                           ELSE NULL
+                       END,
+                       actualizado_en = CURRENT_TIMESTAMP
+                  FROM fechas f
+                 WHERE v.id_operacion = f.id_operacion
+                   AND v.tipo = f.tipo_operacion
+                   AND v.fecha_operacion IS DISTINCT FROM (
+                       CASE WHEN f.distintas = 1 AND f.nulas = 0 THEN f.minima ELSE NULL END
+                   )
+                RETURNING v.id_operacion, v.tipo, f.distintas, f.nulas
+            )
+            SELECT id_operacion, tipo, distintas, nulas FROM actualizadas
+             WHERE distintas > 1 OR nulas > 0
+            """,
+            (ids_af, tipos_af),
+        )
+        for id_op, tipo_op, distintas, nulas in cur.fetchall():
+            incidencias.append(
+                {
+                    "tabla": "dbisam_venta",
+                    "clave": f"{id_op}:{tipo_op}",
+                    "motivo": "fechas_distintas",
+                    "datos": {"distintas": distintas, "nulas": nulas},
+                }
+            )
+
+        # Operaciones sin lineas vigentes quedan con fecha_operacion = NULL
+        cur.execute(
+            """
+            UPDATE dbisam_venta v
+               SET fecha_operacion = NULL,
+                   actualizado_en = CURRENT_TIMESTAMP
+             FROM unnest(%s::integer[], %s::smallint[]) AS a(id_op, t)
+            WHERE v.id_operacion = a.id_op
+              AND v.tipo = a.t
+              AND v.fecha_operacion IS NOT NULL
+              AND NOT EXISTS (
+                  SELECT 1 FROM dbisam_venta_linea l
+                   WHERE l.id_operacion = v.id_operacion
+                     AND l.tipo_operacion = v.tipo
+                     AND l.presente_origen
+                     AND l.estado = 1
+              )
+            """,
+            (ids_af, tipos_af),
+        )
+    return escritas
+
+
+def _guardar_estado_conjunto(
+    cur,
+    conjunto: ResultadoConjunto,
+    *,
+    modo: str,
+    marca_agua: dt.datetime | None = None,
+    reconciliado: bool = False,
+    avanzar_marca: bool = True,
+) -> None:
+    cur.execute(
+        """
+        INSERT INTO dbisam_sync_estado (
+            tabla, marca_agua, ultima_carga, ultima_reconciliacion,
+            ultimo_modo, ultimo_resultado, filas_leidas, filas_escritas,
+            filas_incidencia, duracion_ms, mensaje, actualizado_en
+        )
+        VALUES (
+            %s, %s,
+            CASE WHEN %s IN ('ok', 'parcial') THEN CURRENT_TIMESTAMP ELSE NULL END,
+            CASE WHEN %s AND %s = 'ok' THEN CURRENT_TIMESTAMP ELSE NULL END,
+            %s, %s, %s, %s, %s, %s, %s, CURRENT_TIMESTAMP
+        )
+        ON CONFLICT (tabla) DO UPDATE SET
+            marca_agua = CASE
+                WHEN %s AND EXCLUDED.marca_agua IS NOT NULL THEN EXCLUDED.marca_agua
+                ELSE dbisam_sync_estado.marca_agua
+            END,
+            ultima_carga = CASE
+                WHEN EXCLUDED.ultimo_resultado IN ('ok', 'parcial') THEN CURRENT_TIMESTAMP
+                ELSE dbisam_sync_estado.ultima_carga
+            END,
+            ultima_reconciliacion = CASE
+                WHEN %s AND EXCLUDED.ultimo_resultado = 'ok' THEN CURRENT_TIMESTAMP
+                ELSE dbisam_sync_estado.ultima_reconciliacion
+            END,
+            ultimo_modo = EXCLUDED.ultimo_modo,
+            ultimo_resultado = EXCLUDED.ultimo_resultado,
+            filas_leidas = EXCLUDED.filas_leidas,
+            filas_escritas = EXCLUDED.filas_escritas,
+            filas_incidencia = EXCLUDED.filas_incidencia,
+            duracion_ms = EXCLUDED.duracion_ms,
+            mensaje = EXCLUDED.mensaje,
+            actualizado_en = CURRENT_TIMESTAMP
+        """,
+        (
+            conjunto.tabla,
+            marca_agua if avanzar_marca else None,
+            conjunto.resultado,
+            reconciliado,
+            conjunto.resultado,
+            modo,
+            conjunto.resultado,
+            conjunto.filas_leidas,
+            conjunto.filas_escritas,
+            conjunto.filas_incidencia,
+            conjunto.duracion_ms,
+            conjunto.mensaje,
+            avanzar_marca,
+            reconciliado,
+        ),
+    )
+
+
+def sincronizar(
+    *,
+    modo: str = "auto",
+    desde: dt.date | None = None,
+    hasta: dt.date | None = None,
+    dry_run: bool = False,
+    tabla: str | None = None,
+    ruta_datos: Path | None = None,
+    dsn_rag: str | None = None,
+) -> ResultadoSincronizacion:
+    """Ejecuta una corrida de sincronizacion DBISAM -> PostgreSQL."""
+    if modo not in MODOS_VALIDOS:
+        raise ValueError(f"Modo invalido: {modo}")
+    if tabla is not None and tabla not in CONJUNTOS_VALIDOS:
+        raise ValueError(f"Tabla invalida: {tabla}")
+
+    settings = get_settings()
+    carpeta = Path(ruta_datos) if ruta_datos is not None else settings.dbisam_data_path
+    if not carpeta.is_dir():
+        return ResultadoSincronizacion(
+            resultado="error",
+            modo=modo,
+            dry_run=dry_run,
+            mensaje=f"La ruta DBISAM no esta disponible: {carpeta}",
+        )
+
+    dsn = (dsn_rag or settings.database_url_rag).strip()
+    if not dsn:
+        return ResultadoSincronizacion(
+            resultado="error",
+            modo=modo,
+            dry_run=dry_run,
+            mensaje="Falta DATABASE_URL_RAG para ejecutar la sincronizacion.",
+        )
+
+    if tabla is not None:
+        objetivos = [tabla]
+    elif modo == "ventas":
+        objetivos = ["anulaciones", "ventas"]
+    elif modo == "catalogo":
+        objetivos = ["catalogo", "existencias", "precios", "proveedores", "tasas"]
+    else:
+        objetivos = ["anulaciones", "catalogo", "existencias", "precios", "proveedores", "tasas", "ventas"]
+
+    page_size = settings.dbisam_sync_lote
+    con = psycopg2.connect(dsn, connect_timeout=10)
+    lock_tomado = False
+    id_ejecucion: int | None = None
+    res = ResultadoSincronizacion(resultado="ok", modo=modo, dry_run=dry_run)
+
+    try:
+        con.autocommit = True
+        with con.cursor() as cur:
+            cur.execute("SET statement_timeout = '10min'")
+            cur.execute("SET idle_in_transaction_session_timeout = '15min'")
+            cur.execute("SELECT pg_try_advisory_lock(hashtext(%s))", (LOCK_NOMBRE,))
+            lock_tomado = bool(cur.fetchone()[0])
+            if not lock_tomado:
+                return ResultadoSincronizacion(
+                    resultado="en_curso",
+                    modo=modo,
+                    dry_run=dry_run,
+                    mensaje="Ya hay una sincronizacion en curso.",
+                )
+
+            if not dry_run:
+                cur.execute(
+                    """
+                    UPDATE dbisam_sync_ejecucion
+                       SET resultado = 'error',
+                           fin = CURRENT_TIMESTAMP,
+                           mensaje = 'Ejecucion interrumpida por tiempo excedido'
+                     WHERE resultado = 'en_curso'
+                       AND inicio < CURRENT_TIMESTAMP - INTERVAL '1 hour'
+                    """
+                )
+                desde_ts = dt.datetime.combine(desde, dt.time.min) if desde else None
+                hasta_ts = dt.datetime.combine(hasta, dt.time.max) if hasta else None
+                cur.execute(
+                    """
+                    INSERT INTO dbisam_sync_ejecucion (modo, tabla, desde, hasta, resultado)
+                    VALUES (%s, %s, %s, %s, 'en_curso')
+                    RETURNING id_ejecucion
+                    """,
+                    (modo, tabla, desde_ts, hasta_ts),
+                )
+                id_ejecucion = int(cur.fetchone()[0])
+                res.ejecucion_id = id_ejecucion
+
+        con.autocommit = False
+        codigos_catalogo_leidos: set[str] | None = None
+        claves_cabeceras_leidas: set[tuple[int, int]] | None = None
+
+        # Anulaciones
+        if "anulaciones" in objetivos:
+            t0 = time.monotonic()
+            inc_anul: list[dict[str, Any]] = []
+            try:
+                ruta_anul = _resolver_archivo(carpeta, "Anulaciones", "SOperacionInv.dat")
+                estado_arch, crudas = _leer_tabla_estable(
+                    ruta_anul, ("FTI_AUTOINCREMENT", "FTI_TIPO"), opcional=True
+                )
+                if estado_arch == "no_disponible":
+                    conj = ResultadoConjunto("anulaciones", "no_disponible", mensaje="Archivo ausente")
+                else:
+                    norm = []
+                    for f in crudas:
+                        r, incs = normalizar_anulacion(f)
+                        inc_anul.extend(incs)
+                        if r is not None:
+                            norm.append(r)
+                    norm = _deduplicar(norm, lambda r: (r["id_operacion"], r["tipo"]), "dbisam_anulacion", inc_anul)
+                    estable = estado_arch == "ok"
+                    escritas = 0
+                    if not dry_run:
+                        with con.cursor() as cur:
+                            escritas = _upsert_anulaciones(cur, norm, estable, page_size)
+                            _registrar_incidencias(cur, id_ejecucion, inc_anul, page_size)
+                    conj = ResultadoConjunto(
+                        "anulaciones",
+                        "ok" if estable else "parcial",
+                        len(crudas),
+                        escritas,
+                        len(inc_anul),
+                        int((time.monotonic() - t0) * 1000),
+                    )
+                    if not dry_run:
+                        with con.cursor() as cur:
+                            _guardar_estado_conjunto(cur, conj, modo=modo, reconciliado=estable, avanzar_marca=False)
+                        con.commit()
+            except (OSError, FormatoDBISAMInvalido, psycopg2.Error) as exc:
+                con.rollback()
+                conj = ResultadoConjunto("anulaciones", "error", duracion_ms=int((time.monotonic() - t0) * 1000), mensaje=str(exc))
+            res.conjuntos["anulaciones"] = conj
+
+        # Catalogo (categorias, productos, depositos)
+        if "catalogo" in objetivos:
+            t0 = time.monotonic()
+            inc_cat: list[dict[str, Any]] = []
+            try:
+                ruta_cat = _resolver_archivo(carpeta, "Scategoria.dat")
+                ruta_prod = _resolver_archivo(carpeta, "Sinventario.dat")
+                ruta_dep = _resolver_archivo(carpeta, "Sdepositos.dat")
+                est_c, cr_c = _leer_tabla_estable(ruta_cat, ("FD_CODIGO", "FD_DESCRIPCION", "FD_STATUS"))
+                est_p, cr_p = _leer_tabla_estable(ruta_prod, ("FI_CODIGO", "FI_DESCRIPCION", "FI_CATEGORIA", "FI_MARCA", "FI_STATUS"))
+                est_d, cr_d = _leer_tabla_estable(ruta_dep, ("FDP_CODIGO", "FDP_DESCRIPCION", "FDP_STATUS"))
+
+                cats = []
+                for f in cr_c:
+                    r, incs = normalizar_categoria(f)
+                    inc_cat.extend(incs)
+                    if r is not None:
+                        cats.append(r)
+                cats = _deduplicar(cats, lambda r: r["codigo"], "dbisam_categoria", inc_cat)
+
+                prods = []
+                for f in cr_p:
+                    r, incs = normalizar_producto(f)
+                    inc_cat.extend(incs)
+                    if r is not None:
+                        prods.append(r)
+                prods = _deduplicar(prods, lambda r: r["codigo"], "dbisam_producto", inc_cat)
+                codigos_catalogo_leidos = {p["codigo"] for p in prods}
+
+                deps = []
+                for f in cr_d:
+                    r, incs = normalizar_deposito(f)
+                    inc_cat.extend(incs)
+                    if r is not None:
+                        deps.append(r)
+                deps = _deduplicar(deps, lambda r: r["codigo"], "dbisam_deposito", inc_cat)
+
+                estable = est_c == "ok" and est_p == "ok" and est_d == "ok"
+                escritas = 0
+                if not dry_run:
+                    with con.cursor() as cur:
+                        escritas += _upsert_categorias(cur, cats, est_c == "ok", page_size)
+                        escritas += _upsert_productos(cur, prods, est_p == "ok", page_size)
+                        escritas += _upsert_depositos(cur, deps, est_d == "ok", page_size)
+                        _registrar_incidencias(cur, id_ejecucion, inc_cat, page_size)
+                conj = ResultadoConjunto(
+                    "catalogo",
+                    "ok" if estable else "parcial",
+                    len(cr_c) + len(cr_p) + len(cr_d),
+                    escritas,
+                    len(inc_cat),
+                    int((time.monotonic() - t0) * 1000),
+                )
+                if not dry_run:
+                    with con.cursor() as cur:
+                        _guardar_estado_conjunto(cur, conj, modo=modo, reconciliado=estable, avanzar_marca=False)
+                    con.commit()
+            except (OSError, FormatoDBISAMInvalido, psycopg2.Error) as exc:
+                con.rollback()
+                conj = ResultadoConjunto("catalogo", "error", duracion_ms=int((time.monotonic() - t0) * 1000), mensaje=str(exc))
+            res.conjuntos["catalogo"] = conj
+
+        # Existencias
+        if "existencias" in objetivos:
+            t0 = time.monotonic()
+            inc_ex: list[dict[str, Any]] = []
+            try:
+                ruta_ex = _resolver_archivo(carpeta, "SinvDep.dat")
+                est_ex, cr_ex = _leer_tabla_estable(
+                    ruta_ex,
+                    ("FT_CODIGOPRODUCTO", "FT_CODIGODEPOSITO", "FT_LOTE", "FT_EXISTENCIA", "FT_TIPO", "FT_STATUS", "FT_VISIBLE"),
+                )
+                exs = []
+                for f in cr_ex:
+                    r, incs = normalizar_existencia(f)
+                    inc_ex.extend(incs)
+                    if r is not None:
+                        exs.append(r)
+                exs = _deduplicar(exs, lambda r: (r["codigo"], r["deposito"], r["lote"]), "dbisam_existencia", inc_ex)
+                estable = est_ex == "ok"
+                escritas = 0
+                if not dry_run:
+                    with con.cursor() as cur:
+                        escritas = _upsert_existencias(cur, exs, estable, page_size)
+                        _registrar_incidencias(cur, id_ejecucion, inc_ex, page_size)
+                conj = ResultadoConjunto(
+                    "existencias",
+                    "ok" if estable else "parcial",
+                    len(cr_ex),
+                    escritas,
+                    len(inc_ex),
+                    int((time.monotonic() - t0) * 1000),
+                )
+                if not dry_run:
+                    with con.cursor() as cur:
+                        _guardar_estado_conjunto(cur, conj, modo=modo, reconciliado=estable, avanzar_marca=False)
+                    con.commit()
+            except (OSError, FormatoDBISAMInvalido, psycopg2.Error) as exc:
+                con.rollback()
+                conj = ResultadoConjunto("existencias", "error", duracion_ms=int((time.monotonic() - t0) * 1000), mensaje=str(exc))
+            res.conjuntos["existencias"] = conj
+
+        # Precios
+        if "precios" in objetivos:
+            t0 = time.monotonic()
+            inc_pr: list[dict[str, Any]] = []
+            try:
+                ruta_pr = _resolver_archivo(carpeta, "a2InvCostosPrecios.dat")
+                est_pr, cr_pr = _leer_tabla_estable(
+                    ruta_pr,
+                    (
+                        "FIC_CODEITEM",
+                        "FIC_COSTOACTEXTRANJERO",
+                        "FIC_P01PRECIOSINIMPUESTO",
+                        "FIC_P01IPRECIOTOTAL",
+                        "FIC_P01PRECIOTOTALEXT",
+                        "FIC_IMP01ACTIVO",
+                        "FIC_IMP01EXENTO",
+                        "FIC_IMP01MONTO",
+                    ),
+                    opcional=True,
+                )
+                if est_pr == "no_disponible":
+                    conj = ResultadoConjunto("precios", "no_disponible", mensaje="Archivo ausente")
+                    if not dry_run:
+                        with con.cursor() as cur:
+                            _guardar_estado_conjunto(cur, conj, modo=modo, reconciliado=False, avanzar_marca=False)
+                        con.commit()
+                else:
+                    prs = []
+                    for f in cr_pr:
+                        r, incs = normalizar_precio(f)
+                        inc_pr.extend(incs)
+                        if r is not None:
+                            prs.append(r)
+                    prs = _deduplicar(prs, lambda r: r["codigo"], "dbisam_precio", inc_pr)
+                    estable = est_pr == "ok"
+                    escritas = 0
+                    if not dry_run:
+                        with con.cursor() as cur:
+                            escritas = _upsert_precios(cur, prs, estable, page_size)
+                            _registrar_incidencias(cur, id_ejecucion, inc_pr, page_size)
+                    conj = ResultadoConjunto(
+                        "precios",
+                        "ok" if estable else "parcial",
+                        len(cr_pr),
+                        escritas,
+                        len(inc_pr),
+                        int((time.monotonic() - t0) * 1000),
+                    )
+                    if not dry_run:
+                        with con.cursor() as cur:
+                            _guardar_estado_conjunto(cur, conj, modo=modo, reconciliado=estable, avanzar_marca=False)
+                        con.commit()
+            except (OSError, FormatoDBISAMInvalido, psycopg2.Error) as exc:
+                con.rollback()
+                conj = ResultadoConjunto("precios", "error", duracion_ms=int((time.monotonic() - t0) * 1000), mensaje=str(exc))
+            res.conjuntos["precios"] = conj
+
+        # Proveedores
+        if "proveedores" in objetivos:
+            t0 = time.monotonic()
+            inc_pv: list[dict[str, Any]] = []
+            try:
+                ruta_pv = _resolver_archivo(carpeta, "Sproveedor.dat")
+                ruta_pp = _resolver_archivo(carpeta, "Sprovinvent.dat")
+                est_pv, cr_pv = _leer_tabla_estable(
+                    ruta_pv,
+                    ("FP_CODIGO", "FP_DESCRIPCION", "FP_TELEFONO", "FP_EMAIL", "FP_CONTACTO", "FP_RIF", "FP_STATUS"),
+                    opcional=True,
+                )
+                est_pp, cr_pp = _leer_tabla_estable(
+                    ruta_pp, ("FTP_CODEPRODUCTO", "FTP_CODPROVEEDOR"), opcional=True
+                )
+                if est_pv == "no_disponible" or est_pp == "no_disponible":
+                    conj = ResultadoConjunto("proveedores", "no_disponible", mensaje="Archivo ausente")
+                    if not dry_run:
+                        with con.cursor() as cur:
+                            _guardar_estado_conjunto(cur, conj, modo=modo, reconciliado=False, avanzar_marca=False)
+                        con.commit()
+                else:
+                    provs = []
+                    for f in cr_pv:
+                        r, incs = normalizar_proveedor(f)
+                        inc_pv.extend(incs)
+                        if r is not None:
+                            provs.append(r)
+                    provs = _deduplicar(provs, lambda r: r["codigo"], "dbisam_proveedor", inc_pv)
+
+                    rels = []
+                    for f in cr_pp:
+                        r, incs = normalizar_producto_proveedor(f)
+                        inc_pv.extend(incs)
+                        if r is not None:
+                            rels.append(r)
+                    rels = _deduplicar(
+                        rels, lambda r: (r["codigo_producto"], r["codigo_proveedor"]), "dbisam_producto_proveedor", inc_pv
+                    )
+
+                    estable = est_pv == "ok" and est_pp == "ok"
+                    escritas = 0
+                    if not dry_run:
+                        with con.cursor() as cur:
+                            escritas = _upsert_proveedores(cur, provs, rels, estable, page_size)
+                            _registrar_incidencias(cur, id_ejecucion, inc_pv, page_size)
+                    conj = ResultadoConjunto(
+                        "proveedores",
+                        "ok" if estable else "parcial",
+                        len(cr_pv) + len(cr_pp),
+                        escritas,
+                        len(inc_pv),
+                        int((time.monotonic() - t0) * 1000),
+                    )
+                    if not dry_run:
+                        with con.cursor() as cur:
+                            _guardar_estado_conjunto(cur, conj, modo=modo, reconciliado=estable, avanzar_marca=False)
+                        con.commit()
+            except (OSError, FormatoDBISAMInvalido, psycopg2.Error) as exc:
+                con.rollback()
+                conj = ResultadoConjunto("proveedores", "error", duracion_ms=int((time.monotonic() - t0) * 1000), mensaje=str(exc))
+            res.conjuntos["proveedores"] = conj
+
+        # Tasas
+        if "tasas" in objetivos:
+            t0 = time.monotonic()
+            inc_ts: list[dict[str, Any]] = []
+            try:
+                ruta_ts = _resolver_archivo(carpeta, "Smoneda.dat")
+                est_ts, cr_ts = _leer_tabla_estable(
+                    ruta_ts, ("FM_CODE", "FM_DESCRIPCION", "FM_FACTOR", "FM_STATUS"), opcional=True
+                )
+                if est_ts == "no_disponible":
+                    conj = ResultadoConjunto("tasas", "no_disponible", mensaje="Archivo ausente")
+                    if not dry_run:
+                        with con.cursor() as cur:
+                            _guardar_estado_conjunto(cur, conj, modo=modo, reconciliado=False, avanzar_marca=False)
+                        con.commit()
+                else:
+                    tasas = []
+                    for f in cr_ts:
+                        r, incs = normalizar_tasa(f)
+                        inc_ts.extend(incs)
+                        if r is not None:
+                            tasas.append(r)
+                    tasas = _deduplicar(tasas, lambda r: r["codigo"], "dbisam_tasa", inc_ts)
+                    estable = est_ts == "ok"
+                    escritas = 0
+                    if not dry_run:
+                        with con.cursor() as cur:
+                            escritas = _upsert_tasas(cur, tasas, estable, page_size)
+                            _registrar_incidencias(cur, id_ejecucion, inc_ts, page_size)
+                    conj = ResultadoConjunto(
+                        "tasas",
+                        "ok" if estable else "parcial",
+                        len(cr_ts),
+                        escritas,
+                        len(inc_ts),
+                        int((time.monotonic() - t0) * 1000),
+                    )
+                    if not dry_run:
+                        with con.cursor() as cur:
+                            _guardar_estado_conjunto(cur, conj, modo=modo, reconciliado=estable, avanzar_marca=False)
+                        con.commit()
+            except (OSError, FormatoDBISAMInvalido, psycopg2.Error) as exc:
+                con.rollback()
+                conj = ResultadoConjunto("tasas", "error", duracion_ms=int((time.monotonic() - t0) * 1000), mensaje=str(exc))
+            res.conjuntos["tasas"] = conj
+
+        # Ventas
+        if "ventas" in objetivos:
+            t0 = time.monotonic()
+            inc_vn: list[dict[str, Any]] = []
+            try:
+                with con.cursor() as cur:
+                    cur.execute(
+                        "SELECT marca_agua, ultima_reconciliacion FROM dbisam_sync_estado WHERE tabla = 'ventas'"
+                    )
+                    fila_est = cur.fetchone()
+                    marca_actual: dt.datetime | None = fila_est[0] if fila_est else None
+                    ultima_rec: dt.datetime | None = fila_est[1] if fila_est else None
+                    cur.execute("SELECT COUNT(*) FROM dbisam_venta")
+                    destino_vacio = int(cur.fetchone()[0]) == 0
+
+                ruta_cab = _resolver_archivo(carpeta, "SOperacionInv.dat")
+                ruta_lin = _resolver_archivo(carpeta, "SDetalleVenta.dat")
+                est_cab, cr_cab = _leer_tabla_estable(
+                    ruta_cab,
+                    (
+                        "FTI_AUTOINCREMENT",
+                        "FTI_TIPO",
+                        "FTI_DOCUMENTO",
+                        "FTI_STATUS",
+                        "FTI_VISIBLE",
+                        "FTI_TOTALNETO",
+                        "FTI_FACTORREFERENCIA",
+                        "FTI_FECHAEMISION",
+                        "FTI_HORA",
+                        "FTI_FECHAFACTURA",
+                        "FTI_DEPOSITOSOURCE",
+                    ),
+                )
+                est_lin, cr_lin = _leer_tabla_estable(
+                    ruta_lin,
+                    (
+                        "FDI_AUTOINCREMENT",
+                        "FDI_OPERACION_AUTOINCREMENT",
+                        "FDI_LINEA",
+                        "FDI_DOCUMENTO",
+                        "FDI_TIPOOPERACION",
+                        "FDI_STATUS",
+                        "FDI_VISIBLE",
+                        "FDI_CODIGO",
+                        "FDI_CANTIDAD",
+                        "FDI_FECHAOPERACION",
+                        "FDI_PRECIOCONDESCUENTO",
+                        "FDI_PRECIOSINDESCUENTO",
+                        "FDI_COSTOACTUALEXT",
+                    ),
+                )
+
+                cabs_norm: list[dict[str, Any]] = []
+                for f in cr_cab:
+                    r, incs = normalizar_venta_cabecera(f)
+                    inc_vn.extend(incs)
+                    if r is not None:
+                        cabs_norm.append(r)
+                cabs_norm = _deduplicar(cabs_norm, lambda r: (r["id_operacion"], r["tipo"]), "dbisam_venta", inc_vn)
+
+                lins_norm: list[dict[str, Any]] = []
+                for f in cr_lin:
+                    r, incs = normalizar_venta_linea(f)
+                    inc_vn.extend(incs)
+                    if r is not None:
+                        lins_norm.append(r)
+                lins_norm = _deduplicar(lins_norm, lambda r: r["id_linea"], "dbisam_venta_linea", inc_vn)
+
+                lectura_estable = est_cab == "ok" and est_lin == "ok"
+
+                # Determinar si es reconciliacion, completa o incremental
+                es_reconciliacion = modo == "reconciliacion"
+                if modo in {"auto", "ventas"} and not destino_vacio and marca_actual is not None:
+                    if requiere_reconciliacion(ultima_rec, _ahora_utc(), settings.dbisam_sync_reconciliacion_horas):
+                        es_reconciliacion = True
+
+                es_completa = es_reconciliacion or modo == "completa" or destino_vacio or marca_actual is None
+
+                if es_completa and desde is None and hasta is None:
+                    cabs_sel, lins_sel = cabs_norm, lins_norm
+                else:
+                    win_desde, win_hasta = calcular_ventana(
+                        marca_actual,
+                        settings.dbisam_sync_solape_dias,
+                        settings.dbisam_sync_recuperacion_dias,
+                        _ahora_local(),
+                    )
+                    if desde is not None:
+                        d_ts = dt.datetime.combine(desde, dt.time.min)
+                        win_desde = max(win_desde, d_ts) if win_desde is not None else d_ts
+                    if hasta is not None:
+                        win_hasta = dt.datetime.combine(hasta, dt.time.max)
+                    cabs_sel, lins_sel = seleccionar_operaciones_ventana(
+                        cabs_norm, lins_norm, win_desde, win_hasta
+                    )
+
+                # Incidencias cruzadas sobre el subconjunto seleccionado
+                cabs_por_id = {(c["id_operacion"], c["tipo"]): c for c in cabs_norm}
+                for l in lins_sel:
+                    cab = cabs_por_id.get((l["id_operacion"], l["tipo_operacion"]))
+                    if cab is None:
+                        inc_vn.append(
+                            {
+                                "tabla": "dbisam_venta_linea",
+                                "clave": str(l["id_linea"]),
+                                "motivo": "linea_sin_cabecera",
+                                "datos": {"id_operacion": l["id_operacion"], "tipo": l["tipo_operacion"]},
+                            }
+                        )
+                    elif l["documento"] and cab["documento"] and l["documento"] != cab["documento"]:
+                        inc_vn.append(
+                            {
+                                "tabla": "dbisam_venta_linea",
+                                "clave": str(l["id_linea"]),
+                                "motivo": "documento_incoherente",
+                                "datos": {"linea_doc": l["documento"], "cab_doc": cab["documento"]},
+                            }
+                        )
+                    if codigos_catalogo_leidos is not None and l["estado"] == 1 and l["codigo"] not in codigos_catalogo_leidos:
+                        inc_vn.append(
+                            {
+                                "tabla": "dbisam_venta_linea",
+                                "clave": str(l["id_linea"]),
+                                "motivo": "producto_sin_catalogo",
+                                "datos": {"codigo": l["codigo"]},
+                            }
+                        )
+
+                nueva_marca = calcular_marca_agua(cabs_norm, lins_norm)
+                marcar_ausencias = es_reconciliacion and lectura_estable and desde is None and hasta is None
+                escritas = 0
+                if not dry_run:
+                    with con.cursor() as cur:
+                        escritas = _upsert_ventas(
+                            cur,
+                            cabs_sel,
+                            lins_sel,
+                            reconciliar=marcar_ausencias,
+                            page_size=page_size,
+                            incidencias=inc_vn,
+                        )
+                        _registrar_incidencias(cur, id_ejecucion, inc_vn, page_size)
+
+                conj = ResultadoConjunto(
+                    "ventas",
+                    "ok" if lectura_estable else "parcial",
+                    len(cr_cab) + len(cr_lin),
+                    escritas,
+                    len(inc_vn),
+                    int((time.monotonic() - t0) * 1000),
+                )
+                if not dry_run:
+                    with con.cursor() as cur:
+                        _guardar_estado_conjunto(
+                            cur,
+                            conj,
+                            modo=modo,
+                            marca_agua=nueva_marca,
+                            reconciliado=marcar_ausencias,
+                            avanzar_marca=lectura_estable and nueva_marca is not None,
+                        )
+                    con.commit()
+            except (OSError, FormatoDBISAMInvalido, psycopg2.Error) as exc:
+                con.rollback()
+                conj = ResultadoConjunto("ventas", "error", duracion_ms=int((time.monotonic() - t0) * 1000), mensaje=str(exc))
+            res.conjuntos["ventas"] = conj
+
+        # Resultado global y retencion
+        estados = [c.resultado for c in res.conjuntos.values()]
+        if any(e == "error" for e in estados):
+            res.resultado = "parcial" if any(e == "ok" for e in estados) else "error"
+        elif any(e == "parcial" for e in estados):
+            res.resultado = "parcial"
+        elif estados and all(e == "no_disponible" for e in estados):
+            res.resultado = "no_disponible"
+        else:
+            res.resultado = "ok"
+
+        if not dry_run and id_ejecucion is not None:
+            total_leidas = sum(c.filas_leidas for c in res.conjuntos.values())
+            total_escritas = sum(c.filas_escritas for c in res.conjuntos.values())
+            total_inc = sum(c.filas_incidencia for c in res.conjuntos.values())
+            total_ms = sum(c.duracion_ms for c in res.conjuntos.values())
+            with con.cursor() as cur:
+                cur.execute(
+                    """
+                    UPDATE dbisam_sync_ejecucion
+                       SET fin = CURRENT_TIMESTAMP,
+                           filas_leidas = %s,
+                           filas_escritas = %s,
+                           filas_incidencia = %s,
+                           resultado = %s,
+                           duracion_ms = %s,
+                           mensaje = %s
+                     WHERE id_ejecucion = %s
+                    """,
+                    (total_leidas, total_escritas, total_inc, res.resultado, total_ms, res.mensaje or None, id_ejecucion),
+                )
+                cur.execute(
+                    "DELETE FROM dbisam_sync_incidencia WHERE detectada_en < CURRENT_TIMESTAMP - INTERVAL '90 days'"
+                )
+                cur.execute(
+                    "DELETE FROM dbisam_sync_ejecucion WHERE inicio < CURRENT_TIMESTAMP - INTERVAL '365 days'"
+                )
+            con.commit()
+
+        return res
+    finally:
+        if lock_tomado:
+            try:
+                con.autocommit = True
+                with con.cursor() as cur:
+                    cur.execute("SELECT pg_advisory_unlock(hashtext(%s))", (LOCK_NOMBRE,))
+            except psycopg2.Error:
+                pass
+        con.close()

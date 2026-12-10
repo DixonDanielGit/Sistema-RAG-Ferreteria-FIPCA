@@ -13,6 +13,7 @@ from typing import Any, Literal
 from urllib.error import URLError
 from urllib.request import Request, urlopen
 
+from app.config import get_settings
 from app.services.dbisam_snapshot import leer_tabla_dbisam
 
 URL_TASA_BCV = "https://ve.dolarapi.com/v1/dolares/oficial"
@@ -340,16 +341,28 @@ def parsear_operacion(pregunta: str) -> Operacion | None:
 
 
 def obtener_tasa_paralelo(ruta_dbisam: Path) -> Decimal:
-    """Lee el factor actual de la moneda Dólares en la copia DBISAM."""
-    try:
-        filas = leer_tabla_dbisam(
-            ruta_dbisam / "Smoneda.dat",
-            ("FM_DESCRIPCION", "FM_FACTOR"),
+    """Lee el factor actual de la moneda Dólares en la copia DBISAM o PostgreSQL."""
+    if get_settings().fuente_catalogo == "postgres":
+        from app.db.session import consultar_todos
+
+        filas_pg = consultar_todos(
+            "SELECT descripcion, factor FROM dbisam_tasa WHERE presente_origen",
+            rag=True,
         )
-    except (OSError, ValueError) as exc:
-        raise TasaCambioNoDisponible(
-            "No se pudo leer la tasa Paralelo desde Smoneda en la copia DBISAM."
-        ) from exc
+        filas = [
+            {"FM_DESCRIPCION": f["descripcion"], "FM_FACTOR": f["factor"]}
+            for f in filas_pg
+        ]
+    else:
+        try:
+            filas = leer_tabla_dbisam(
+                ruta_dbisam / "Smoneda.dat",
+                ("FM_DESCRIPCION", "FM_FACTOR"),
+            )
+        except (OSError, ValueError) as exc:
+            raise TasaCambioNoDisponible(
+                "No se pudo leer la tasa Paralelo desde Smoneda en la copia DBISAM."
+            ) from exc
 
     filas_dolares = [
         fila
@@ -363,7 +376,7 @@ def obtener_tasa_paralelo(ruta_dbisam: Path) -> Decimal:
         )
 
     valor = filas_dolares[0].get("FM_FACTOR")
-    if isinstance(valor, bool) or not isinstance(valor, (int, float)):
+    if isinstance(valor, bool) or not isinstance(valor, (int, float, Decimal)):
         raise TasaCambioNoDisponible(
             "La tasa Paralelo de la moneda Dólares no es numérica."
         )

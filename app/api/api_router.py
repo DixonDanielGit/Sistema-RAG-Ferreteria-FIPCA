@@ -13,6 +13,7 @@ from app.api.v1 import (
     notificaciones,
     preferencias,
     respaldos,
+    sincronizacion,
 )
 
 api_router = APIRouter(prefix="/api/v1")
@@ -27,6 +28,7 @@ api_router.include_router(inventario.router)
 api_router.include_router(notificaciones.router)
 api_router.include_router(preferencias.router)
 api_router.include_router(respaldos.router)
+api_router.include_router(sincronizacion.router)
 
 # Se incorporan a medida que se implementan en las semanas siguientes:
 #   CRUD de inventario y busqueda -> Semanas 4-7

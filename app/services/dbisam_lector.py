@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import math
 import struct
 from dataclasses import dataclass
 from pathlib import Path
@@ -17,6 +18,8 @@ _TAMANO_TIPOS = {
     5: 2,
     6: 4,
     7: 8,
+    10: 4,
+    11: 8,
     5383: 8,
     7430: 4,
 }
@@ -66,7 +69,15 @@ def _decodificar_valor(fila: memoryview, nombre: str, campo: _Campo) -> Any:
         return bytes(datos).decode("cp1252", errors="replace").rstrip("\x00")
     if campo.tipo == 2:
         dias = struct.unpack("<i", datos)[0]
-        return dt.date.fromordinal(dias) if dias else None
+        if dias <= 0:
+            return None
+        try:
+            fecha = dt.date.fromordinal(dias)
+        except (OverflowError, ValueError):
+            return None
+        if fecha == dt.date(1899, 12, 30):
+            return None
+        return fecha
     if campo.tipo == 4:
         return datos[0] != 0
     if campo.tipo == 5:
@@ -75,6 +86,22 @@ def _decodificar_valor(fila: memoryview, nombre: str, campo: _Campo) -> Any:
         return struct.unpack("<i", datos)[0]
     if campo.tipo in {7, 5383}:
         return struct.unpack("<d", datos)[0]
+    if campo.tipo == 10:
+        ms = struct.unpack("<I", datos)[0]
+        if ms >= 86_400_000:
+            return None
+        segundos_totales, ms_resto = divmod(ms, 1000)
+        horas, resto = divmod(segundos_totales, 3600)
+        minutos, segundos = divmod(resto, 60)
+        return dt.time(horas, minutos, segundos, ms_resto * 1000)
+    if campo.tipo == 11:
+        ms = struct.unpack("<d", datos)[0]
+        if not math.isfinite(ms) or ms <= 0 or ms >= 3e14:
+            return None
+        try:
+            return dt.datetime(1, 1, 1) + dt.timedelta(milliseconds=ms)
+        except (OverflowError, ValueError):
+            return None
     if campo.tipo == 7430:
         return struct.unpack("<I", datos)[0]
     raise FormatoDBISAMInvalido(f"Tipo DBISAM no compatible: {campo.tipo}")

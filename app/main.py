@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -106,6 +107,29 @@ def _limpiar_previsualizaciones_vencidas(config) -> None:
         logger.info("Previsualizaciones vencidas limpiadas: %d", limpiados)
 
 
+async def _ejecutar_sync_periodicamente(intervalo_minutos: int) -> None:
+    """Ejecuta el ETL DBISAM -> PostgreSQL en un subproceso cada N minutos."""
+    raiz = Path(__file__).resolve().parent.parent
+    while True:
+        await asyncio.sleep(max(1, intervalo_minutos) * 60)
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                sys.executable,
+                "-m",
+                "scripts.sincronizar_dbisam",
+                "--modo",
+                "auto",
+                cwd=str(raiz),
+            )
+            rc = await proc.wait()
+            if rc != 0:
+                logger.warning("Sincronizacion DBISAM periodica termino con codigo %d", rc)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("Error ejecutando la sincronizacion DBISAM periodica")
+
+
 @asynccontextmanager
 async def ciclo_de_vida(_: FastAPI):
     config = get_settings()
@@ -130,14 +154,23 @@ async def ciclo_de_vida(_: FastAPI):
     tarea_alertas = asyncio.create_task(
         alertas_reposicion.ejecutar_periodicamente()
     )
+    tarea_sync = (
+        asyncio.create_task(
+            _ejecutar_sync_periodicamente(config.dbisam_sync_intervalo_minutos)
+        )
+        if config.dbisam_sync_habilitado
+        else None
+    )
     try:
         yield
     finally:
         tarea_dbisam.cancel()
         tarea_alertas.cancel()
-        await asyncio.gather(
-            tarea_dbisam, tarea_alertas, return_exceptions=True
-        )
+        tareas = [tarea_dbisam, tarea_alertas]
+        if tarea_sync is not None:
+            tarea_sync.cancel()
+            tareas.append(tarea_sync)
+        await asyncio.gather(*tareas, return_exceptions=True)
         cerrar_pools()
         logger.info("Conexiones cerradas; aplicacion detenida")
 

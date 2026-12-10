@@ -16,6 +16,7 @@ catalogos_temp/
 
 # Ignore all files in the catalogos_temp directory
 uploads/*
+dbsys_copia/*
 .cache/
 
 #Ignore all IA generated files
