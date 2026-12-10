@@ -97,10 +97,14 @@ tipo, no por número de documento.
   interpretación contable y el significado de estados deben contrastarse con
   A2 antes de tomar cifras como oficiales. El importe neto no equivale al
   dinero cobrado.
-- El Excel administrativo contiene una sola hoja **Detalle de ventas**, con
-  las columnas Fecha de venta, Código, Producto, Unidades vendidas, Precio
-  unitario estimado (+16%) (USD), Precio de venta unitario (USD), Total (Bs),
-  Recargo sobre costo % y Costo unitario base (USD). Precio de venta unitario
+- El Excel administrativo contiene las hojas **Resumen por producto** y
+  **Detalle de ventas**. El detalle conserva una fila por línea de venta e
+  incluye Fecha de venta, Código de factura, Código, Producto, Unidades
+  vendidas, Precio unitario estimado (+16%) (USD), Precio de venta unitario
+  (USD), Total (Bs), Recargo sobre costo % y Costo unitario base (USD). Código
+  de factura se obtiene de `SOperacionInv.FTI_DOCUMENTO`; las líneas se ordenan
+  por producto. El resumen agrupa por código y nombre de producto y suma las
+  unidades vendidas, sin reemplazar el detalle por factura. Precio de venta unitario
   se toma de `a2InvCostosPrecios.FIC_P01PRECIOTOTALEXT`; Precio unitario
   estimado es ese valor incrementado en 16%. Costo unitario base es el costo
   actual de compra en moneda extranjera (`FIC_COSTOACTEXTRANJERO`). Recargo

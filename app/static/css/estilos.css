@@ -319,7 +319,7 @@ textarea {
   gap: var(--esp-2);
   padding: var(--esp-2) var(--esp-3);
   border-radius: var(--radio-sm);
-  font-size: 0.9rem;
+  font-size: 0.8rem;
   font-weight: 500;
   color: var(--texto-suave);
   text-decoration: none;
@@ -752,12 +752,40 @@ textarea {
     border-color var(--transicion);
 }
 
+.fipca-sync{
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid var(--borde);
+  border-radius: 50%;
+  background: var(--superficie);
+  color: var(--texto-suave);
+  cursor: pointer;
+  transition:
+    background var(--transicion),
+    color var(--transicion),
+    border-color var(--transicion);
+}
+
 .fipca-tema:hover {
   color: var(--texto);
   border-color: var(--borde-fuerte);
 }
 
+.fipca-sync:hover {
+  color: var(--texto);
+  border-color: var(--borde-fuerte);
+}
+
 .fipca-tema svg {
+  width: 18px;
+  height: 18px;
+}
+
+.fipca-sync svg {
   width: 18px;
   height: 18px;
 }
@@ -5403,6 +5431,11 @@ body.cuerpo-buscador main {
     height: 44px;
   }
 
+  .fipca-nav .fipca-sync {
+    width: 44px;
+    height: 44px;
+  }
+
   /* El boton de fuentes pasa a icono de 44 px con el conteo como distintivo:
      el texto sigue en el DOM para los lectores de pantalla. */
   .chat__fuentes-boton {
@@ -7117,6 +7150,11 @@ body.cuerpo-buscador main {
   }
 
   .fipca-nav .fipca-tema {
+    width: 44px;
+    height: 44px;
+  }
+
+  .fipca-nav .fipca-sync{
     width: 44px;
     height: 44px;
   }

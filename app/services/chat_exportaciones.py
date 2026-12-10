@@ -27,6 +27,7 @@ _NS_OOXML = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 _NS_REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 COLUMNAS_DETALLE_ADMIN = (
     "Fecha de venta",
+    "Código de factura",
     "Código",
     "Producto",
     "Unidades vendidas",
@@ -37,7 +38,8 @@ COLUMNAS_DETALLE_ADMIN = (
     "Costo unitario base (USD)",
 )
 DESCRIPCION_ANALISIS_ADMIN = (
-    "Cada fila es una línea de venta vigente. Precio de venta unitario toma "
+    "Cada fila es una línea de venta vigente. Código de factura corresponde "
+    "al documento de SOperacionInv.FTI_DOCUMENTO. Precio de venta unitario toma "
     "a2InvCostosPrecios.FIC_P01PRECIOTOTALEXT. Precio unitario (+16%) "
     "es el precio de venta unitario incrementado en 16%. Total (Bs) se calcula "
     "como Precio de venta unitario × tasa Paralelo × unidades vendidas; es una "
@@ -535,7 +537,7 @@ def _escribir_formulas_venta(
     valores_formula: dict[str, float],
 ) -> None:
     """Completa la fila con precios DBISAM, conversión a Bs y recargo."""
-    cantidad = hoja[f"D{fila}"].value
+    cantidad = hoja[f"E{fila}"].value
     precio_bcv_dbisam = linea.get("precio_unidad_bcv_dbisam")
     precio_base = linea.get("precio_base")
 
@@ -546,35 +548,89 @@ def _escribir_formulas_venta(
                 "vendida positiva."
             )
         total_bs = float(precio_bcv_dbisam) * tasa_paralelo * float(cantidad)
-        hoja[f"F{fila}"] = float(precio_bcv_dbisam)
-        hoja[f"E{fila}"] = f"=F{fila}*1.16"
-        hoja[f"G{fila}"] = f"=D{fila}*F{fila}*$D$3"
-        valores_formula[f"E{fila}"] = float(precio_bcv_dbisam) * 1.16
-        valores_formula[f"G{fila}"] = total_bs
+        hoja[f"G{fila}"] = float(precio_bcv_dbisam)
+        hoja[f"F{fila}"] = f"=G{fila}*1.16"
+        hoja[f"H{fila}"] = f"=E{fila}*G{fila}*$D$3"
+        valores_formula[f"F{fila}"] = float(precio_bcv_dbisam) * 1.16
+        valores_formula[f"H{fila}"] = total_bs
     else:
-        hoja[f"E{fila}"] = "No se encontró registro"
         hoja[f"F{fila}"] = "No se encontró registro"
         hoja[f"G{fila}"] = "No se encontró registro"
+        hoja[f"H{fila}"] = "No se encontró registro"
 
     if _es_numero(precio_base) and precio_base > 0:
-        hoja[f"I{fila}"] = float(precio_base)
+        hoja[f"J{fila}"] = float(precio_base)
     else:
-        hoja[f"I{fila}"] = "No se encontró registro"
+        hoja[f"J{fila}"] = "No se encontró registro"
 
-    precio_venta_unitario = hoja[f"F{fila}"].value
-    costo_base = hoja[f"I{fila}"].value
+    precio_venta_unitario = hoja[f"G{fila}"].value
+    costo_base = hoja[f"J{fila}"].value
     if (
         _es_numero(precio_venta_unitario)
         and precio_venta_unitario > 0
         and _es_numero(costo_base)
         and costo_base > 0
     ):
-        hoja[f"H{fila}"] = f"=(F{fila}-I{fila})/I{fila}"
-        valores_formula[f"H{fila}"] = (
+        hoja[f"I{fila}"] = f"=(G{fila}-J{fila})/J{fila}"
+        valores_formula[f"I{fila}"] = (
             float(precio_venta_unitario) - float(costo_base)
         ) / float(costo_base)
     else:
-        hoja[f"H{fila}"] = "No calculable"
+        hoja[f"I{fila}"] = "No calculable"
+
+
+def _crear_hoja_resumen_productos(
+    libro: Workbook,
+    lineas: list[dict[str, Any]],
+    desde: date,
+    hasta: date,
+) -> None:
+    cantidades_por_producto: dict[tuple[str, str], float] = {}
+    for linea in lineas:
+        clave = (linea["codigo"], linea["nombre"])
+        cantidades_por_producto[clave] = (
+            cantidades_por_producto.get(clave, 0.0)
+            + linea["cantidad_vendida"]
+        )
+
+    hoja = libro.create_sheet("Resumen por producto")
+    hoja["A1"] = "Unidades vendidas por producto"
+    hoja.merge_cells("A1:C1")
+    hoja["A1"].font = Font(bold=True, size=14)
+    hoja["A2"] = "Período consultado:"
+    hoja["A2"].font = Font(bold=True)
+    hoja["B2"] = (
+        desde.strftime("%d/%m/%Y")
+        if desde == hasta
+        else f"{desde.strftime('%d/%m/%Y')} a {hasta.strftime('%d/%m/%Y')}"
+    )
+    fila_encabezado = 4
+    for columna, titulo in enumerate(
+        ("Código", "Producto", "Unidades vendidas"), start=1
+    ):
+        hoja.cell(fila_encabezado, columna, titulo)
+
+    for fila, (codigo, nombre) in enumerate(
+        sorted(
+            cantidades_por_producto,
+            key=lambda clave: (clave[1].casefold(), clave[0].casefold()),
+        ),
+        start=fila_encabezado + 1,
+    ):
+        hoja.cell(fila, 1, codigo)
+        hoja.cell(fila, 2, nombre)
+        hoja.cell(fila, 3, cantidades_por_producto[(codigo, nombre)])
+        hoja.cell(fila, 3).number_format = "0.##"
+
+    _proteger_columnas(hoja, (1, 2))
+    _estilizar_encabezado(hoja, fila_encabezado)
+    hoja.freeze_panes = f"A{fila_encabezado + 1}"
+    hoja.auto_filter.ref = (
+        f"A{fila_encabezado}:C"
+        f"{max(fila_encabezado, fila_encabezado + len(cantidades_por_producto))}"
+    )
+    for columna, ancho in {"A": 22, "B": 48, "C": 24}.items():
+        hoja.column_dimensions[columna].width = ancho
 
 
 def _generar_excel_ventas_administrativa(pregunta: str) -> ArchivoExcelChat:
@@ -659,11 +715,18 @@ def _generar_excel_ventas_administrativa(pregunta: str) -> ArchivoExcelChat:
             "La consulta no contiene un período de ventas administrativo válido."
         )
     desde, hasta, _periodo = rango
-    lineas = estadisticas_ventas.obtener_ventas_detalladas_periodo(
-        desde, hasta
-    )
+    lineas = estadisticas_ventas.obtener_ventas_detalladas_periodo(desde, hasta)
     if not lineas:
         raise ValueError("No hay ventas en el período para exportar.")
+    lineas = sorted(
+        lineas,
+        key=lambda linea: (
+            linea["nombre"].casefold(),
+            linea["codigo"].casefold(),
+            linea["fecha_venta"].isoformat(),
+            linea["documento"].casefold(),
+        ),
+    )
     tasa_bcv = float(chat_dbisam.auditoria_cambiaria.obtener_tasa_bcv())
     tasa_paralelo = float(
         chat_dbisam.auditoria_cambiaria.obtener_tasa_paralelo(
@@ -676,7 +739,7 @@ def _generar_excel_ventas_administrativa(pregunta: str) -> ArchivoExcelChat:
     hoja.title = "Detalle de ventas"
     fila_encabezado = 7
     hoja["A1"] = "Detalle de ventas administrativas"
-    hoja.merge_cells("A1:I1")
+    hoja.merge_cells("A1:J1")
     hoja["A1"].font = Font(bold=True, size=14)
     hoja["A2"] = "Período consultado:"
     hoja["A2"].font = Font(bold=True)
@@ -688,21 +751,21 @@ def _generar_excel_ventas_administrativa(pregunta: str) -> ArchivoExcelChat:
     valores_formula: dict[str, float] = {}
     hoja["A3"] = "Tasa BCV:"
     hoja["B3"] = tasa_bcv
-    hoja["C3"] = "Tasa Paralelo:"
+    hoja["C3"] = "Tasa Interna:"
     hoja["D3"] = tasa_paralelo
-    hoja["E3"] = "Fuentes:"
-    hoja["F3"] = "BCV: DolarAPI · Paralelo: Smoneda"
-    hoja["G3"] = "Ajuste paralelo:"
-    hoja["H3"] = "16% sobre BCV"
+    hoja["E3"] = ""
+    hoja["F3"] = ""
+    hoja["G3"] = ""
+    hoja["H3"] = ""
     for celda in ("A3", "C3", "E3", "G3"):
         hoja[celda].font = Font(bold=True)
     hoja["B3"].number_format = FORMATO_PRECISION_CALCULO
     hoja["D3"].number_format = FORMATO_PRECISION_CALCULO
     hoja["A4"] = "Cómo analizar este Excel"
     hoja["A4"].font = Font(bold=True)
-    hoja.merge_cells("A4:I4")
+    hoja.merge_cells("A4:J4")
     hoja["A5"] = DESCRIPCION_ANALISIS_ADMIN
-    hoja.merge_cells("A5:I5")
+    hoja.merge_cells("A5:J5")
     hoja["A5"].alignment = Alignment(wrap_text=True, vertical="top")
     hoja.row_dimensions[5].height = 85
     for columna, titulo in enumerate(COLUMNAS_DETALLE_ADMIN, start=1):
@@ -711,6 +774,7 @@ def _generar_excel_ventas_administrativa(pregunta: str) -> ArchivoExcelChat:
     for linea in lineas:
         valores = [
             linea.get("fecha_venta"),
+            linea["documento"],
             linea["codigo"],
             linea["nombre"],
             linea["cantidad_vendida"],
@@ -731,33 +795,35 @@ def _generar_excel_ventas_administrativa(pregunta: str) -> ArchivoExcelChat:
         )
         fila += 1
 
-    _proteger_columnas(hoja, (2, 3, 9))
+    _proteger_columnas(hoja, (2, 3, 4, 10))
     _estilizar_encabezado(hoja, fila_encabezado)
     hoja.freeze_panes = f"A{fila_encabezado + 1}"
     hoja.auto_filter.ref = (
-        f"A{fila_encabezado}:I{max(fila_encabezado, fila - 1)}"
+        f"A{fila_encabezado}:J{max(fila_encabezado, fila - 1)}"
     )
     for indice in range(fila_encabezado + 1, fila):
         if isinstance(hoja.cell(indice, 1).value, date):
             hoja.cell(indice, 1).number_format = "dd/mm/yyyy"
-        hoja.cell(indice, 4).number_format = "0"
-        for columna in (5, 6, 7, 9):
+        hoja.cell(indice, 5).number_format = "0"
+        for columna in (6, 7, 8, 10):
             hoja.cell(indice, columna).number_format = (
                 FORMATO_PRECISION_CALCULO
             )
-        hoja.cell(indice, 8).number_format = FORMATO_PORCENTAJE_PRECISION
+        hoja.cell(indice, 9).number_format = FORMATO_PORCENTAJE_PRECISION
     for columna, ancho in {
         "A": 15,
-        "B": 18,
-        "C": 42,
-        "D": 18,
-        "E": 30,
-        "F": 27,
+        "B": 22,
+        "C": 18,
+        "D": 42,
+        "E": 18,
+        "F": 30,
         "G": 27,
-        "H": 22,
-        "I": 26,
+        "H": 27,
+        "I": 22,
+        "J": 26,
     }.items():
         hoja.column_dimensions[columna].width = ancho
+    _crear_hoja_resumen_productos(libro, lineas, desde, hasta)
     sufijo = (
         desde.isoformat()
         if desde == hasta
