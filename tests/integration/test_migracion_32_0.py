@@ -89,3 +89,25 @@ def test_migracion_32_0_idempotente_y_baja_reversible(bases_de_prueba):
             assert TABLAS_ESPERADAS.issubset({fila[0] for fila in cur.fetchall()})
     finally:
         con.close()
+
+
+def test_migracion_33_0_guarda_marcas_fuente_jsonb(bases_de_prueba):
+    con = conexion_admin(RAG_PRUEBA)
+    try:
+        with con.cursor() as cur:
+            subida_sql = (RAIZ / "scripts" / "migracion_33_0.sql").read_text(encoding="utf-8")
+            cur.execute(subida_sql)
+            cur.execute(
+                """
+                SELECT data_type, column_default
+                  FROM information_schema.columns
+                 WHERE table_name = 'dbisam_sync_estado'
+                   AND column_name = 'marcas_fuente'
+                """
+            )
+            fila = cur.fetchone()
+            assert fila is not None
+            assert fila[0] == "jsonb"
+            assert "{}" in (fila[1] or "")
+    finally:
+        con.close()

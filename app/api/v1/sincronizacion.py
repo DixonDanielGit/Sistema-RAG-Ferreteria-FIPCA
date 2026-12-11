@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import subprocess
 import sys
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +19,21 @@ from app.db.session import consultar_todos, consultar_uno
 logger = logging.getLogger("ferreteria.sincronizacion.api")
 router = APIRouter(prefix="/sincronizacion/dbisam", tags=["Sincronizacion DBISAM"])
 RAIZ_PROYECTO = Path(__file__).resolve().parents[3]
+
+
+def _registrar_salida_sincronizacion(proceso: subprocess.Popen) -> None:
+    if proceso.stdout is not None:
+        for linea in proceso.stdout:
+            linea = linea.rstrip()
+            if linea:
+                logger.info("Proceso de sincronizacion DBISAM: %s", linea[:1000])
+
+    codigo = proceso.wait()
+    if codigo != 0:
+        logger.error(
+            "El proceso de sincronizacion DBISAM termino con codigo %s.",
+            codigo,
+        )
 
 
 @router.get("/estado", summary="Consultar estado de la sincronizacion DBISAM")
@@ -51,6 +67,16 @@ def estado_sincronizacion(
           FROM dbisam_sync_incidencia
          ORDER BY detectada_en DESC
          LIMIT 20
+        """,
+        rag=True,
+    )
+    ultima_ejecucion = consultar_uno(
+        """
+        SELECT id_ejecucion, modo, inicio, fin, filas_leidas,
+               filas_escritas, filas_incidencia, resultado, duracion_ms, mensaje
+          FROM dbisam_sync_ejecucion
+         ORDER BY inicio DESC
+         LIMIT 1
         """,
         rag=True,
     )
@@ -100,6 +126,22 @@ def estado_sincronizacion(
             }
             for i in incidencias
         ],
+        "ultima_ejecucion": (
+            {
+                "id_ejecucion": ultima_ejecucion["id_ejecucion"],
+                "modo": ultima_ejecucion["modo"],
+                "inicio": ultima_ejecucion["inicio"].isoformat(),
+                "fin": ultima_ejecucion["fin"].isoformat() if ultima_ejecucion["fin"] else None,
+                "filas_leidas": ultima_ejecucion["filas_leidas"],
+                "filas_escritas": ultima_ejecucion["filas_escritas"],
+                "filas_incidencia": ultima_ejecucion["filas_incidencia"],
+                "resultado": ultima_ejecucion["resultado"],
+                "duracion_ms": ultima_ejecucion["duracion_ms"],
+                "mensaje": ultima_ejecucion["mensaje"],
+            }
+            if ultima_ejecucion
+            else None
+        ),
     }
 
 
@@ -124,11 +166,9 @@ def iniciar_sincronizacion(
     )
     if en_curso is not None:
         registrar_evento(
-            "SINCRONIZACION_DBISAM_CONFLICTO",
-            usuario=usuario.get("usuario"),
+            request,
+            "sincronizacion DBISAM rechazada: ya hay una ejecucion en curso",
             id_usuario=usuario.get("id_usuario"),
-            ip=request.client.host if request.client else None,
-            resultado="conflicto",
             detalle={"ejecucion_id": en_curso["id_ejecucion"]},
         )
         raise HTTPException(
@@ -136,18 +176,50 @@ def iniciar_sincronizacion(
             detail="Ya hay una sincronización en curso.",
         )
 
-    subprocess.Popen(
-        [sys.executable, "-m", "scripts.sincronizar_dbisam", "--modo", "auto"],
-        cwd=str(RAIZ_PROYECTO),
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
+    config = get_settings()
+    if not config.dbisam_data_path.is_dir():
+        registrar_evento(
+            request,
+            "sincronizacion DBISAM rechazada: ruta de datos no disponible",
+            id_usuario=usuario.get("id_usuario"),
+        )
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="La fuente DBISAM no está disponible en el servidor. Verifica la ruta configurada.",
+        )
+
+    try:
+        proceso = subprocess.Popen(
+            [sys.executable, "-m", "scripts.sincronizar_dbisam", "--modo", "auto"],
+            cwd=str(RAIZ_PROYECTO),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+    except OSError as exc:
+        logger.exception("No se pudo lanzar el proceso de sincronizacion DBISAM.")
+        registrar_evento(
+            request,
+            "fallo al lanzar el proceso de sincronizacion DBISAM",
+            id_usuario=usuario.get("id_usuario"),
+        )
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="No se pudo iniciar la sincronización. Revisa el log del servidor.",
+        ) from exc
+
+    threading.Thread(
+        target=_registrar_salida_sincronizacion,
+        args=(proceso,),
+        name="dbisam-sync-output",
+        daemon=True,
+    ).start()
     registrar_evento(
-        "SINCRONIZACION_DBISAM_INICIADA",
-        usuario=usuario.get("usuario"),
+        request,
+        "sincronizacion DBISAM iniciada",
         id_usuario=usuario.get("id_usuario"),
-        ip=request.client.host if request.client else None,
-        resultado="iniciada",
         detalle={"modo": "auto"},
     )
     return {

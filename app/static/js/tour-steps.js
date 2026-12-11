@@ -751,6 +751,48 @@
         },
       },
       {
+        element: '[data-tour="config-sincronizacion"]',
+        popover: {
+          title: "Sincronización DBISAM",
+          description: "Consulte el estado de la sincronización de la fuente DBISAM hacia PostgreSQL.",
+        },
+      },
+      {
+        element: '[data-tour="config-sync-estado"]',
+        popover: {
+          title: "Estado y última ejecución",
+          description: "Revise si hay un proceso activo y cuándo comenzó y terminó la ejecución más reciente.",
+        },
+      },
+      {
+        element: '[data-tour="config-sync-configuracion"]',
+        popover: {
+          title: "Fuentes y programación",
+          description: "Vea si la ejecución automática está habilitada, su intervalo y las fuentes de datos configuradas.",
+        },
+      },
+      {
+        element: '[data-tour="config-sync-metricas"]',
+        popover: {
+          title: "Resultados de la ejecución",
+          description: "Las cantidades corresponden a la ejecución más reciente; no representan una estimación del progreso.",
+        },
+      },
+      {
+        element: '[data-tour="config-sync-conjuntos"]',
+        popover: {
+          title: "Detalle por conjunto",
+          description: "Expanda este acordeón para comparar lecturas, escrituras, incidencias y fechas de carga y reconciliación.",
+        },
+      },
+      {
+        element: '[data-tour="config-sync-incidencias"]',
+        popover: {
+          title: "Incidencias recientes",
+          description: "Expanda este acordeón para revisar las claves y motivos reportados por el sincronizador.",
+        },
+      },
+      {
         element: '[data-tour="config-reposicion"]',
         popover: {
           title: "Sugerencias de reposición",

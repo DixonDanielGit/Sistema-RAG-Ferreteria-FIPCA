@@ -58,6 +58,12 @@
       {% endif %}
       {% if usuario.rol == 'admin' %}
       <button class="configuracion-panel__tab" type="button" role="tab"
+              id="tab-sincronizacion" aria-selected="false"
+              aria-controls="panel-sincronizacion" data-panel="sincronizacion"
+              data-tour="config-sincronizacion">
+        <span>Sincronización DBISAM</span>
+      </button>
+      <button class="configuracion-panel__tab" type="button" role="tab"
               id="tab-reposicion" aria-selected="false"
               aria-controls="panel-reposicion" data-panel="reposicion"
               data-tour="config-reposicion">
@@ -299,6 +305,208 @@
       {% endif %}
 
       {% if usuario.rol == 'admin' %}
+      <section class="configuracion-vista sincronizacion-db"
+               id="panel-sincronizacion" role="tabpanel"
+               aria-labelledby="tab-sincronizacion"
+               data-panel-view="sincronizacion" hidden>
+        <div class="cuenta-seccion__cabecera" data-tour="config-sync-estado">
+          <h2 id="sincronizacion-titulo">Sincronización DBISAM</h2>
+          <p>Consulte las ejecuciones y los cambios consolidados en PostgreSQL.</p>
+        </div>
+
+        <div class="sincronizacion-db__barra">
+          <div class="sincronizacion-db__acciones">
+            <button class="btn-fipca btn-fipca--fantasma sincronizacion-db__actualizar"
+                    id="sync-actualizar" type="button">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                   stroke-width="1.8" stroke-linecap="round"
+                   stroke-linejoin="round" aria-hidden="true" focusable="false">
+                <path d="M20 11a8 8 0 0 0-14.9-3M4 4v4h4M4 13a8 8 0 0 0 14.9 3M20 20v-4h-4" />
+              </svg>
+              <span>Actualizar estado</span>
+            </button>
+          </div>
+          <div class="sincronizacion-db__estado" id="sync-estado"
+               data-estado="cargando" role="status" aria-live="polite"
+               aria-atomic="true">
+            <svg class="sincronizacion-db__estado-icono" viewBox="0 0 24 24"
+                 fill="none" stroke="currentColor" stroke-width="1.8"
+                 stroke-linecap="round" stroke-linejoin="round"
+                 aria-hidden="true" focusable="false">
+              <path d="M20 7v5h-5M4 17v-5h5" />
+              <path d="M5.5 9A7 7 0 0 1 17 5l3 2M4 17l3 2a7 7 0 0 0 11.5-4" />
+            </svg>
+            <div>
+              <strong id="sync-estado-titulo">Consultando estado…</strong>
+              <p id="sync-estado-detalle">Se mostrarán los datos de la última ejecución disponible.</p>
+            </div>
+          </div>
+        </div>
+        <p class="sincronizacion-db__error" id="sync-error"
+           role="alert" hidden></p>
+
+        <dl class="sincronizacion-db__configuracion"
+            data-tour="config-sync-configuracion">
+          <div>
+            <dt>Sincronización automática</dt>
+            <dd id="sync-automatico">Consultando…</dd>
+          </div>
+          <div>
+            <dt>Intervalo programado</dt>
+            <dd id="sync-intervalo">Consultando…</dd>
+          </div>
+          <div>
+            <dt>Fuente de ventas</dt>
+            <dd id="sync-fuente-ventas">Consultando…</dd>
+          </div>
+          <div>
+            <dt>Fuente de catálogo</dt>
+            <dd id="sync-fuente-catalogo">Consultando…</dd>
+          </div>
+        </dl>
+        <p class="sincronizacion-db__nota">
+
+        </p>
+
+        <dl class="sincronizacion-db__metricas"
+            data-tour="config-sync-metricas">
+          <div>
+            <dt>
+              <svg class="sincronizacion-db__metrica-icono" viewBox="0 0 24 24"
+                   fill="none" stroke="currentColor" stroke-width="1.8"
+                   stroke-linecap="round" stroke-linejoin="round"
+                   aria-hidden="true" focusable="false">
+                <rect x="3" y="5" width="18" height="16" rx="2" />
+                <path d="M16 3v4M8 3v4M3 10h18M8 14l2 2 5-5" />
+              </svg>
+              <span>Última ejecución</span>
+            </dt>
+            <dd class="sincronizacion-db__fechas">
+              <span id="sync-inicio">Sin ejecuciones registradas</span>
+              <span id="sync-fin"></span>
+            </dd>
+          </div>
+          <div>
+            <dt>
+              <svg class="sincronizacion-db__metrica-icono" viewBox="0 0 24 24"
+                   fill="none" stroke="currentColor" stroke-width="1.8"
+                   stroke-linecap="round" stroke-linejoin="round"
+                   aria-hidden="true" focusable="false">
+                <circle cx="12" cy="14" r="8" />
+                <path d="M12 10v4l3 2M9 2h6M12 2v4" />
+              </svg>
+              <span>Duración</span>
+            </dt>
+            <dd id="sync-duracion">—</dd>
+          </div>
+          <div>
+            <dt>
+              <svg class="sincronizacion-db__metrica-icono" viewBox="0 0 24 24"
+                   fill="none" stroke="currentColor" stroke-width="1.8"
+                   stroke-linecap="round" stroke-linejoin="round"
+                   aria-hidden="true" focusable="false">
+                <rect x="3" y="4" width="18" height="16" rx="2" />
+                <path d="M3 9h18M9 9v11M15 9v11M3 14h18" />
+              </svg>
+              <span>Filas de la última ejecución</span>
+            </dt>
+            <dd class="sincronizacion-db__conteos">
+              <span><strong id="sync-leidas">—</strong><small>Leídas</small></span>
+              <span><strong id="sync-escritas">—</strong><small>Escritas en PostgreSQL</small></span>
+            </dd>
+          </div>
+          <div>
+            <dt>
+              <svg class="sincronizacion-db__metrica-icono" viewBox="0 0 24 24"
+                   fill="none" stroke="currentColor" stroke-width="1.8"
+                   stroke-linecap="round" stroke-linejoin="round"
+                   aria-hidden="true" focusable="false">
+                <path d="M12 3 2.8 19a1.4 1.4 0 0 0 1.2 2h16a1.4 1.4 0 0 0 1.2-2L12 3Z" />
+                <path d="M12 9v5M12 17.5v.1" />
+              </svg>
+              <span>Incidencias detectadas</span>
+            </dt>
+            <dd id="sync-incidencias-total">—</dd>
+            <dd class="sincronizacion-db__ayuda">En la última ejecución</dd>
+          </div>
+        </dl>
+
+        <details class="sincronizacion-db__acordeon">
+          <summary class="sincronizacion-db__acordeon-resumen"
+                   data-tour="config-sync-conjuntos">
+            <span class="sincronizacion-db__acordeon-titulo">Detalle por conjunto</span>
+            <span id="sync-actualizado" class="sincronizacion-db__actualizado"></span>
+            <svg class="sincronizacion-db__acordeon-flecha"
+                 viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="1.8" stroke-linecap="round"
+                 stroke-linejoin="round" aria-hidden="true" focusable="false">
+              <path d="m6 9 6 6 6-6" />
+            </svg>
+          </summary>
+          <div class="sincronizacion-db__acordeon-contenido">
+            <p class="sincronizacion-db__acordeon-ayuda">
+              Lecturas, escrituras y última carga o reconciliación informadas por el servidor.
+            </p>
+            <div class="sincronizacion-db__tabla-scroll" tabindex="0"
+                 role="region" aria-label="Detalle de sincronización por conjunto">
+              <table class="sincronizacion-db__tabla">
+                <thead>
+                  <tr>
+                    <th scope="col">Conjunto</th>
+                    <th scope="col">Resultado</th>
+                    <th scope="col">Leídas</th>
+                    <th scope="col">Escritas</th>
+                    <th scope="col">Incidencias</th>
+                    <th scope="col">Duración</th>
+                    <th scope="col">Última carga</th>
+                    <th scope="col">Reconciliación</th>
+                    <th scope="col">Marca de agua (ventas)</th>
+                  </tr>
+                </thead>
+                <tbody id="sync-conjuntos">
+                  <tr><td colspan="9">Cargando conjuntos…</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </details>
+
+        <details class="sincronizacion-db__acordeon">
+          <summary class="sincronizacion-db__acordeon-resumen sincronizacion-db__acordeon-resumen--simple"
+                   data-tour="config-sync-incidencias">
+            <span class="sincronizacion-db__acordeon-titulo">Incidencias recientes</span>
+            <svg class="sincronizacion-db__acordeon-flecha"
+                 viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="1.8" stroke-linecap="round"
+                 stroke-linejoin="round" aria-hidden="true" focusable="false">
+              <path d="m6 9 6 6 6-6" />
+            </svg>
+          </summary>
+          <div class="sincronizacion-db__acordeon-contenido">
+            <p class="sincronizacion-db__acordeon-ayuda">
+              Hasta 20 incidencias registradas más recientemente; pueden pertenecer a ejecuciones anteriores.
+            </p>
+            <div class="sincronizacion-db__tabla-scroll" tabindex="0"
+                 role="region" aria-label="Incidencias recientes de la sincronización">
+              <table class="sincronizacion-db__tabla sincronizacion-db__tabla--incidencias">
+                <thead>
+                  <tr>
+                    <th scope="col">Ejecución</th>
+                    <th scope="col">Detectada</th>
+                    <th scope="col">Conjunto</th>
+                    <th scope="col">Clave</th>
+                    <th scope="col">Motivo</th>
+                  </tr>
+                </thead>
+                <tbody id="sync-incidencias">
+                  <tr><td colspan="5">Cargando incidencias…</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </details>
+      </section>
+
       <section class="configuracion-vista" id="panel-reposicion"
                role="tabpanel" aria-labelledby="tab-reposicion"
                data-panel-view="reposicion" hidden>
@@ -578,5 +786,6 @@
 {% if usuario.rol == 'admin' %}
 <script src="/static/js/respaldos.js" defer></script>
 <script src="/static/js/alertas-reposicion.js?v={{ version }}" defer></script>
+<script src="/static/js/sincronizacion-configuracion.js?v={{ version }}" defer></script>
 {% endif %}
 {% endblock %}

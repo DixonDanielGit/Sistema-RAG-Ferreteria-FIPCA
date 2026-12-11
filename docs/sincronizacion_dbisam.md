@@ -1,0 +1,209 @@
+# Sincronización DBISAM → PostgreSQL
+
+## Propósito y límites
+
+La sincronización mantiene un espejo de los datos seleccionados de A2 en
+`ferreteria_rag`. El origen DBISAM/Dbsys es **estrictamente de solo lectura**:
+la aplicación interpreta archivos `.dat` y nunca ejecuta escrituras contra
+DBISAM. Las operaciones `INSERT`, `UPDATE` y `DELETE` del sincronizador se
+ejecutan mediante PostgreSQL y afectan las tablas `dbisam_*` y sus tablas de
+seguimiento, no los archivos de A2.
+
+El espejo sirve como destino SQL para las consultas que se configuren con
+`FUENTE_CATALOGO=postgres` o `FUENTE_VENTAS=postgres`. Estas opciones cambian
+la fuente de lectura de la aplicación; no cambian la dirección de la
+sincronización.
+
+## Componentes
+
+- `app/services/dbisam_lector.py` decodifica campos de archivos DBISAM `.dat`
+  usando lectura binaria (`Path.read_bytes`). No usa ODBC ni una conexión SQL
+  al motor DBISAM.
+- `app/services/dbisam_sync.py` detecta cambios, normaliza y valida los
+  registros, y escribe el espejo en PostgreSQL.
+- `app/services/dbisam_sync_ventana.py` calcula la ventana de ventas, su marca
+  de agua y cuándo corresponde reconciliar.
+- `scripts/sincronizar_dbisam.py` es el punto de entrada CLI del sincronizador.
+- `app/api/v1/sincronizacion.py` expone el inicio manual y el estado de las
+  ejecuciones para administradores.
+- `scripts/migracion_32_0.sql` crea el espejo en `ferreteria_rag`;
+  `scripts/migracion_33_0.sql` agrega las marcas de fuente persistidas allí.
+
+El snapshot en memoria de `app/services/dbisam_snapshot.py` es otro flujo:
+alimenta consultas que todavía leen directamente de DBISAM, se refresca al
+arrancar y cada 30 minutos, y también es de solo lectura. El sincronizador del
+espejo **no** consume ese snapshot: lee los archivos fuente y compara sus
+marcas antes de decidir si debe procesarlos.
+
+## Recorrido de una ejecución
+
+1. La ejecución obtiene la ruta DBISAM configurada y verifica que exista.
+2. Abre una conexión a PostgreSQL usando `DATABASE_URL_RAG` y adquiere un
+   bloqueo asesor para evitar dos sincronizaciones simultáneas.
+3. Registra una ejecución en `dbisam_sync_ejecucion`.
+4. Comprueba las marcas de cada archivo fuente. Lee y normaliza los archivos
+   que corresponda procesar.
+5. Escribe el espejo con lotes y UPSERT, registra incidencias de datos y
+   actualiza el estado de cada conjunto.
+6. Registra el resultado, duración y cantidades; libera el bloqueo de
+   PostgreSQL.
+
+Cuando un archivo se lee dos veces durante la comprobación de estabilidad, sus
+marcas se comparan antes y después. Si cambia mientras se está leyendo, la
+carga se reporta como parcial/inestable y no avanza su marca de fuente; otra
+ejecución podrá intentarla nuevamente. Esta comprobación detecta cambios
+observables, pero no crea una transacción coherente entre varios archivos.
+Para una captura consistente, se debe usar una copia estable y coordinada con
+A2.
+
+### Archivos por conjunto
+
+| Conjunto | Archivos fuente |
+|---|---|
+| Anulaciones | `Anulaciones/SOperacionInv.dat` |
+| Catálogo | `Scategoria.dat`, `Sinventario.dat`, `Sdepositos.dat` |
+| Existencias | `SinvDep.dat` |
+| Precios | `a2InvCostosPrecios.dat` |
+| Proveedores | `Sproveedor.dat`, `Sprovinvent.dat` |
+| Tasas | `Smoneda.dat` |
+| Ventas | `SOperacionInv.dat`, `SDetalleVenta.dat` |
+
+Algunos archivos son opcionales. Si falta uno requerido, el conjunto puede
+fallar; si falta uno opcional, se informa como no disponible y no se usa para
+eliminar datos del espejo.
+
+## Cómo decide qué leer
+
+### Marcas de archivo
+
+La migración `33_0` añade `marcas_fuente` en `dbisam_sync_estado`. Para cada
+archivo se guarda en PostgreSQL una firma basada en dispositivo, identificador,
+tamaño y fechas de modificación/cambio del sistema de archivos. **No es un
+hash del contenido.**
+
+- En la primera carga no hay marcas; se leen los archivos necesarios.
+- Si la firma de un archivo no cambió, el sincronizador lo omite.
+- Si cambia, se vuelve a leer ese archivo completo y se actualizan en
+  PostgreSQL los datos correspondientes.
+- Las marcas se avanzan solo después de una lectura estable. Si no hubo cambios
+  de origen, todavía se puede actualizar el estado de la ejecución y del
+  conjunto, aunque no se relean ni se vuelvan a escribir las filas de datos.
+
+Los conjuntos de catálogo, existencias, precios, proveedores, tasas y
+anulaciones usan esta comparación por archivo. Para ventas, una marca de
+archivo cambiada provoca la lectura de cabeceras y líneas, seguida de selección
+temporal cuando no se requiere una carga completa.
+
+### Ventana de ventas
+
+El sincronizador guarda una marca de agua calculada a partir de las fechas de
+emisión y de operación de los registros leídos.
+
+- Si el espejo de ventas está vacío, no existe marca de agua o se pide una
+  reconciliación completa, carga todas las cabeceras y líneas disponibles.
+- En una carga incremental procesa operaciones dentro de la ventana desde la
+  marca de agua, incluyendo todas las líneas de las operaciones seleccionadas.
+- El solape predeterminado es de 7 días para capturar modificaciones recientes.
+- Si la marca de agua tiene más de 24 horas, la ventana usa al menos el período
+  de recuperación configurado, 30 días por defecto.
+- La reconciliación periódica se ejecuta cada 168 horas por defecto. Lee ventas
+  completas y permite marcar en el espejo registros que ya no están presentes
+  en una lectura estable.
+
+Los valores se pueden ajustar mediante `DBISAM_SYNC_SOLAPE_DIAS`,
+`DBISAM_SYNC_RECUPERACION_DIAS` y
+`DBISAM_SYNC_RECONCILIACION_HORAS`. Las incidencias —por ejemplo, una línea
+sin cabecera— se registran para revisión; la aplicación no repara los datos de
+origen.
+
+## Qué escribe y dónde
+
+El sincronizador conecta explícitamente a PostgreSQL por `DATABASE_URL_RAG`.
+Allí actualiza:
+
+- tablas espejo como `dbisam_producto`, `dbisam_existencia`,
+  `dbisam_venta` y `dbisam_venta_linea`;
+- `dbisam_sync_estado`, con marcas, último resultado y métricas por conjunto;
+- `dbisam_sync_ejecucion`, con inicio, fin y resultado de cada corrida;
+- `dbisam_sync_incidencia`, con anomalías detectadas.
+
+El mantenimiento de PostgreSQL elimina incidencias de más de 90 días y
+ejecuciones de más de 365 días. Ninguna de estas operaciones abre un archivo
+DBISAM para escritura. En Docker, el volumen de la fuente se monta con
+`read_only: true`. Si la API se ejecuta nativamente en Windows, conviene además
+dar a la cuenta del servicio permisos de solo lectura sobre la carpeta fuente.
+
+## Configuración de la fuente
+
+El valor de la ruta depende del modo de ejecución:
+
+- **API nativa de Windows:** `DBISAM_DATA_PATH` puede apuntar a la unidad de
+  red mapeada `Z:/a2_FIPCA_SE/Empre001/Data`, siempre que esté disponible para
+  la misma cuenta que inicia Uvicorn.
+- **API en Docker:** configura `DBISAM_HOST_PATH` con una copia local,
+  consistente y accesible desde Docker Desktop. Compose la monta como
+  `/dbisam` en modo de solo lectura y define dentro del contenedor
+  `DBISAM_DATA_PATH=/dbisam`. `DBISAM_HOST_PATH` tiene prioridad sobre
+  `DBISAM_DATA_PATH` al resolver el origen del montaje. No uses una unidad de
+  red mapeada como origen del bind mount de Docker Desktop.
+
+Al cambiar el origen montado o las variables de entorno, recrea la API para que
+aplique la configuración. La ruta que realmente ve un contenedor se puede
+comprobar inspeccionando el montaje `/dbisam` y confirmando que `RW` sea
+`false`.
+
+## Inicio, programación y estado
+
+La sincronización automática está desactivada por defecto. Con
+`DBISAM_SYNC_HABILITADO=true`, la API lanza `scripts.sincronizar_dbisam` en
+modo `auto` cada `DBISAM_SYNC_INTERVALO_MINUTOS` (15 minutos por defecto).
+Desactivarla solo detiene esa programación: el inicio manual del administrador
+sigue disponible.
+
+El botón **Sincronizar datos** llama a `POST /api/v1/sincronizacion/dbisam`,
+que acepta la solicitud y lanza el proceso en segundo plano. La ruta requiere
+rol de administrador y protección CSRF. La interfaz muestra el modal de espera,
+sigue el identificador de ejecución y avisa al terminar. El seguimiento del
+navegador se conserva durante una recarga de la página.
+
+El estado y la última ejecución se consultan en
+`GET /api/v1/sincronizacion/dbisam/estado`, también con rol de administrador.
+Revisa `en_curso`, `ultima_ejecucion.resultado`, `filas_leidas`,
+`filas_escritas`, `filas_incidencia`, `duracion_ms` y las incidencias recientes.
+El endpoint no ofrece porcentaje ni tiempo restante estimado.
+
+Para comprobar la lectura y validación sin escribir filas de datos ni
+seguimiento en PostgreSQL, se puede ejecutar un dry-run:
+
+```powershell
+docker compose -f docker-compose.yml -f docker-compose.dbisam.yml run --rm --no-deps api python -m scripts.sincronizar_dbisam --modo auto --dry-run --json
+```
+
+El dry-run aún necesita acceso de lectura a la fuente y conexión de lectura a
+`ferreteria_rag` para obtener las marcas y el estado existentes. No inicia una
+ejecución persistente ni aplica cambios al espejo. La prueba real del botón no
+es dry-run: realiza los UPSERT correspondientes en PostgreSQL.
+
+## Migraciones requeridas
+
+Aplicar en `ferreteria_rag`, en orden:
+
+```powershell
+venv\Scripts\python.exe scripts\aplicar_migracion.py 32_0
+venv\Scripts\python.exe scripts\aplicar_migracion.py 33_0
+```
+
+`32_0` crea el espejo y las tablas de ejecución/estado/incidencias.
+`33_0` agrega las marcas persistidas por archivo. La migración 33 no toca
+DBISAM/Dbsys; altera únicamente el esquema PostgreSQL del espejo.
+
+## Referencias de implementación
+
+- Lector binario: `app/services/dbisam_lector.py`
+- Lógica incremental y escrituras PostgreSQL:
+  `app/services/dbisam_sync.py`
+- Cálculo de ventana: `app/services/dbisam_sync_ventana.py`
+- CLI: `scripts/sincronizar_dbisam.py`
+- API de estado e inicio: `app/api/v1/sincronizacion.py`
+- Esquema: `scripts/migracion_32_0.sql` y `scripts/migracion_33_0.sql`
+- Mapa estructural de tablas: [DBISAM](dbisam.md)

@@ -119,6 +119,44 @@ def _marca_archivo(ruta: Path) -> tuple[int, int, int, int, int]:
     return (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
 
 
+def _marca_fuente(ruta: Path | None) -> str | None:
+    """Serializa la marca de un archivo de lectura; nunca lo modifica."""
+    if ruta is None or not ruta.is_file():
+        return None
+    try:
+        return json.dumps(_marca_archivo(ruta), separators=(",", ":"))
+    except OSError:
+        return None
+
+
+def _obtener_marcas_fuente(cur, tabla: str) -> dict[str, str]:
+    cur.execute(
+        "SELECT marcas_fuente FROM dbisam_sync_estado WHERE tabla = %s",
+        (tabla,),
+    )
+    fila = cur.fetchone()
+    if fila is None:
+        return {}
+    valor = fila[0]
+    return dict(valor) if isinstance(valor, dict) else {}
+
+
+def _fuente_sin_cambios(
+    ruta: Path | None,
+    clave: str,
+    marcas: dict[str, str],
+) -> bool:
+    marca = _marca_fuente(ruta)
+    return marca is not None and marcas.get(clave) == marca
+
+
+def _obtener_codigos_catalogo(cur) -> set[str]:
+    cur.execute(
+        "SELECT codigo FROM dbisam_producto WHERE presente_origen"
+    )
+    return {str(fila[0]) for fila in cur.fetchall()}
+
+
 def _leer_tabla_estable(
     ruta: Path | None,
     campos: Sequence[str],
@@ -890,19 +928,22 @@ def _guardar_estado_conjunto(
     marca_agua: dt.datetime | None = None,
     reconciliado: bool = False,
     avanzar_marca: bool = True,
+    marcas_fuente: dict[str, str] | None = None,
+    actualizar_marcas: bool = False,
 ) -> None:
     cur.execute(
         """
         INSERT INTO dbisam_sync_estado (
             tabla, marca_agua, ultima_carga, ultima_reconciliacion,
             ultimo_modo, ultimo_resultado, filas_leidas, filas_escritas,
-            filas_incidencia, duracion_ms, mensaje, actualizado_en
+            filas_incidencia, duracion_ms, mensaje, marcas_fuente, actualizado_en
         )
         VALUES (
             %s, %s,
             CASE WHEN %s IN ('ok', 'parcial') THEN CURRENT_TIMESTAMP ELSE NULL END,
             CASE WHEN %s AND %s = 'ok' THEN CURRENT_TIMESTAMP ELSE NULL END,
-            %s, %s, %s, %s, %s, %s, %s, CURRENT_TIMESTAMP
+            %s, %s, %s, %s, %s, %s, %s,
+            %s::jsonb, CURRENT_TIMESTAMP
         )
         ON CONFLICT (tabla) DO UPDATE SET
             marca_agua = CASE
@@ -924,6 +965,10 @@ def _guardar_estado_conjunto(
             filas_incidencia = EXCLUDED.filas_incidencia,
             duracion_ms = EXCLUDED.duracion_ms,
             mensaje = EXCLUDED.mensaje,
+            marcas_fuente = CASE
+                WHEN %s AND EXCLUDED.marcas_fuente IS NOT NULL THEN EXCLUDED.marcas_fuente
+                ELSE dbisam_sync_estado.marcas_fuente
+            END,
             actualizado_en = CURRENT_TIMESTAMP
         """,
         (
@@ -939,8 +984,10 @@ def _guardar_estado_conjunto(
             conjunto.filas_incidencia,
             conjunto.duracion_ms,
             conjunto.mensaje,
+            json.dumps(marcas_fuente or {}, ensure_ascii=False),
             avanzar_marca,
             reconciliado,
+            actualizar_marcas,
         ),
     )
 
@@ -1044,8 +1091,19 @@ def sincronizar(
             inc_anul: list[dict[str, Any]] = []
             try:
                 ruta_anul = _resolver_archivo(carpeta, "Anulaciones", "SOperacionInv.dat")
-                estado_arch, crudas = _leer_tabla_estable(
-                    ruta_anul, ("FTI_AUTOINCREMENT", "FTI_TIPO"), opcional=True
+                with con.cursor() as cur:
+                    marcas_anul = _obtener_marcas_fuente(cur, "anulaciones")
+                leer_anul = not _fuente_sin_cambios(
+                    ruta_anul,
+                    "Anulaciones/SOperacionInv.dat",
+                    marcas_anul,
+                )
+                estado_arch, crudas = (
+                    _leer_tabla_estable(
+                        ruta_anul, ("FTI_AUTOINCREMENT", "FTI_TIPO"), opcional=True
+                    )
+                    if leer_anul
+                    else ("ok", [])
                 )
                 if estado_arch == "no_disponible":
                     conj = ResultadoConjunto("anulaciones", "no_disponible", mensaje="Archivo ausente")
@@ -1061,7 +1119,7 @@ def sincronizar(
                     escritas = 0
                     if not dry_run:
                         with con.cursor() as cur:
-                            escritas = _upsert_anulaciones(cur, norm, estable, page_size)
+                            escritas = _upsert_anulaciones(cur, norm, leer_anul and estable, page_size)
                             _registrar_incidencias(cur, id_ejecucion, inc_anul, page_size)
                     conj = ResultadoConjunto(
                         "anulaciones",
@@ -1073,7 +1131,20 @@ def sincronizar(
                     )
                     if not dry_run:
                         with con.cursor() as cur:
-                            _guardar_estado_conjunto(cur, conj, modo=modo, reconciliado=estable, avanzar_marca=False)
+                            marcas_actualizadas = dict(marcas_anul)
+                            if leer_anul and estado_arch == "ok":
+                                marca = _marca_fuente(ruta_anul)
+                                if marca is not None:
+                                    marcas_actualizadas["Anulaciones/SOperacionInv.dat"] = marca
+                            _guardar_estado_conjunto(
+                                cur,
+                                conj,
+                                modo=modo,
+                                reconciliado=estable,
+                                avanzar_marca=False,
+                                marcas_fuente=marcas_actualizadas,
+                                actualizar_marcas=True,
+                            )
                         con.commit()
             except (OSError, FormatoDBISAMInvalido, psycopg2.Error) as exc:
                 con.rollback()
@@ -1088,9 +1159,28 @@ def sincronizar(
                 ruta_cat = _resolver_archivo(carpeta, "Scategoria.dat")
                 ruta_prod = _resolver_archivo(carpeta, "Sinventario.dat")
                 ruta_dep = _resolver_archivo(carpeta, "Sdepositos.dat")
-                est_c, cr_c = _leer_tabla_estable(ruta_cat, ("FD_CODIGO", "FD_DESCRIPCION", "FD_STATUS"))
-                est_p, cr_p = _leer_tabla_estable(ruta_prod, ("FI_CODIGO", "FI_DESCRIPCION", "FI_CATEGORIA", "FI_MARCA", "FI_STATUS"))
-                est_d, cr_d = _leer_tabla_estable(ruta_dep, ("FDP_CODIGO", "FDP_DESCRIPCION", "FDP_STATUS"))
+                with con.cursor() as cur:
+                    marcas_cat = _obtener_marcas_fuente(cur, "catalogo")
+
+                leer_cat = not _fuente_sin_cambios(ruta_cat, "Scategoria.dat", marcas_cat)
+                leer_prod = not _fuente_sin_cambios(ruta_prod, "Sinventario.dat", marcas_cat)
+                leer_dep = not _fuente_sin_cambios(ruta_dep, "Sdepositos.dat", marcas_cat)
+
+                est_c, cr_c = (
+                    _leer_tabla_estable(ruta_cat, ("FD_CODIGO", "FD_DESCRIPCION", "FD_STATUS"))
+                    if leer_cat
+                    else ("ok", [])
+                )
+                est_p, cr_p = (
+                    _leer_tabla_estable(ruta_prod, ("FI_CODIGO", "FI_DESCRIPCION", "FI_CATEGORIA", "FI_MARCA", "FI_STATUS"))
+                    if leer_prod
+                    else ("ok", [])
+                )
+                est_d, cr_d = (
+                    _leer_tabla_estable(ruta_dep, ("FDP_CODIGO", "FDP_DESCRIPCION", "FDP_STATUS"))
+                    if leer_dep
+                    else ("ok", [])
+                )
 
                 cats = []
                 for f in cr_c:
@@ -1121,21 +1211,40 @@ def sincronizar(
                 escritas = 0
                 if not dry_run:
                     with con.cursor() as cur:
-                        escritas += _upsert_categorias(cur, cats, est_c == "ok", page_size)
-                        escritas += _upsert_productos(cur, prods, est_p == "ok", page_size)
-                        escritas += _upsert_depositos(cur, deps, est_d == "ok", page_size)
+                        escritas += _upsert_categorias(cur, cats, leer_cat and est_c == "ok", page_size)
+                        escritas += _upsert_productos(cur, prods, leer_prod and est_p == "ok", page_size)
+                        escritas += _upsert_depositos(cur, deps, leer_dep and est_d == "ok", page_size)
                         _registrar_incidencias(cur, id_ejecucion, inc_cat, page_size)
+                        codigos_catalogo_leidos = _obtener_codigos_catalogo(cur)
                 conj = ResultadoConjunto(
                     "catalogo",
                     "ok" if estable else "parcial",
-                    len(cr_c) + len(cr_p) + len(cr_d),
+                    (len(cr_c) + len(cr_p) + len(cr_d)) if (leer_cat or leer_prod or leer_dep) else 0,
                     escritas,
                     len(inc_cat),
                     int((time.monotonic() - t0) * 1000),
                 )
                 if not dry_run:
                     with con.cursor() as cur:
-                        _guardar_estado_conjunto(cur, conj, modo=modo, reconciliado=estable, avanzar_marca=False)
+                        marcas_actualizadas = dict(marcas_cat)
+                        for ruta, clave, leida, estado in (
+                            (ruta_cat, "Scategoria.dat", leer_cat, est_c),
+                            (ruta_prod, "Sinventario.dat", leer_prod, est_p),
+                            (ruta_dep, "Sdepositos.dat", leer_dep, est_d),
+                        ):
+                            if leida and estado == "ok":
+                                marca = _marca_fuente(ruta)
+                                if marca is not None:
+                                    marcas_actualizadas[clave] = marca
+                        _guardar_estado_conjunto(
+                            cur,
+                            conj,
+                            modo=modo,
+                            reconciliado=estable,
+                            avanzar_marca=False,
+                            marcas_fuente=marcas_actualizadas,
+                            actualizar_marcas=True,
+                        )
                     con.commit()
             except (OSError, FormatoDBISAMInvalido, psycopg2.Error) as exc:
                 con.rollback()
@@ -1148,9 +1257,16 @@ def sincronizar(
             inc_ex: list[dict[str, Any]] = []
             try:
                 ruta_ex = _resolver_archivo(carpeta, "SinvDep.dat")
-                est_ex, cr_ex = _leer_tabla_estable(
-                    ruta_ex,
-                    ("FT_CODIGOPRODUCTO", "FT_CODIGODEPOSITO", "FT_LOTE", "FT_EXISTENCIA", "FT_TIPO", "FT_STATUS", "FT_VISIBLE"),
+                with con.cursor() as cur:
+                    marcas_ex = _obtener_marcas_fuente(cur, "existencias")
+                leer_ex = not _fuente_sin_cambios(ruta_ex, "SinvDep.dat", marcas_ex)
+                est_ex, cr_ex = (
+                    _leer_tabla_estable(
+                        ruta_ex,
+                        ("FT_CODIGOPRODUCTO", "FT_CODIGODEPOSITO", "FT_LOTE", "FT_EXISTENCIA", "FT_TIPO", "FT_STATUS", "FT_VISIBLE"),
+                    )
+                    if leer_ex
+                    else ("ok", [])
                 )
                 exs = []
                 for f in cr_ex:
@@ -1163,19 +1279,32 @@ def sincronizar(
                 escritas = 0
                 if not dry_run:
                     with con.cursor() as cur:
-                        escritas = _upsert_existencias(cur, exs, estable, page_size)
+                        escritas = _upsert_existencias(cur, exs, leer_ex and estable, page_size)
                         _registrar_incidencias(cur, id_ejecucion, inc_ex, page_size)
                 conj = ResultadoConjunto(
                     "existencias",
                     "ok" if estable else "parcial",
-                    len(cr_ex),
+                    len(cr_ex) if leer_ex else 0,
                     escritas,
                     len(inc_ex),
                     int((time.monotonic() - t0) * 1000),
                 )
                 if not dry_run:
                     with con.cursor() as cur:
-                        _guardar_estado_conjunto(cur, conj, modo=modo, reconciliado=estable, avanzar_marca=False)
+                        marcas_actualizadas = dict(marcas_ex)
+                        if leer_ex and est_ex == "ok":
+                            marca = _marca_fuente(ruta_ex)
+                            if marca is not None:
+                                marcas_actualizadas["SinvDep.dat"] = marca
+                        _guardar_estado_conjunto(
+                            cur,
+                            conj,
+                            modo=modo,
+                            reconciliado=estable,
+                            avanzar_marca=False,
+                            marcas_fuente=marcas_actualizadas,
+                            actualizar_marcas=True,
+                        )
                     con.commit()
             except (OSError, FormatoDBISAMInvalido, psycopg2.Error) as exc:
                 con.rollback()
@@ -1188,19 +1317,26 @@ def sincronizar(
             inc_pr: list[dict[str, Any]] = []
             try:
                 ruta_pr = _resolver_archivo(carpeta, "a2InvCostosPrecios.dat")
-                est_pr, cr_pr = _leer_tabla_estable(
-                    ruta_pr,
-                    (
-                        "FIC_CODEITEM",
-                        "FIC_COSTOACTEXTRANJERO",
-                        "FIC_P01PRECIOSINIMPUESTO",
-                        "FIC_P01IPRECIOTOTAL",
-                        "FIC_P01PRECIOTOTALEXT",
-                        "FIC_IMP01ACTIVO",
-                        "FIC_IMP01EXENTO",
-                        "FIC_IMP01MONTO",
-                    ),
-                    opcional=True,
+                with con.cursor() as cur:
+                    marcas_pr = _obtener_marcas_fuente(cur, "precios")
+                leer_pr = not _fuente_sin_cambios(ruta_pr, "a2InvCostosPrecios.dat", marcas_pr)
+                est_pr, cr_pr = (
+                    _leer_tabla_estable(
+                        ruta_pr,
+                        (
+                            "FIC_CODEITEM",
+                            "FIC_COSTOACTEXTRANJERO",
+                            "FIC_P01PRECIOSINIMPUESTO",
+                            "FIC_P01IPRECIOTOTAL",
+                            "FIC_P01PRECIOTOTALEXT",
+                            "FIC_IMP01ACTIVO",
+                            "FIC_IMP01EXENTO",
+                            "FIC_IMP01MONTO",
+                        ),
+                        opcional=True,
+                    )
+                    if leer_pr
+                    else ("ok", [])
                 )
                 if est_pr == "no_disponible":
                     conj = ResultadoConjunto("precios", "no_disponible", mensaje="Archivo ausente")
@@ -1220,19 +1356,32 @@ def sincronizar(
                     escritas = 0
                     if not dry_run:
                         with con.cursor() as cur:
-                            escritas = _upsert_precios(cur, prs, estable, page_size)
+                            escritas = _upsert_precios(cur, prs, leer_pr and estable, page_size)
                             _registrar_incidencias(cur, id_ejecucion, inc_pr, page_size)
                     conj = ResultadoConjunto(
                         "precios",
                         "ok" if estable else "parcial",
-                        len(cr_pr),
+                        len(cr_pr) if leer_pr else 0,
                         escritas,
                         len(inc_pr),
                         int((time.monotonic() - t0) * 1000),
                     )
                     if not dry_run:
                         with con.cursor() as cur:
-                            _guardar_estado_conjunto(cur, conj, modo=modo, reconciliado=estable, avanzar_marca=False)
+                            marcas_actualizadas = dict(marcas_pr)
+                            if leer_pr and est_pr == "ok":
+                                marca = _marca_fuente(ruta_pr)
+                                if marca is not None:
+                                    marcas_actualizadas["a2InvCostosPrecios.dat"] = marca
+                            _guardar_estado_conjunto(
+                                cur,
+                                conj,
+                                modo=modo,
+                                reconciliado=estable,
+                                avanzar_marca=False,
+                                marcas_fuente=marcas_actualizadas,
+                                actualizar_marcas=True,
+                            )
                         con.commit()
             except (OSError, FormatoDBISAMInvalido, psycopg2.Error) as exc:
                 con.rollback()
@@ -1246,13 +1395,25 @@ def sincronizar(
             try:
                 ruta_pv = _resolver_archivo(carpeta, "Sproveedor.dat")
                 ruta_pp = _resolver_archivo(carpeta, "Sprovinvent.dat")
-                est_pv, cr_pv = _leer_tabla_estable(
-                    ruta_pv,
-                    ("FP_CODIGO", "FP_DESCRIPCION", "FP_TELEFONO", "FP_EMAIL", "FP_CONTACTO", "FP_RIF", "FP_STATUS"),
-                    opcional=True,
+                with con.cursor() as cur:
+                    marcas_pv = _obtener_marcas_fuente(cur, "proveedores")
+                leer_pv = not _fuente_sin_cambios(ruta_pv, "Sproveedor.dat", marcas_pv)
+                leer_pp = not _fuente_sin_cambios(ruta_pp, "Sprovinvent.dat", marcas_pv)
+                est_pv, cr_pv = (
+                    _leer_tabla_estable(
+                        ruta_pv,
+                        ("FP_CODIGO", "FP_DESCRIPCION", "FP_TELEFONO", "FP_EMAIL", "FP_CONTACTO", "FP_RIF", "FP_STATUS"),
+                        opcional=True,
+                    )
+                    if leer_pv
+                    else ("ok", [])
                 )
-                est_pp, cr_pp = _leer_tabla_estable(
-                    ruta_pp, ("FTP_CODEPRODUCTO", "FTP_CODPROVEEDOR"), opcional=True
+                est_pp, cr_pp = (
+                    _leer_tabla_estable(
+                        ruta_pp, ("FTP_CODEPRODUCTO", "FTP_CODPROVEEDOR"), opcional=True
+                    )
+                    if leer_pp
+                    else ("ok", [])
                 )
                 if est_pv == "no_disponible" or est_pp == "no_disponible":
                     conj = ResultadoConjunto("proveedores", "no_disponible", mensaje="Archivo ausente")
@@ -1283,19 +1444,42 @@ def sincronizar(
                     escritas = 0
                     if not dry_run:
                         with con.cursor() as cur:
-                            escritas = _upsert_proveedores(cur, provs, rels, estable, page_size)
+                            escritas = _upsert_proveedores(
+                                cur,
+                                provs,
+                                rels,
+                                (leer_pv and leer_pp and estable),
+                                page_size,
+                            )
                             _registrar_incidencias(cur, id_ejecucion, inc_pv, page_size)
                     conj = ResultadoConjunto(
                         "proveedores",
                         "ok" if estable else "parcial",
-                        len(cr_pv) + len(cr_pp),
+                        (len(cr_pv) + len(cr_pp)) if (leer_pv or leer_pp) else 0,
                         escritas,
                         len(inc_pv),
                         int((time.monotonic() - t0) * 1000),
                     )
                     if not dry_run:
                         with con.cursor() as cur:
-                            _guardar_estado_conjunto(cur, conj, modo=modo, reconciliado=estable, avanzar_marca=False)
+                            marcas_actualizadas = dict(marcas_pv)
+                            for ruta, clave, leida, estado in (
+                                (ruta_pv, "Sproveedor.dat", leer_pv, est_pv),
+                                (ruta_pp, "Sprovinvent.dat", leer_pp, est_pp),
+                            ):
+                                if leida and estado == "ok":
+                                    marca = _marca_fuente(ruta)
+                                    if marca is not None:
+                                        marcas_actualizadas[clave] = marca
+                            _guardar_estado_conjunto(
+                                cur,
+                                conj,
+                                modo=modo,
+                                reconciliado=estable,
+                                avanzar_marca=False,
+                                marcas_fuente=marcas_actualizadas,
+                                actualizar_marcas=True,
+                            )
                         con.commit()
             except (OSError, FormatoDBISAMInvalido, psycopg2.Error) as exc:
                 con.rollback()
@@ -1308,8 +1492,15 @@ def sincronizar(
             inc_ts: list[dict[str, Any]] = []
             try:
                 ruta_ts = _resolver_archivo(carpeta, "Smoneda.dat")
-                est_ts, cr_ts = _leer_tabla_estable(
-                    ruta_ts, ("FM_CODE", "FM_DESCRIPCION", "FM_FACTOR", "FM_STATUS"), opcional=True
+                with con.cursor() as cur:
+                    marcas_ts = _obtener_marcas_fuente(cur, "tasas")
+                leer_ts = not _fuente_sin_cambios(ruta_ts, "Smoneda.dat", marcas_ts)
+                est_ts, cr_ts = (
+                    _leer_tabla_estable(
+                        ruta_ts, ("FM_CODE", "FM_DESCRIPCION", "FM_FACTOR", "FM_STATUS"), opcional=True
+                    )
+                    if leer_ts
+                    else ("ok", [])
                 )
                 if est_ts == "no_disponible":
                     conj = ResultadoConjunto("tasas", "no_disponible", mensaje="Archivo ausente")
@@ -1329,19 +1520,32 @@ def sincronizar(
                     escritas = 0
                     if not dry_run:
                         with con.cursor() as cur:
-                            escritas = _upsert_tasas(cur, tasas, estable, page_size)
+                            escritas = _upsert_tasas(cur, tasas, leer_ts and estable, page_size)
                             _registrar_incidencias(cur, id_ejecucion, inc_ts, page_size)
                     conj = ResultadoConjunto(
                         "tasas",
                         "ok" if estable else "parcial",
-                        len(cr_ts),
+                        len(cr_ts) if leer_ts else 0,
                         escritas,
                         len(inc_ts),
                         int((time.monotonic() - t0) * 1000),
                     )
                     if not dry_run:
                         with con.cursor() as cur:
-                            _guardar_estado_conjunto(cur, conj, modo=modo, reconciliado=estable, avanzar_marca=False)
+                            marcas_actualizadas = dict(marcas_ts)
+                            if leer_ts and est_ts == "ok":
+                                marca = _marca_fuente(ruta_ts)
+                                if marca is not None:
+                                    marcas_actualizadas["Smoneda.dat"] = marca
+                            _guardar_estado_conjunto(
+                                cur,
+                                conj,
+                                modo=modo,
+                                reconciliado=estable,
+                                avanzar_marca=False,
+                                marcas_fuente=marcas_actualizadas,
+                                actualizar_marcas=True,
+                            )
                         con.commit()
             except (OSError, FormatoDBISAMInvalido, psycopg2.Error) as exc:
                 con.rollback()
@@ -1362,43 +1566,70 @@ def sincronizar(
                     ultima_rec: dt.datetime | None = fila_est[1] if fila_est else None
                     cur.execute("SELECT COUNT(*) FROM dbisam_venta")
                     destino_vacio = int(cur.fetchone()[0]) == 0
+                    marcas_vn = _obtener_marcas_fuente(cur, "ventas")
 
                 ruta_cab = _resolver_archivo(carpeta, "SOperacionInv.dat")
                 ruta_lin = _resolver_archivo(carpeta, "SDetalleVenta.dat")
-                est_cab, cr_cab = _leer_tabla_estable(
-                    ruta_cab,
-                    (
-                        "FTI_AUTOINCREMENT",
-                        "FTI_TIPO",
-                        "FTI_DOCUMENTO",
-                        "FTI_STATUS",
-                        "FTI_VISIBLE",
-                        "FTI_TOTALNETO",
-                        "FTI_FACTORREFERENCIA",
-                        "FTI_FECHAEMISION",
-                        "FTI_HORA",
-                        "FTI_FECHAFACTURA",
-                        "FTI_DEPOSITOSOURCE",
-                    ),
+
+                es_reconciliacion = modo == "reconciliacion"
+                if modo in {"auto", "ventas"} and not destino_vacio and marca_actual is not None:
+                    if requiere_reconciliacion(
+                        ultima_rec,
+                        _ahora_utc(),
+                        settings.dbisam_sync_reconciliacion_horas,
+                    ):
+                        es_reconciliacion = True
+
+                es_completa = (
+                    es_reconciliacion
+                    or modo == "completa"
+                    or destino_vacio
+                    or marca_actual is None
                 )
-                est_lin, cr_lin = _leer_tabla_estable(
-                    ruta_lin,
-                    (
-                        "FDI_AUTOINCREMENT",
-                        "FDI_OPERACION_AUTOINCREMENT",
-                        "FDI_LINEA",
-                        "FDI_DOCUMENTO",
-                        "FDI_TIPOOPERACION",
-                        "FDI_STATUS",
-                        "FDI_VISIBLE",
-                        "FDI_CODIGO",
-                        "FDI_CANTIDAD",
-                        "FDI_FECHAOPERACION",
-                        "FDI_PRECIOCONDESCUENTO",
-                        "FDI_PRECIOSINDESCUENTO",
-                        "FDI_COSTOACTUALEXT",
-                    ),
+                leer_ventas = (
+                    es_completa
+                    or not _fuente_sin_cambios(ruta_cab, "SOperacionInv.dat", marcas_vn)
+                    or not _fuente_sin_cambios(ruta_lin, "SDetalleVenta.dat", marcas_vn)
                 )
+
+                if leer_ventas:
+                    est_cab, cr_cab = _leer_tabla_estable(
+                        ruta_cab,
+                        (
+                            "FTI_AUTOINCREMENT",
+                            "FTI_TIPO",
+                            "FTI_DOCUMENTO",
+                            "FTI_STATUS",
+                            "FTI_VISIBLE",
+                            "FTI_TOTALNETO",
+                            "FTI_FACTORREFERENCIA",
+                            "FTI_FECHAEMISION",
+                            "FTI_HORA",
+                            "FTI_FECHAFACTURA",
+                            "FTI_DEPOSITOSOURCE",
+                        ),
+                    )
+                    est_lin, cr_lin = _leer_tabla_estable(
+                        ruta_lin,
+                        (
+                            "FDI_AUTOINCREMENT",
+                            "FDI_OPERACION_AUTOINCREMENT",
+                            "FDI_LINEA",
+                            "FDI_DOCUMENTO",
+                            "FDI_TIPOOPERACION",
+                            "FDI_STATUS",
+                            "FDI_VISIBLE",
+                            "FDI_CODIGO",
+                            "FDI_CANTIDAD",
+                            "FDI_FECHAOPERACION",
+                            "FDI_PRECIOCONDESCUENTO",
+                            "FDI_PRECIOSINDESCUENTO",
+                            "FDI_COSTOACTUALEXT",
+                        ),
+                    )
+                else:
+                    est_cab, cr_cab = "ok", []
+                    est_lin, cr_lin = "ok", []
 
                 cabs_norm: list[dict[str, Any]] = []
                 for f in cr_cab:
@@ -1417,14 +1648,6 @@ def sincronizar(
                 lins_norm = _deduplicar(lins_norm, lambda r: r["id_linea"], "dbisam_venta_linea", inc_vn)
 
                 lectura_estable = est_cab == "ok" and est_lin == "ok"
-
-                # Determinar si es reconciliacion, completa o incremental
-                es_reconciliacion = modo == "reconciliacion"
-                if modo in {"auto", "ventas"} and not destino_vacio and marca_actual is not None:
-                    if requiere_reconciliacion(ultima_rec, _ahora_utc(), settings.dbisam_sync_reconciliacion_horas):
-                        es_reconciliacion = True
-
-                es_completa = es_reconciliacion or modo == "completa" or destino_vacio or marca_actual is None
 
                 if es_completa and desde is None and hasta is None:
                     cabs_sel, lins_sel = cabs_norm, lins_norm
@@ -1501,6 +1724,15 @@ def sincronizar(
                 )
                 if not dry_run:
                     with con.cursor() as cur:
+                        marcas_actualizadas = dict(marcas_vn)
+                        if leer_ventas and lectura_estable:
+                            for ruta, clave in (
+                                (ruta_cab, "SOperacionInv.dat"),
+                                (ruta_lin, "SDetalleVenta.dat"),
+                            ):
+                                marca = _marca_fuente(ruta)
+                                if marca is not None:
+                                    marcas_actualizadas[clave] = marca
                         _guardar_estado_conjunto(
                             cur,
                             conj,
@@ -1508,6 +1740,8 @@ def sincronizar(
                             marca_agua=nueva_marca,
                             reconciliado=marcar_ausencias,
                             avanzar_marca=lectura_estable and nueva_marca is not None,
+                            marcas_fuente=marcas_actualizadas,
+                            actualizar_marcas=True,
                         )
                     con.commit()
             except (OSError, FormatoDBISAMInvalido, psycopg2.Error) as exc:

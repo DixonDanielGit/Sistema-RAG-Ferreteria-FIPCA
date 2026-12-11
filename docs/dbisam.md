@@ -135,11 +135,26 @@ tipo, no por número de documento.
   semántica de mínimos. Los mínimos y agotados siguen deshabilitados.
 - Cuentas, roles, permisos, bitácora e historial permanecen en PostgreSQL.
 
-## Espejo incremental en PostgreSQL (migración `32_0`)
+## Espejo incremental en PostgreSQL (migraciones `32_0` y `33_0`)
 
 Las tablas `dbisam_*` en `ferreteria_rag` actúan como espejo de solo lectura
 alimentado por `scripts/sincronizar_dbisam.py` (`app/services/dbisam_sync.py`),
-usando carga completa para catálogo/existencias/precios/proveedores/tasas/anulaciones
-y ventana temporal con solape + reconciliación periódica para ventas y líneas.
-Las banderas `FUENTE_VENTAS` y `FUENTE_CATALOGO` (`dbisam` | `postgres`)
-permiten conmutar las lecturas y revertir sin tocar A2.
+usando marcas por archivo para evitar releer conjuntos sin cambios. Cuando
+cambia un archivo de catálogo, existencias, precios, proveedores, tasas o
+anulaciones, se lee ese archivo completo; las ventas usan una ventana temporal
+con solape y una reconciliación completa periódica. Las banderas
+`FUENTE_VENTAS` y `FUENTE_CATALOGO` (`dbisam` | `postgres`) permiten conmutar
+las lecturas de la aplicación entre los archivos y el espejo, sin tocar A2.
+
+La migración `33_0` agrega marcas persistidas por archivo en
+`dbisam_sync_estado.marcas_fuente`. Una ejecución posterior compara esas marcas
+antes de leer los archivos; si no cambiaron, no se vuelven a leer ni se
+actualizan las filas de datos correspondientes. Si cambia un archivo, solo se
+lee ese archivo y los UPSERT evitan reescribir filas idénticas. Las marcas,
+ejecuciones e incidencias se guardan en PostgreSQL, por lo que una corrida sin
+cambios todavía puede actualizar sus datos de seguimiento. La carga inicial y
+cualquier reconciliación completa de ventas leen todos los archivos necesarios.
+
+La fuente DBISAM permanece estrictamente de solo lectura; la lógica, los
+destinos PostgreSQL y el procedimiento operativo están descritos en la
+[guía de sincronización DBISAM](sincronizacion_dbisam.md).

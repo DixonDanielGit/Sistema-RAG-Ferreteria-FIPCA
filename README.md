@@ -103,39 +103,47 @@ docker compose stop api
 docker compose rm -f api
 ```
 
-### Conectar la copia DBISAM (solo lectura)
+### Conectar la fuente DBISAM (solo lectura)
 
 El chat consulta catálogo y existencias; el dashboard y las estadísticas de
-ventas leen también sus tablas DBISAM. Los datos se leen de archivos `.dat`,
-sin ODBC ni escrituras. Usa solo una copia consistente, separada de A2, y
-contrasta los supuestos funcionales con DBSYS antes de usar los indicadores
-como cifras oficiales.
+ventas leen también sus tablas DBISAM. La aplicación interpreta archivos
+`.dat` en modo de solo lectura; no usa ODBC ni escribe en DBISAM/Dbsys.
+Contrasta los supuestos funcionales con A2 antes de usar los indicadores como
+cifras oficiales.
 
-En `.env`, establece `DBISAM_DATA_PATH` con la carpeta de la copia. Para la
-ruta entregada, la línea es:
+La configuración depende de dónde se ejecuta la API:
+
+**API nativa en Windows:** `DBISAM_DATA_PATH` debe ser accesible para la misma
+cuenta de Windows que inicia Uvicorn. Para la unidad de red mapeada de esta
+instalación:
 
 ```dotenv
-DBISAM_DATA_PATH="C:/Users/Usuario/Documents/a2 actual/a2_FIPCA_SE/Empre001/Data"
+DBISAM_DATA_PATH="Z:/a2_FIPCA_SE/Empre001/Data"
 ```
 
-El override resuelve la ruta de Windows en el host, la monta en `/dbisam` como
-solo lectura y falla si la variable no está definida o la carpeta no existe.
-No se debe montar la carpeta activa de A2. La API captura y valida las tablas
-DBISAM al arrancar y vuelve a refrescar el snapshot en memoria cada 30 minutos.
-Las consultas del chat y Excel, ventas, dashboard e inventario leen esa captura,
-no recorren los `.dat` por solicitud. El snapshot se publica completo y de forma
-atómica; si falla una actualización, se conserva la última captura válida y las
-vistas informan su fecha. Si aún no hay una captura válida, las consultas
-responden como fuente no disponible. El Compose incluido ejecuta una sola
-instancia API; el snapshot no se comparte entre procesos ni réplicas, por lo que
-no se debe aumentar el número de workers o instancias sin incorporar un
-almacenamiento compartido o un único refrescador coordinado.
+**API en Docker:** no uses la unidad mapeada `Z:` como montaje del contenedor.
+Configura `DBISAM_HOST_PATH` con una copia local consistente y accesible para
+Docker Desktop; Compose la monta como `/dbisam` en modo de solo lectura.
+`DBISAM_HOST_PATH` tiene prioridad sobre `DBISAM_DATA_PATH` para elegir la ruta
+del host, y la configuración del contenedor establece
+`DBISAM_DATA_PATH=/dbisam`.
 
-Construye y arranca la API con:
+No montes la carpeta activa mientras A2 la modifica. El snapshot de consultas
+se captura y valida al arrancar, se refresca cada 30 minutos y se conserva la
+última captura válida si un refresco falla. El espejo incremental de
+PostgreSQL es independiente de ese snapshot y tiene su propio flujo de lectura
+y sincronización, explicado en la [guía de sincronización DBISAM](docs/sincronizacion_dbisam.md).
+
+Para la modalidad Docker, construye y arranca la API con:
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.dbisam.yml up -d --build api
 ```
+
+El Compose incluido ejecuta una sola instancia API; el snapshot no se comparte
+entre procesos ni réplicas, por lo que no se debe aumentar el número de workers
+o instancias sin incorporar un almacenamiento compartido o un único
+refrescador coordinado.
 
 `Sinventario` alimenta el catálogo y `SinvDep` las existencias; los productos
 sin fila se informan como “sin registro”, nunca como stock cero. La suma de

@@ -453,7 +453,14 @@
       return Promise.reject(new Error("No se pudo cargar el sistema de alertas."));
     }
 
-    var clase = tipo === "exito" ? "success" : tipo === "info" ? "info" : "error";
+    var clase =
+      tipo === "exito"
+        ? "success"
+        : tipo === "info"
+          ? "info"
+          : tipo === "advertencia"
+            ? "warning"
+            : "error";
     if (clase === "error") {
       return window.Swal.fire({
         icon: clase,
@@ -610,31 +617,18 @@
       evento.preventDefault();
       if (botonSync.disabled) return;
       botonSync.disabled = true;
-      Fipca.pedir("/api/v1/sincronizacion/dbisam", { method: "POST" })
-        .then(function () {
-          Fipca.notificar("Sincronización iniciada en segundo plano.", "info");
-          var intentos = 0;
-          var timer = window.setInterval(function () {
-            intentos += 1;
-            Fipca.pedir("/api/v1/sincronizacion/dbisam/estado")
-              .then(function (estado) {
-                if (!estado.en_curso || intentos >= 60) {
-                  window.clearInterval(timer);
-                  botonSync.disabled = false;
-                  if (!estado.en_curso) {
-                    Fipca.notificar("Sincronización completada.", "success");
-                  }
-                }
-              })
-              .catch(function () {
-                window.clearInterval(timer);
-                botonSync.disabled = false;
-              });
-          }, 3000);
+      mostrarCargaSincronizacion();
+      prepararSincronizacion()
+        .then(function (seguimiento) {
+          vigilarSincronizacion(seguimiento);
         })
-        .catch(function (err) {
+        .catch(function (error) {
           botonSync.disabled = false;
-          Fipca.notificar((err && err.message) || "No se pudo iniciar la sincronización.", "error");
+          cerrarCargaSincronizacion();
+          notificarSincronizacion(
+            (error && error.message) || "No se pudo iniciar la sincronización.",
+            "error"
+          );
         });
       return;
     }
@@ -652,6 +646,201 @@
       );
     }
   });
+
+  var CLAVE_SEGUIMIENTO_SYNC = "fipca:sincronizacion-dbisam:seguimiento";
+  var seguimientoSyncActivo = false;
+  var cargaSincronizacionAbierta = false;
+
+  function mostrarCargaSincronizacion() {
+    if (
+      !window.Swal ||
+      typeof window.Swal.fire !== "function" ||
+      cargaSincronizacionAbierta
+    ) {
+      return;
+    }
+
+    cargaSincronizacionAbierta = true;
+    window.Swal.fire({
+      title: "Sincronizando datos",
+      text: "Espere mientras se procesan los cambios. La pantalla se habilitará al terminar.",
+      allowOutsideClick: false,
+      allowEscapeKey: false,
+      showConfirmButton: false,
+      didOpen: function () {
+        window.Swal.showLoading();
+      },
+    });
+  }
+
+  function cerrarCargaSincronizacion() {
+    if (!cargaSincronizacionAbierta) return;
+    cargaSincronizacionAbierta = false;
+    window.Swal.close();
+  }
+
+  function notificarSincronizacion(mensaje, tipo) {
+    var tipos = {
+      success: "exito",
+      info: "info",
+      warning: "advertencia",
+      error: "error",
+    };
+    Fipca.aviso(null, mensaje, tipos[tipo] || "info").catch(function (error) {
+      console.error("No se pudo mostrar el aviso de sincronización.", error);
+    });
+  }
+
+  function leerSeguimientoSincronizacion() {
+    try {
+      var guardado = window.sessionStorage.getItem(CLAVE_SEGUIMIENTO_SYNC);
+      return guardado ? JSON.parse(guardado) : null;
+    } catch (error) {
+      console.error("No se pudo recuperar el seguimiento de sincronización.", error);
+      return null;
+    }
+  }
+
+  function guardarSeguimientoSincronizacion(seguimiento) {
+    try {
+      window.sessionStorage.setItem(
+        CLAVE_SEGUIMIENTO_SYNC,
+        JSON.stringify(seguimiento)
+      );
+    } catch (error) {
+      console.error("No se pudo guardar el seguimiento de sincronización.", error);
+    }
+  }
+
+  function limpiarSeguimientoSincronizacion() {
+    try {
+      window.sessionStorage.removeItem(CLAVE_SEGUIMIENTO_SYNC);
+    } catch (error) {
+      console.error("No se pudo limpiar el seguimiento de sincronización.", error);
+    }
+  }
+
+  function bloquearBotonesSincronizacion(bloquear) {
+    document.querySelectorAll("[data-sincronizar]").forEach(function (boton) {
+      boton.disabled = bloquear;
+    });
+  }
+
+  function finalizarSeguimientoSincronizacion() {
+    seguimientoSyncActivo = false;
+    limpiarSeguimientoSincronizacion();
+    bloquearBotonesSincronizacion(false);
+    cerrarCargaSincronizacion();
+  }
+
+  function prepararSincronizacion() {
+    return Fipca.pedir("/api/v1/sincronizacion/dbisam/estado").then(function (estado) {
+      if (estado.en_curso) {
+        throw new Error("Ya hay una sincronización en curso.");
+      }
+
+      var ultima = estado.ultima_ejecucion;
+      var seguimiento = {
+        ultimaEjecucionId: ultima ? ultima.id_ejecucion : null,
+        iniciadoEn: Date.now(),
+      };
+      guardarSeguimientoSincronizacion(seguimiento);
+      return Fipca.pedir("/api/v1/sincronizacion/dbisam", {
+        metodo: "POST",
+      }).then(function () {
+        return seguimiento;
+      }, function (error) {
+        limpiarSeguimientoSincronizacion();
+        throw error;
+      });
+    });
+  }
+
+  function notificarResultadoSincronizacion(ejecucion) {
+    if (ejecucion.resultado === "ok") {
+      var escritas = ejecucion.filas_escritas || 0;
+      notificarSincronizacion(
+        escritas > 0
+          ? "Sincronización terminada: " + escritas + " cambios guardados."
+          : "Sincronización terminada: no había cambios.",
+        "success"
+      );
+    } else if (ejecucion.resultado === "parcial") {
+      notificarSincronizacion(
+        "Sincronización terminada parcialmente. Revisa el estado y las incidencias.",
+        "warning"
+      );
+    } else if (ejecucion.resultado === "no_disponible") {
+      notificarSincronizacion("No se pudo sincronizar: la fuente DBISAM no está disponible.", "warning");
+    } else {
+      notificarSincronizacion(
+        ejecucion.mensaje || "La sincronización terminó con errores.",
+        "error"
+      );
+    }
+  }
+
+  function vigilarSincronizacion(seguimiento) {
+    if (seguimientoSyncActivo) return;
+    seguimientoSyncActivo = true;
+    bloquearBotonesSincronizacion(true);
+    mostrarCargaSincronizacion();
+
+    function consultarEstado() {
+      Fipca.pedir("/api/v1/sincronizacion/dbisam/estado", {
+        noRedirigir: true,
+      })
+        .then(function (estado) {
+          var ultima = estado.ultima_ejecucion;
+          var ejecucionNueva =
+            ultima &&
+            (seguimiento.ultimaEjecucionId === null ||
+              Number(ultima.id_ejecucion) > Number(seguimiento.ultimaEjecucionId));
+
+          if (ejecucionNueva && ultima.resultado !== "en_curso" && ultima.fin) {
+            finalizarSeguimientoSincronizacion();
+            notificarResultadoSincronizacion(ultima);
+            return;
+          }
+
+          if (
+            !ejecucionNueva &&
+            !estado.en_curso &&
+            Date.now() - seguimiento.iniciadoEn >= 60000
+          ) {
+            finalizarSeguimientoSincronizacion();
+            notificarSincronizacion(
+              "La petición fue aceptada, pero no se registró una nueva ejecución. Revisa el log del servidor y la ruta DBISAM antes de reintentar.",
+              "error"
+            );
+            return;
+          }
+
+          window.setTimeout(consultarEstado, 3000);
+        })
+        .catch(function (error) {
+          if (error.estado === 401) {
+            seguimientoSyncActivo = false;
+            bloquearBotonesSincronizacion(false);
+            cerrarCargaSincronizacion();
+            notificarSincronizacion(
+              "La sesión expiró. Inicia sesión de nuevo para consultar el resultado de la sincronización.",
+              "warning"
+            );
+            return;
+          }
+          console.error("No se pudo consultar el estado de sincronización.", error);
+          window.setTimeout(consultarEstado, 10000);
+        });
+    }
+
+    consultarEstado();
+  }
+
+  var seguimientoPendiente = leerSeguimientoSincronizacion();
+  if (seguimientoPendiente) {
+    vigilarSincronizacion(seguimientoPendiente);
+  }
 
   window.Fipca = Fipca;
 })();

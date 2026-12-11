@@ -1,3 +1,5 @@
+from types import SimpleNamespace
+
 from fastapi.testclient import TestClient
 
 from app.api.deps import usuario_actual
@@ -5,7 +7,9 @@ from app.api.v1 import sincronizacion
 from app.main import app
 
 
-def test_sincronizacion_estado_y_post_admin_y_permisos(bases_de_prueba, monkeypatch):
+def test_sincronizacion_estado_y_post_admin_y_permisos(
+    bases_de_prueba, monkeypatch, tmp_path
+):
     client = TestClient(app)
 
     # Sin admin -> 403
@@ -33,5 +37,54 @@ def test_sincronizacion_estado_y_post_admin_y_permisos(bases_de_prueba, monkeypa
             cookies={"csrf_token": "tok"},
         )
         assert r_conf.status_code == 409
+
+        monkeypatch.setattr(sincronizacion, "consultar_uno", lambda *a, **kw: None)
+        monkeypatch.setattr(
+            sincronizacion,
+            "get_settings",
+            lambda: SimpleNamespace(dbisam_data_path=tmp_path / "ruta-inexistente"),
+        )
+        r_sin_fuente = client.post(
+            "/api/v1/sincronizacion/dbisam",
+            headers={"Origin": "http://localhost:8000", "X-CSRF-Token": "tok"},
+            cookies={"csrf_token": "tok"},
+        )
+        assert r_sin_fuente.status_code == 503
+
+        # Sin ejecucion en curso -> 202 y lanzamiento de un proceso hijo
+        monkeypatch.setattr(
+            sincronizacion,
+            "get_settings",
+            lambda: SimpleNamespace(dbisam_data_path=tmp_path),
+        )
+        lanzados = []
+
+        class ProcesoFalso:
+            stdout = ()
+
+            def wait(self):
+                return 0
+
+        monkeypatch.setattr(
+            sincronizacion.subprocess,
+            "Popen",
+            lambda comando, **kwargs: (
+                lanzados.append((comando, kwargs)),
+                ProcesoFalso(),
+            )[1],
+        )
+        r_start = client.post(
+            "/api/v1/sincronizacion/dbisam",
+            headers={"Origin": "http://localhost:8000", "X-CSRF-Token": "tok"},
+            cookies={"csrf_token": "tok"},
+        )
+        assert r_start.status_code == 202
+        assert r_start.json()["estado"] == "iniciada"
+        assert len(lanzados) == 1
+        assert lanzados[0][0][1:4] == [
+            "-m",
+            "scripts.sincronizar_dbisam",
+            "--modo",
+        ]
     finally:
         app.dependency_overrides.clear()

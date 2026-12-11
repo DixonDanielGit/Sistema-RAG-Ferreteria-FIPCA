@@ -170,6 +170,9 @@ def test_sync_idempotente_actualiza_y_reconcilia(bases_de_prueba, tmp_path: Path
     r2 = sincronizar(modo="auto", ruta_datos=carpeta, dsn_rag=dsn_rag)
     assert r2.resultado == "ok"
     assert r2.conjuntos["catalogo"].filas_escritas == 0
+    assert r2.conjuntos["catalogo"].filas_leidas == 0
+    assert r2.conjuntos["existencias"].filas_leidas == 0
+    assert r2.conjuntos["ventas"].filas_leidas == 0
 
     # Modificar P1 y quitar P2 -> catalogo marca ausencia de P2
     _crear_copia_sintetica(carpeta, incluir_segundo_prod=False, desc_p1="Martillo Pro")
