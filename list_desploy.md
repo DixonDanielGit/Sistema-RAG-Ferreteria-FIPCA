@@ -195,10 +195,30 @@ Invoke-WebRequest http://localhost:8000/salud   # debe responder {"estado":"ok",
 ## 7. Arranque automático al reiniciar la PC
 
 - [ ] Docker Desktop con *"Start Docker Desktop when you sign in"* (paso 2).
-- [ ] Los servicios del `docker-compose.yml` ya tienen `restart: always`:
-      suben solos cuando arranca Docker.
-- [ ] **Prueba:** reinicie la PC, inicie sesión en Windows y ejecute
-      `docker compose ps` → los tres servicios deben estar arriba.
+- [ ] Si usa la API en Docker, los servicios del `docker-compose.yml` tienen
+      `restart: always` y suben cuando arranca Docker. **Prueba:** reinicie la
+      PC, inicie sesión y ejecute `docker compose ps`; deben aparecer db,
+      pgAdmin y api.
+- [ ] Si usa Uvicorn local con el entorno virtual, ejecute una vez desde la
+      raiz del repositorio:
+
+      ```powershell
+      .\scripts\registrar_inicio_uvicorn.ps1
+      ```
+
+      La tarea `FIPCA Uvicorn` se inicia al iniciar sesion, espera PostgreSQL,
+      desactiva el reinicio del contenedor api y lo detiene para reservar el
+      puerto 8000 para Uvicorn. db, pgAdmin y el worker de respaldos siguen en
+      Docker. Registros: `%LOCALAPPDATA%\FIPCA\logs\uvicorn-windows.log`.
+- [ ] No use simultaneamente Uvicorn local y la API de Compose en el puerto
+      8000. Para volver a Docker, detenga y elimine la tarea, luego ejecute:
+
+      ```powershell
+      Stop-ScheduledTask -TaskName "FIPCA Uvicorn"
+      Unregister-ScheduledTask -TaskName "FIPCA Uvicorn" -Confirm:$false
+      docker compose up -d api
+      docker update --restart=always api_ferreteria
+      ```
 
 ---
 

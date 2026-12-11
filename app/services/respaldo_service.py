@@ -52,7 +52,8 @@ def obtener_directorio() -> Path:
     settings = get_settings()
     if settings.backup_dir is None:
         raise RespaldosNoConfigurados(
-            "Configure BACKUP_HOST_PATH y monte la carpeta de respaldos en Docker."
+            "Configure BACKUP_HOST_PATH o BACKUP_DIR para definir la carpeta "
+            "de respaldos."
         )
 
     directorio = settings.backup_dir.resolve()

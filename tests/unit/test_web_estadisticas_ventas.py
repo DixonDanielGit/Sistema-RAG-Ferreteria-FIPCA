@@ -112,6 +112,37 @@ def test_tour_cierra_preferencia_al_cambiar_a_otro_elemento():
     )
 
 
+def test_tour_bloquea_controles_del_paso_y_los_restaura():
+    contenido = GESTOR_TOUR.read_text(encoding="utf-8")
+
+    assert re.search(r"disableActiveInteraction:\s*true", contenido)
+    assert "boton.disabled = true;" in contenido
+    assert "estado.control.disabled = estado.deshabilitado;" in contenido
+    assert "restaurarControlesDelPaso();" in contenido
+    assert "elementoTourActivo.contains(origen)" in contenido
+    assert """!evento.isTrusted && origen.closest('[role="tab"]')""" in contenido
+    assert "evento.preventDefault();" in contenido
+    assert "evento.stopImmediatePropagation();" in contenido
+
+
+def test_tour_dashboard_bloquea_toda_la_navegacion_del_encabezado():
+    contenido = GESTOR_TOUR.read_text(encoding="utf-8")
+
+    assert 'tourActivo === "dashboard"' in contenido
+    assert """origen.closest('[data-tour="nav-header"]')""" in contenido
+
+
+def test_tour_dashboard_incluye_ayuda_para_sincronizar_datos():
+    contenido = PASOS_TOUR.read_text(encoding="utf-8")
+    paso = re.search(
+        r"""element: '\[data-tour="nav-sync"\]',\s*popover:\s*\{([^}]+)\}""",
+        contenido,
+    )
+
+    assert paso is not None
+    assert 'title: "Sincronizar datos"' in paso.group(1)
+
+
 def test_nav_oculta_estadisticas_a_cuentas_sin_permiso(monkeypatch):
     monkeypatch.setattr(web, "_sesion", lambda _request: _usuario([]))
 

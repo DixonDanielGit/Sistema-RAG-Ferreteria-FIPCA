@@ -30,8 +30,9 @@ def estado_respaldos(
             "destino": None,
             "worker_disponible": False,
             "mensaje": (
-                "La carpeta de respaldos no esta montada. Configure "
-                "BACKUP_HOST_PATH y vuelva a iniciar Docker Compose."
+                "No hay una carpeta de respaldos configurada. Defina "
+                "BACKUP_HOST_PATH en .env y reinicie la aplicacion; si usa "
+                "Docker, recree los servicios api y respaldo."
             ),
         }
     try:

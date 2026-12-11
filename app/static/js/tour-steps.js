@@ -74,6 +74,13 @@
         },
       },
       {
+        element: '[data-tour="nav-sync"]',
+        popover: {
+          title: "Sincronizar datos",
+          description: "Inicia la sincronización de los datos de DBISAM y muestra su avance. Este botón está disponible para administradores.",
+        },
+      },
+      {
         element: '[data-tour="nav-tema"]',
         popover: {
           title: "Cambiar tema",

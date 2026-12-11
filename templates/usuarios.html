@@ -1,6 +1,6 @@
 {% extends "base.html" %} {% block titulo %}Usuarios{% endblock %} {% block
 estilos_extra %}
-{% if puede_gestionar_usuarios %}
+{% if puede_gestionar_usuarios or puede_administrar_acceso_administrativo %}
 <link rel="stylesheet" href="/static/vendor/datatables.dataTables.min.css" />
 {% endif %}
 {% endblock %} {% block navegacion %} {% set activo = 'usuarios' %} {% include
@@ -41,11 +41,89 @@ estilos_extra %}
     </div>
   </header>
 
+  {% set mostrar_pestanas = puede_gestionar_usuarios and puede_administrar_acceso_administrativo %}
+  {% if mostrar_pestanas %}
+    <nav class="usuarios-tabs" role="tablist" aria-label="Administración de cuentas">
+      <button
+        class="usuarios-tabs__tab is-active"
+        id="tab-cuentas-registradas"
+        type="button"
+        role="tab"
+        aria-selected="true"
+        aria-controls="panel-usuarios"
+        tabindex="0"
+        data-usuarios-tab
+      >
+        Cuentas registradas
+      </button>
+      <button
+        class="usuarios-tabs__tab"
+        id="tab-acceso-administrativo"
+        type="button"
+        role="tab"
+        aria-selected="false"
+        aria-controls="panel-acceso-administrativo"
+        tabindex="-1"
+        data-usuarios-tab
+      >
+        Acceso Administrativo
+      </button>
+    </nav>
+  {% endif %}
+
+  {% if puede_gestionar_usuarios %}
+    <section
+      class="cuenta-seccion cuenta-seccion--lista{% if mostrar_pestanas %} usuarios-tabs__panel{% endif %}"
+      id="panel-usuarios"
+      aria-labelledby="{% if mostrar_pestanas %}tab-cuentas-registradas{% else %}lista-usuarios-titulo{% endif %}"
+      {% if mostrar_pestanas %}
+        role="tabpanel"
+        data-panel-view="usuarios"
+        tabindex="0"
+      {% endif %}
+      data-tour="usuarios-lista"
+    >
+      <div class="cuenta-seccion__cabecera cuenta-lista__cabecera">
+        <div>
+          <h2 id="lista-usuarios-titulo">Cuentas registradas</h2>
+          <p id="conteo-usuarios" aria-live="polite">Cargando usuarios…</p>
+        </div>
+      </div>
+      <div class="datatable-contenedor">
+        <div
+          class="datatable-tabla-scroll"
+          role="region"
+          aria-label="Tabla de usuarios"
+          tabindex="0"
+        >
+          <table class="cuenta-tabla display" id="tabla-usuarios">
+            <thead>
+              <tr>
+                <th scope="col">Persona</th>
+                <th scope="col">Usuario y cédula</th>
+                <th scope="col">Rol</th>
+                <th scope="col">Estado</th>
+                <th scope="col"><span class="visually-hidden">Acciones</span></th>
+              </tr>
+            </thead>
+            <tbody id="filas-usuarios"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  {% endif %}
+
   {% if puede_administrar_acceso_administrativo %}
     <section
-      class="cuenta-seccion"
+      class="cuenta-seccion{% if mostrar_pestanas %} usuarios-tabs__panel{% endif %}"
       id="panel-acceso-administrativo"
-      aria-labelledby="acceso-administrativo-titulo"
+      aria-labelledby="{% if mostrar_pestanas %}tab-acceso-administrativo{% else %}acceso-administrativo-titulo{% endif %}"
+      {% if mostrar_pestanas %}
+        role="tabpanel"
+        data-panel-view="acceso-administrativo"
+        tabindex="0"
+        hidden
+      {% endif %}
       data-tour="usuarios-acceso-administrativo"
     >
       <div class="cuenta-seccion__cabecera cuenta-cabecera--acciones">
@@ -68,67 +146,30 @@ estilos_extra %}
       >
         Cargando cuentas…
       </p>
-      <div
-        class="acceso-administrativo__tabla-contenedor"
-        role="region"
-        aria-label="Permisos de acceso a la sección Administrativa"
-        tabindex="0"
-      >
-        <table class="cuenta-tabla acceso-administrativo__tabla">
-          <thead>
-            <tr>
-              <th scope="col">Usuario</th>
-              <th scope="col">Persona</th>
-              <th scope="col">Estado</th>
-              <th scope="col">Acceso Administrativo</th>
-            </tr>
-          </thead>
-          <tbody id="filas-acceso-administrativo">
-            <tr>
-              <td class="cuenta-tabla__estado" colspan="4">
-                Cargando cuentas…
-              </td>
-            </tr>
-          </tbody>
-        </table>
+      <div class="datatable-contenedor">
+        <div
+          class="datatable-tabla-scroll"
+          role="region"
+          aria-label="Permisos de acceso a la sección Administrativa"
+          tabindex="0"
+        >
+          <table
+            class="cuenta-tabla acceso-administrativo__tabla display"
+            id="tabla-acceso-administrativo"
+          >
+            <thead>
+              <tr>
+                <th scope="col">Usuario</th>
+                <th scope="col">Persona</th>
+                <th scope="col">Estado</th>
+                <th scope="col">Acceso Administrativo</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
       </div>
     </section>
-  {% endif %}
-
-  {% if puede_gestionar_usuarios %}
-  <section
-    class="cuenta-seccion cuenta-seccion--lista"
-    aria-labelledby="lista-usuarios-titulo"
-    data-tour="usuarios-lista"
-  >
-    <div class="cuenta-seccion__cabecera cuenta-lista__cabecera">
-      <div>
-        <h2 id="lista-usuarios-titulo">Cuentas registradas</h2>
-        <p id="conteo-usuarios" aria-live="polite">Cargando usuarios…</p>
-      </div>
-    </div>
-    <div class="datatable-contenedor">
-      <div
-        class="datatable-tabla-scroll"
-        role="region"
-        aria-label="Tabla de usuarios"
-        tabindex="0"
-      >
-        <table class="cuenta-tabla display" id="tabla-usuarios">
-          <thead>
-            <tr>
-              <th scope="col">Persona</th>
-              <th scope="col">Usuario y cédula</th>
-              <th scope="col">Rol</th>
-              <th scope="col">Estado</th>
-              <th scope="col"><span class="visually-hidden">Acciones</span></th>
-            </tr>
-          </thead>
-          <tbody id="filas-usuarios"></tbody>
-        </table>
-      </div>
-    </div>
-  </section>
   {% endif %}
 </div>
 
@@ -546,10 +587,12 @@ estilos_extra %}
 {% endif %}
 
 {% endblock %} {% block scripts %}
-{% if puede_gestionar_usuarios %}
+{% if puede_gestionar_usuarios or puede_administrar_acceso_administrativo %}
 <script src="/static/vendor/jquery.min.js" defer></script>
 <script src="/static/vendor/datatables.core.min.js" defer></script>
 <script src="/static/vendor/datatables.dataTables.min.js" defer></script>
+{% endif %}
+{% if puede_gestionar_usuarios %}
 <script type="module" src="/static/js/usuarios.js?v={{ version }}" defer></script>
 {% endif %}
 {% if puede_administrar_acceso_administrativo %}

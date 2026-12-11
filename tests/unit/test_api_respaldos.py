@@ -65,6 +65,7 @@ def test_estado_indica_cuando_no_hay_carpeta_montada(monkeypatch):
 
     assert respuesta.status_code == 200
     assert respuesta.json()["configurado"] is False
+    assert "BACKUP_HOST_PATH" in respuesta.json()["mensaje"]
 
 
 def test_respaldo_manual_requiere_worker_disponible(monkeypatch):

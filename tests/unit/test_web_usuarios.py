@@ -69,3 +69,31 @@ def test_rol_admin_no_ve_ni_administra_el_panel_confidencial(monkeypatch):
     assert 'id="tabla-usuarios"' in html
     assert 'id="panel-acceso-administrativo"' not in html
     assert 'data-puede-administrar-acceso="0"' in html
+
+
+def test_cuenta_admin_con_permiso_ve_las_dos_pestanas(monkeypatch):
+    monkeypatch.setattr(
+        web,
+        "_sesion",
+        lambda _request: {
+            "id": 1,
+            "usuario": "admin",
+            "rol": "ventas",
+            "nombre": "Ada",
+            "apellido": "Lovelace",
+            "permisos": ["usuarios:gestionar"],
+            "debe_cambiar_clave": False,
+        },
+    )
+
+    respuesta = web.usuarios(_peticion())
+    html = respuesta.body.decode("utf-8")
+
+    assert respuesta.status_code == 200
+    assert 'role="tablist"' in html
+    assert 'id="tab-cuentas-registradas"' in html
+    assert 'id="tab-acceso-administrativo"' in html
+    assert 'id="tabla-usuarios"' in html
+    assert 'id="tabla-acceso-administrativo"' in html
+    assert 'data-panel-view="usuarios"' in html
+    assert 'data-panel-view="acceso-administrativo"' in html

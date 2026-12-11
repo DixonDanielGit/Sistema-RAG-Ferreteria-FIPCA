@@ -103,6 +103,41 @@ docker compose stop api
 docker compose rm -f api
 ```
 
+### Iniciar Uvicorn localmente al iniciar sesion en Windows
+
+En un equipo que use PostgreSQL en Docker y la API desde el entorno virtual,
+registre una tarea de Windows desde PowerShell, en la raiz del proyecto:
+
+```powershell
+.\scripts\registrar_inicio_uvicorn.ps1
+```
+
+La tarea `FIPCA Uvicorn` se ejecuta en segundo plano al iniciar sesion con la
+cuenta actual. Espera a que PostgreSQL de Docker este saludable, desactiva el
+reinicio del contenedor `api` y lo detiene para evitar que compita por el puerto
+8000. Luego inicia `venv\Scripts\python.exe -m uvicorn app.main:app` en
+`0.0.0.0:8000`; PostgreSQL, pgAdmin y el worker de respaldos permanecen en
+Docker. Agregue `-IniciarAhora` si tambien quiere ejecutar la tarea sin cerrar
+sesion:
+
+```powershell
+.\scripts\registrar_inicio_uvicorn.ps1 -IniciarAhora
+```
+
+El proceso solo funciona mientras esa cuenta de Windows tenga una sesion
+iniciada. Los registros quedan en
+`%LOCALAPPDATA%\FIPCA\logs\uvicorn-windows.log`. No ejecute a la vez la API de
+Compose y Uvicorn local en el mismo puerto. Para volver al modo API en Docker,
+detenga y elimine la tarea, y luego levante la API y restaure su politica de
+reinicio:
+
+```powershell
+Stop-ScheduledTask -TaskName "FIPCA Uvicorn"
+Unregister-ScheduledTask -TaskName "FIPCA Uvicorn" -Confirm:$false
+docker compose up -d api
+docker update --restart=always api_ferreteria
+```
+
 ### Conectar la fuente DBISAM (solo lectura)
 
 El chat consulta catálogo y existencias; el dashboard y las estadísticas de
@@ -418,7 +453,11 @@ En el PC anfitrión, `BACKUP_HOST_PATH=../Respaldos` guarda los archivos en una
 carpeta hermana del repositorio. Para producción, define `BACKUP_HOST_PATH` como
 una ruta absoluta persistente fuera del repositorio y de `uploads/`; en Linux,
 asegúrate de que el usuario del contenedor (UID 10001) pueda escribir en ella.
-Si cambias esta ruta, recrea los servicios `api` y `respaldo` con Docker Compose.
+Al ejecutar la API directamente en Windows, `BACKUP_HOST_PATH` también se usa
+como destino cuando `BACKUP_DIR` no está definido. En Docker Compose,
+`BACKUP_DIR=/respaldos` apunta al montaje del anfitrión. Si cambias esta ruta,
+reinicia la aplicación nativa o recrea los servicios `api` y `respaldo` con
+Docker Compose.
 La interfaz muestra el estado del worker y el último archivo. Esta copia queda
 en el mismo equipo: copia periódicamente el archivo a otro dispositivo o una
 ubicación externa para protegerte ante una falla del PC/VPS. El botón

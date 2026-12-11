@@ -15,6 +15,7 @@ import { inicializarValidacionFormulario } from "/static/js/expresionesRegulares
   var rolOriginal = null;
   var conteo = document.getElementById("conteo-usuarios");
   var tablaDatos;
+  var errorCarga = false;
   var formulario = document.getElementById("form-usuario");
   var modalElemento = document.getElementById("modal-usuario");
   var modal = modalElemento
@@ -218,7 +219,22 @@ import { inicializarValidacionFormulario } from "/static/js/expresionesRegulares
 
   function inicializarTabla() {
     tablaDatos = window.jQuery(tabla).DataTable({
-      data: [],
+      processing: true,
+      ajax: function (_datos, callback) {
+        window.Fipca.pedir("/api/v1/auth/usuarios")
+          .then(function (usuarios) {
+            lista = usuarios;
+            errorCarga = false;
+            callback({ data: lista });
+          })
+          .catch(function (error) {
+            lista = [];
+            errorCarga = true;
+            callback({ data: [] });
+            conteo.textContent = "No se pudieron cargar las cuentas.";
+            window.Fipca.aviso(null, error.message, "error");
+          });
+      },
       columns: columnas(),
       autoWidth: false,
       deferRender: true,
@@ -262,6 +278,10 @@ import { inicializarValidacionFormulario } from "/static/js/expresionesRegulares
         bottomEnd: "paging",
       },
       drawCallback: function () {
+        if (errorCarga) {
+          conteo.textContent = "No se pudieron cargar las cuentas.";
+          return;
+        }
         var informacion = this.api().page.info();
         conteo.textContent =
           informacion.recordsDisplay === informacion.recordsTotal
@@ -457,19 +477,19 @@ import { inicializarValidacionFormulario } from "/static/js/expresionesRegulares
     }
   }
 
-  async function cargarUsuarios() {
+  function cargarUsuarios() {
+    return new Promise(function (resolver) {
+      tablaDatos.ajax.reload(function () {
+        resolver();
+      }, false);
+    });
+  }
+
+  async function cargarRoles() {
     try {
-      var datos = await Promise.all([
-        window.Fipca.pedir("/api/v1/auth/roles"),
-        window.Fipca.pedir("/api/v1/auth/usuarios"),
-      ]);
-      roles = datos[0];
+      roles = await window.Fipca.pedir("/api/v1/auth/roles");
       cargarOpcionesRoles();
-      lista = datos[1];
-      tablaDatos.clear().rows.add(lista).draw();
     } catch (error) {
-      tablaDatos.clear().draw();
-      conteo.textContent = "No se pudieron cargar las cuentas.";
       await window.Fipca.aviso(null, error.message, "error");
     }
   }
@@ -814,6 +834,5 @@ import { inicializarValidacionFormulario } from "/static/js/expresionesRegulares
   });
 
   inicializarTabla();
-  cargarOpcionesRoles();
-  cargarUsuarios();
+  cargarRoles();
 })();

@@ -54,6 +54,8 @@ def _directorio_cargas() -> Path:
 def _directorio_respaldos() -> Path | None:
     valor = os.getenv("BACKUP_DIR", "").strip()
     if not valor:
+        valor = os.getenv("BACKUP_HOST_PATH", "").strip()
+    if not valor:
         return None
     ruta = Path(valor).expanduser()
     return ruta if ruta.is_absolute() else RAIZ_PROYECTO / ruta

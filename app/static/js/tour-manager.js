@@ -2,7 +2,12 @@
   "use strict";
 
   var POPUP_CLASS = "fipca-tour-popover";
+  var SELECTOR_CONTROLES_PERMITIDOS =
+    '.modal.show [data-bs-dismiss="modal"], dialog[open] [aria-label^="Cerrar"], dialog[open] [data-tour-dismiss]';
   var controladorActivo = null;
+  var elementoTourActivo = null;
+  var tourActivo = null;
+  var controlesDelPaso = [];
   var pasosTours = window.FIPCA_TOUR_STEPS || {};
 
   function elementoVisible(elemento) {
@@ -41,6 +46,72 @@
   function cerrarPreferenciaVentas() {
     var detalles = document.getElementById("ventas-preferencia");
     if (detalles) detalles.open = false;
+  }
+
+  function restaurarControlesDelPaso() {
+    controlesDelPaso.forEach(function (estado) {
+      if (estado.control.isConnected) {
+        estado.control.disabled = estado.deshabilitado;
+      }
+    });
+    controlesDelPaso = [];
+    elementoTourActivo = null;
+  }
+
+  function prepararControlesDelPaso(elemento) {
+    restaurarControlesDelPaso();
+    if (!(elemento instanceof Element)) return;
+
+    elementoTourActivo = elemento;
+    var selectorBotones =
+      "button, input[type='button'], input[type='submit'], input[type='reset']";
+    var botones = Array.prototype.slice.call(
+      elemento.querySelectorAll(selectorBotones)
+    );
+    if (elemento.matches(selectorBotones)) botones.unshift(elemento);
+    botones.forEach(function (boton) {
+      if (boton.matches(SELECTOR_CONTROLES_PERMITIDOS)) return;
+      controlesDelPaso.push({
+        control: boton,
+        deshabilitado: boton.disabled,
+      });
+      boton.disabled = true;
+    });
+  }
+
+  function detenerTourActivo() {
+    var controlador = controladorActivo;
+    controladorActivo = null;
+    tourActivo = null;
+    restaurarControlesDelPaso();
+    if (controlador) controlador.destroy();
+  }
+
+  function bloquearInteraccionesDelPaso(evento) {
+    if (!tourActivo || !elementoTourActivo) return;
+    var origen = evento.target instanceof Element ? evento.target : null;
+    if (!origen) return;
+    if (!evento.isTrusted && origen.closest('[role="tab"]')) return;
+
+    var enNavegacionDashboard =
+      tourActivo === "dashboard" &&
+      origen.closest('[data-tour="nav-header"]');
+    if (!elementoTourActivo.contains(origen) && !enNavegacionDashboard) return;
+
+    var control = origen.closest(
+      "button, input[type='button'], input[type='submit'], " +
+        "input[type='reset'], a[href], summary, [role='button'], [role='tab']"
+    );
+    if (
+      !control ||
+      !elementoTourActivo.contains(control) ||
+      control.matches(SELECTOR_CONTROLES_PERMITIDOS)
+    ) {
+      return;
+    }
+
+    evento.preventDefault();
+    evento.stopImmediatePropagation();
   }
 
   function prepararPasos(pasos) {
@@ -110,17 +181,17 @@
     }
 
     if (controladorActivo) controladorActivo.destroy();
+    restaurarControlesDelPaso();
+    tourActivo = null;
 
     var nuevoControlador;
     nuevoControlador = crearDriver({
       animate: true,
       allowClose: true,
       allowKeyboardControl: true,
-      disableActiveInteraction: false,
+      disableActiveInteraction: true,
       allowedElements: function () {
-        return document.querySelectorAll(
-          '.modal.show [data-bs-dismiss="modal"], dialog[open] [aria-label^="Cerrar"], dialog[open] [data-tour-dismiss]'
-        );
+        return document.querySelectorAll(SELECTOR_CONTROLES_PERMITIDOS);
       },
       overlayColor: "rgba(12, 20, 36, 0.72)",
       overlayOpacity: 0.72,
@@ -133,6 +204,7 @@
       closeBtnLabel: "Cerrar ayuda",
       steps: pasosVisibles,
       onHighlighted: function (elemento) {
+        prepararControlesDelPaso(elemento);
         var detallesPreferencia = document.getElementById("ventas-preferencia");
         if (
           detallesPreferencia &&
@@ -156,11 +228,16 @@
       },
       onDestroyed: function () {
         cerrarPreferenciaVentas();
-        if (controladorActivo === nuevoControlador) controladorActivo = null;
+        if (controladorActivo === nuevoControlador) {
+          restaurarControlesDelPaso();
+          controladorActivo = null;
+          tourActivo = null;
+        }
       },
     });
 
     controladorActivo = nuevoControlador;
+    tourActivo = nombre;
     nuevoControlador.drive();
   }
 
@@ -170,8 +247,7 @@
       evento.target.matches(".modal") ||
       evento.target instanceof HTMLDialogElement
     ) {
-      controladorActivo.destroy();
-      controladorActivo = null;
+      detenerTourActivo();
     }
   }
 
@@ -184,8 +260,7 @@
     );
     if (!modalBootstrap && !dialogo) return;
 
-    controladorActivo.destroy();
-    controladorActivo = null;
+    detenerTourActivo();
 
     if (modalBootstrap) {
       var Modal = window.bootstrap && window.bootstrap.Modal;
@@ -219,12 +294,10 @@
   document.addEventListener("cancel", destruirTourAlCerrar, true);
   document.addEventListener("close", destruirTourAlCerrar, true);
   document.addEventListener("keydown", destruirTourAntesDeEscape, true);
+  document.addEventListener("click", bloquearInteraccionesDelPaso, true);
 
   window.FipcaTours = {
     iniciar: iniciarTour,
-    detener: function () {
-      if (controladorActivo) controladorActivo.destroy();
-      controladorActivo = null;
-    },
+    detener: detenerTourActivo,
   };
 })();

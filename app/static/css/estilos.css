@@ -6036,6 +6036,51 @@ body.cuerpo-buscador main {
   overscroll-behavior-inline: contain;
 }
 
+.usuarios-tabs {
+  display: flex;
+  max-width: 100%;
+  margin-bottom: var(--esp-5);
+  overflow-x: auto;
+  border-bottom: 1px solid var(--borde);
+  overscroll-behavior-inline: contain;
+}
+
+.usuarios-tabs__tab {
+  display: inline-flex;
+  min-height: 44px;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  padding: var(--esp-2) var(--esp-4);
+  border: 0;
+  border-bottom: 3px solid transparent;
+  background: transparent;
+  color: var(--texto-suave);
+  font: inherit;
+  font-weight: 650;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.usuarios-tabs__tab:hover {
+  background: var(--superficie-alternativa);
+  color: var(--texto);
+}
+
+.usuarios-tabs__tab.is-active {
+  border-bottom-color: var(--fipca-azul-acento);
+  color: var(--accion-texto-suave);
+}
+
+.usuarios-tabs__tab:focus-visible {
+  outline: 3px solid var(--foco-anillo);
+  outline-offset: 2px;
+}
+
+.usuarios-tabs__panel[hidden] {
+  display: none !important;
+}
+
 .acceso-administrativo__tabla {
   min-width: 600px;
 }
