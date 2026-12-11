@@ -18,10 +18,12 @@ from __future__ import annotations
 import json
 import logging
 import re
+import time
 import unicodedata
 from typing import Any
 
 from fastapi import Request
+from starlette.concurrency import run_in_threadpool
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import Response
 
@@ -30,6 +32,7 @@ from app.config import get_settings
 logger = logging.getLogger("ferreteria.auditoria")
 
 PREFIJO_API = "/api/v1"
+UMBRAL_PETICION_LENTA_SEGUNDOS = 1.0
 
 MODULOS = {
     "auth": "auth",
@@ -194,49 +197,73 @@ class AuditoriaMiddleware(BaseHTTPMiddleware):
     """Escribe en la bitacora los eventos de la API."""
 
     async def dispatch(self, request: Request, call_next) -> Response:
+        inicio = time.perf_counter()
+        estado = "error"
         request.state.auditoria = None
         request.state.usuario_auditado = None
-        request.state.peticion_inicio = None
+        request.state.peticion_inicio = inicio
 
         modulo = modulo_de_ruta(request.url.path)
 
         try:
-            respuesta = await call_next(request)
-        except Exception:
-            if modulo:
-                self._escribir(
-                    request,
-                    id_usuario=getattr(request.state, "usuario_auditado", None),
-                    accion=f"error no controlado en {request.method} {request.url.path}",
-                    modulo=modulo,
-                    detalle=None,
-                )
-            raise
+            try:
+                respuesta = await call_next(request)
+            except Exception:
+                if modulo:
+                    await run_in_threadpool(
+                        self._escribir,
+                        request,
+                        id_usuario=getattr(
+                            request.state, "usuario_auditado", None
+                        ),
+                        accion=(
+                            f"error no controlado en {request.method} "
+                            f"{request.url.path}"
+                        ),
+                        modulo=modulo,
+                        detalle=None,
+                    )
+                raise
 
-        if modulo and request.url.path not in RUTAS_EXCLUIDAS:
-            evento = getattr(request.state, "auditoria", None)
+            estado = str(respuesta.status_code)
+            if modulo and request.url.path not in RUTAS_EXCLUIDAS:
+                evento = getattr(request.state, "auditoria", None)
 
-            if evento:
-                self._escribir(
-                    request,
-                    id_usuario=evento.get("id_usuario"),
-                    accion=evento.get("accion", ""),
-                    modulo=modulo,
-                    detalle=evento.get("detalle"),
-                )
-            elif respuesta.status_code >= 400:
-                self._escribir(
-                    request,
-                    id_usuario=getattr(request.state, "usuario_auditado", None),
-                    accion=(
-                        f"{request.method} {request.url.path} respondio "
-                        f"{respuesta.status_code}"
-                    ),
-                    modulo=modulo,
-                    detalle=None,
-                )
+                if evento:
+                    await run_in_threadpool(
+                        self._escribir,
+                        request,
+                        id_usuario=evento.get("id_usuario"),
+                        accion=evento.get("accion", ""),
+                        modulo=modulo,
+                        detalle=evento.get("detalle"),
+                    )
+                elif respuesta.status_code >= 400:
+                    await run_in_threadpool(
+                        self._escribir,
+                        request,
+                        id_usuario=getattr(
+                            request.state, "usuario_auditado", None
+                        ),
+                        accion=(
+                            f"{request.method} {request.url.path} respondio "
+                            f"{respuesta.status_code}"
+                        ),
+                        modulo=modulo,
+                        detalle=None,
+                    )
 
-        return respuesta
+            return respuesta
+        finally:
+            duracion = time.perf_counter() - inicio
+            if duracion >= UMBRAL_PETICION_LENTA_SEGUNDOS:
+                logger.warning(
+                    "Peticion lenta: metodo=%s ruta=%s estado=%s duracion=%.3fs",
+                    request.method,
+                    request.url.path,
+                    estado,
+                    duracion,
+                )
 
     @staticmethod
     def _escribir(

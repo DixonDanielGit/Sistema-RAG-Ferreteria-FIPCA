@@ -87,7 +87,7 @@ class Settings:
         default_factory=lambda: os.getenv("ADMIN_DATABASE_URL", ""), repr=False
     )
     db_pool_minimo: int = field(default_factory=lambda: _entero("DB_POOL_MINIMO", 1))
-    db_pool_maximo: int = field(default_factory=lambda: _entero("DB_POOL_MAXIMO", 5))
+    db_pool_maximo: int = field(default_factory=lambda: _entero("DB_POOL_MAXIMO", 10))
     uploads_dir: Path = field(default_factory=_directorio_cargas)
     backup_dir: Path | None = field(default_factory=_directorio_respaldos)
     dbisam_data_path: Path = field(default_factory=_directorio_dbisam)

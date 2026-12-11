@@ -11,7 +11,10 @@ aplicacion no dependa de que la base este levantada.
 
 from __future__ import annotations
 
+import logging
+import sys
 import threading
+import time
 from contextlib import contextmanager
 from typing import Any, Iterable, Iterator
 
@@ -20,6 +23,22 @@ from psycopg2 import pool as pg_pool
 from psycopg2.extras import RealDictCursor
 
 from app.config import get_settings
+
+logger = logging.getLogger("ferreteria.pool")
+TIEMPO_ESPERA_POOL_SEGUNDOS = 10
+UMBRAL_ESPERA_POOL_AVISO_SEGUNDOS = 0.25
+UMBRAL_CONEXION_OCUPADA_AVISO_SEGUNDOS = 1.0
+
+
+def _dsn_para_conexion(dsn: str) -> tuple[str, str]:
+    parametros = psycopg2.extensions.parse_dsn(dsn)
+    host = parametros.get("host", "")
+    if sys.platform == "win32" and host.lower() == "localhost":
+        return (
+            psycopg2.extensions.make_dsn(dsn, hostaddr="127.0.0.1"),
+            "127.0.0.1",
+        )
+    return dsn, host or "local"
 
 
 class BaseDeDatosNoDisponible(RuntimeError):
@@ -33,6 +52,7 @@ class _PoolDiferido:
         self._nombre = nombre
         self._obtener_dsn = obtener_dsn
         self._pool: pg_pool.ThreadedConnectionPool | None = None
+        self._semaforo: threading.BoundedSemaphore | None = None
         self._candado = threading.Lock()
 
     def _crear(self) -> pg_pool.ThreadedConnectionPool:
@@ -45,13 +65,23 @@ class _PoolDiferido:
             )
 
         try:
-            return pg_pool.ThreadedConnectionPool(
+            dsn_conexion, host_conexion = _dsn_para_conexion(dsn)
+            logger.info(
+                "Creando pool PostgreSQL: base=%s host=%s minimo=%s maximo=%s",
+                self._nombre,
+                host_conexion,
                 config.db_pool_minimo,
                 config.db_pool_maximo,
-                dsn=dsn,
+            )
+            pool = pg_pool.ThreadedConnectionPool(
+                config.db_pool_minimo,
+                config.db_pool_maximo,
+                dsn=dsn_conexion,
                 connect_timeout=5,
                 application_name=f"ferreteria-api-{self._nombre}",
             )
+            self._semaforo = threading.BoundedSemaphore(config.db_pool_maximo)
+            return pool
         except psycopg2.Error as exc:
             raise BaseDeDatosNoDisponible(
                 f"No se pudo conectar a {self._nombre}: {exc}"
@@ -91,27 +121,68 @@ class _PoolDiferido:
         revierte. La conexion siempre vuelve al pool.
         """
         pool = self.obtener()
-        try:
-            conexion = self._obtener_conexion(pool)
-        except pg_pool.PoolError as exc:
+        semaforo = self._semaforo
+        if semaforo is None:
             raise BaseDeDatosNoDisponible(
-                f"Sin conexiones disponibles para {self._nombre}"
-            ) from exc
+                f"El pool de {self._nombre} no esta inicializado correctamente"
+            )
+        inicio_espera = time.perf_counter()
+        if not semaforo.acquire(timeout=TIEMPO_ESPERA_POOL_SEGUNDOS):
+            raise BaseDeDatosNoDisponible(
+                f"Tiempo agotado esperando una conexion para {self._nombre}"
+            )
+        espera = time.perf_counter() - inicio_espera
+        if espera >= UMBRAL_ESPERA_POOL_AVISO_SEGUNDOS:
+            logger.warning(
+                "Espera de pool: base=%s segundos=%.3f maximo=%s",
+                self._nombre,
+                espera,
+                pool.maxconn,
+            )
 
+        conexion = None
+        inicio_uso = None
         try:
+            inicio_obtencion = time.perf_counter()
+            try:
+                conexion = self._obtener_conexion(pool)
+            except pg_pool.PoolError as exc:
+                raise BaseDeDatosNoDisponible(
+                    f"Sin conexiones disponibles para {self._nombre}"
+                ) from exc
+            obtencion = time.perf_counter() - inicio_obtencion
+            if obtencion >= UMBRAL_ESPERA_POOL_AVISO_SEGUNDOS:
+                logger.warning(
+                    "Adquisicion de conexion: base=%s segundos=%.3f",
+                    self._nombre,
+                    obtencion,
+                )
+            inicio_uso = time.perf_counter()
             with conexion:
                 with conexion.cursor(cursor_factory=RealDictCursor) as cur:
                     yield cur
                 if not commit:
                     conexion.rollback()
         finally:
-            pool.putconn(conexion)
+            try:
+                if conexion is not None and inicio_uso is not None:
+                    uso = time.perf_counter() - inicio_uso
+                    if uso >= UMBRAL_CONEXION_OCUPADA_AVISO_SEGUNDOS:
+                        logger.warning(
+                            "Conexion ocupada: base=%s segundos=%.3f",
+                            self._nombre,
+                            uso,
+                        )
+                    pool.putconn(conexion)
+            finally:
+                semaforo.release()
 
     def cerrar(self) -> None:
         with self._candado:
             if self._pool is not None:
                 self._pool.closeall()
                 self._pool = None
+                self._semaforo = None
 
 
 _pool_rag = _PoolDiferido("ferreteria_rag", lambda c: c.database_url_rag)
