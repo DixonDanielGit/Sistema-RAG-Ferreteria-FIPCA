@@ -276,7 +276,7 @@
         element: '[data-tour="chat-sugerencias"]',
         popover: {
           title: "Preguntas sugeridas",
-          description: "En modo estándar, los ejemplos se agrupan por inventario, ventas y producto. Al activar el Modo Administrativo, solo se muestran sus preguntas.",
+          description: "Mientras escribe, desde 3 caracteres verá preguntas parecidas; al elegir una se completa el cuadro sin enviarse. En modo estándar, los ejemplos se agrupan por inventario, ventas y producto; en Modo Administrativo se muestran solo sus preguntas.",
         },
       },
       {

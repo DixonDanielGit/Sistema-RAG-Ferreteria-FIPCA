@@ -38,6 +38,20 @@ class ArchivoExcelReporte:
     filas: int
 
 
+@dataclass(frozen=True)
+class DatosHojaExcel:
+    nombre: str
+    titulo: str
+    subtitulo: str
+    encabezados: list[str]
+    filas: list[list[Any]]
+    anchos: list[int]
+    formatos: dict[int, str] | None = None
+
+
+_MAX_FILAS_DATOS_XLSX = 1_048_572
+
+
 def _crear_excel(
     nombre: str,
     titulo: str,
@@ -47,61 +61,84 @@ def _crear_excel(
     anchos: list[int],
     formatos: dict[int, str] | None = None,
 ) -> ArchivoExcelReporte:
-    libro = Workbook()
-    hoja = libro.active
-    hoja.title = "Datos"
-    hoja.sheet_view.showGridLines = False
-    hoja.merge_cells(
-        start_row=1,
-        start_column=1,
-        end_row=1,
-        end_column=len(encabezados),
+    return _crear_excel_multihoja(
+        nombre,
+        [
+            DatosHojaExcel(
+                nombre="Datos",
+                titulo=titulo,
+                subtitulo=subtitulo,
+                encabezados=encabezados,
+                filas=filas,
+                anchos=anchos,
+                formatos=formatos,
+            )
+        ],
     )
-    hoja["A1"] = titulo
-    hoja["A1"].font = Font(bold=True, size=14, color="1B2450")
-    hoja.merge_cells(
-        start_row=2,
-        start_column=1,
-        end_row=2,
-        end_column=len(encabezados),
-    )
-    hoja["A2"] = subtitulo
-    hoja["A2"].alignment = Alignment(wrap_text=True, vertical="top")
-    hoja.row_dimensions[2].height = 30
-    hoja.append([None] * len(encabezados))
-    hoja.append(encabezados)
-    fila_encabezado = 4
-    for celda in hoja[fila_encabezado]:
-        celda.font = Font(bold=True, color="FFFFFF")
-        celda.fill = PatternFill(fill_type="solid", fgColor="1B2450")
-        celda.alignment = Alignment(wrap_text=True, vertical="center")
-    hoja.row_dimensions[fila_encabezado].height = 30
 
-    for fila in filas:
-        hoja.append(fila)
-    hoja.freeze_panes = f"A{fila_encabezado + 1}"
-    hoja.auto_filter.ref = (
-        f"A{fila_encabezado}:"
-        f"{hoja.cell(fila_encabezado, len(encabezados)).column_letter}"
-        f"{max(fila_encabezado, hoja.max_row)}"
-    )
-    for indice, ancho in enumerate(anchos, start=1):
-        letra = hoja.cell(fila_encabezado, indice).column_letter
-        hoja.column_dimensions[letra].width = ancho
-    for columna, formato in (formatos or {}).items():
-        for fila in range(fila_encabezado + 1, hoja.max_row + 1):
-            hoja.cell(fila, columna).number_format = formato
-    for fila in hoja.iter_rows():
-        for celda in fila:
-            if isinstance(celda.value, str):
-                celda.data_type = "s"
+
+def _crear_excel_multihoja(
+    nombre: str,
+    hojas: list[DatosHojaExcel],
+) -> ArchivoExcelReporte:
+    libro = Workbook()
+    total_filas = 0
+    for indice, datos_hoja in enumerate(hojas):
+        hoja = libro.active if indice == 0 else libro.create_sheet()
+        hoja.title = datos_hoja.nombre
+        hoja.sheet_view.showGridLines = False
+        hoja.merge_cells(
+            start_row=1,
+            start_column=1,
+            end_row=1,
+            end_column=len(datos_hoja.encabezados),
+        )
+        hoja["A1"] = datos_hoja.titulo
+        hoja["A1"].font = Font(bold=True, size=14, color="1B2450")
+        hoja.merge_cells(
+            start_row=2,
+            start_column=1,
+            end_row=2,
+            end_column=len(datos_hoja.encabezados),
+        )
+        hoja["A2"] = datos_hoja.subtitulo
+        hoja["A2"].alignment = Alignment(wrap_text=True, vertical="top")
+        hoja.row_dimensions[2].height = 30
+        hoja.append([None] * len(datos_hoja.encabezados))
+        hoja.append(datos_hoja.encabezados)
+        fila_encabezado = 4
+        for celda in hoja[fila_encabezado]:
+            celda.font = Font(bold=True, color="FFFFFF")
+            celda.fill = PatternFill(fill_type="solid", fgColor="1B2450")
+            celda.alignment = Alignment(wrap_text=True, vertical="center")
+        hoja.row_dimensions[fila_encabezado].height = 30
+
+        for fila in datos_hoja.filas:
+            hoja.append(fila)
+        hoja.freeze_panes = f"A{fila_encabezado + 1}"
+        hoja.auto_filter.ref = (
+            f"A{fila_encabezado}:"
+            f"{hoja.cell(fila_encabezado, len(datos_hoja.encabezados)).column_letter}"
+            f"{max(fila_encabezado, hoja.max_row)}"
+        )
+        for columna, ancho in enumerate(datos_hoja.anchos, start=1):
+            letra = hoja.cell(fila_encabezado, columna).column_letter
+            hoja.column_dimensions[letra].width = ancho
+        for columna, formato in (datos_hoja.formatos or {}).items():
+            for fila in range(fila_encabezado + 1, hoja.max_row + 1):
+                hoja.cell(fila, columna).number_format = formato
+        for fila in hoja.iter_rows():
+            for celda in fila:
+                if isinstance(celda.value, str):
+                    celda.data_type = "s"
+        total_filas += len(datos_hoja.filas)
 
     salida = BytesIO()
     libro.save(salida)
     return ArchivoExcelReporte(
         contenido=salida.getvalue(),
         nombre=nombre,
-        filas=len(filas),
+        filas=total_filas,
     )
 
 
@@ -266,7 +303,11 @@ def generar_excel_estadisticas(
     ):
         raise ValueError("La sección de estadísticas de ventas no es válida.")
 
-    datos = estadisticas_ventas.obtener_estadisticas(desde, hasta)
+    datos = estadisticas_ventas.obtener_estadisticas(
+        desde,
+        hasta,
+        incluir_productos=seccion == "evolucion",
+    )
     nombre_archivo = (
         f"reporte-ventas-{seccion}_{desde.isoformat()}_{hasta.isoformat()}.xlsx"
     )
@@ -303,7 +344,7 @@ def generar_excel_estadisticas(
         )
 
     if seccion == "evolucion":
-        filas = [
+        filas_evolucion = [
             [
                 _fecha_excel(punto["periodo"]),
                 punto["total_neto"],
@@ -311,15 +352,136 @@ def generar_excel_estadisticas(
             ]
             for punto in datos["tendencia"]
         ]
-        return _crear_excel(
-            nombre_archivo,
-            "Evolución de ventas",
-            f"{subtitulo_periodo} Agrupación: {datos['agrupacion']}.",
-            ["Período", "Total neto registrado", "Unidades netas"],
-            filas,
-            [22, 28, 24],
-            {1: "dd/mm/yyyy", 2: "#,##0.00", 3: "#,##0.##"},
+        productos = sorted(
+            (
+                producto
+                for producto in datos["productos"]
+                if producto["unidades_netas"] > 0
+            ),
+            key=lambda producto: (
+                -producto["unidades_netas"],
+                producto["nombre"].casefold(),
+                producto["codigo"],
+            ),
         )
+        filas_productos = [
+            [
+                producto["codigo"],
+                producto["nombre"],
+                producto["unidades_netas"],
+            ]
+            for producto in productos
+        ]
+        lineas_detalle = estadisticas_ventas.obtener_ventas_detalladas_periodo(
+            desde,
+            hasta,
+        )
+        encabezados_detalle = [
+            "Fecha",
+            "Documento",
+            "Código",
+            "Producto",
+            "Unidades vendidas",
+            "Precio antes del descuento (USD)",
+            "Precio final unitario (USD)",
+            "Descuento histórico (%)",
+            "Costo histórico (USD)",
+            "Recargo sobre costo histórico (%)",
+            "Existencia actual",
+        ]
+        filas_detalle = [
+            [
+                _fecha_excel(linea["fecha_venta"]),
+                linea["documento"],
+                linea["codigo"],
+                linea["nombre"],
+                linea["cantidad_vendida"],
+                linea["precio_sin_descuento_historico"],
+                linea["precio_final"],
+                (
+                    linea["porcentaje_descuento_historico"] / 100
+                    if linea["porcentaje_descuento_historico"] is not None
+                    else None
+                ),
+                linea["costo_historico"],
+                (
+                    linea["recargo_sobre_costo_historico"] / 100
+                    if linea["recargo_sobre_costo_historico"] is not None
+                    else None
+                ),
+                linea["cantidad_actual"],
+            ]
+            for linea in lineas_detalle
+        ]
+
+        hojas = [
+            DatosHojaExcel(
+                nombre="Evolución",
+                titulo="Evolución de ventas",
+                subtitulo=(
+                    f"{subtitulo_periodo} Agrupación: {datos['agrupacion']}."
+                ),
+                encabezados=[
+                    "Período",
+                    "Total neto registrado",
+                    "Unidades netas",
+                ],
+                filas=filas_evolucion,
+                anchos=[22, 28, 24],
+                formatos={
+                    1: "dd/mm/yyyy",
+                    2: "#,##0.00",
+                    3: "#,##0.##",
+                },
+            ),
+            DatosHojaExcel(
+                nombre="Productos vendidos",
+                titulo="Productos vendidos en el período",
+                subtitulo=(
+                    f"{subtitulo_periodo} Solo incluye productos con "
+                    "unidades netas positivas."
+                ),
+                encabezados=["Código", "Producto", "Unidades netas"],
+                filas=filas_productos,
+                anchos=[22, 48, 22],
+                formatos={3: "#,##0.##"},
+            ),
+        ]
+        for indice, inicio in enumerate(
+            range(0, max(len(filas_detalle), 1), _MAX_FILAS_DATOS_XLSX),
+            start=1,
+        ):
+            fin = inicio + _MAX_FILAS_DATOS_XLSX
+            nombre_hoja = (
+                "Detalle de ventas"
+                if indice == 1
+                else f"Detalle de ventas {indice}"
+            )
+            hojas.append(
+                DatosHojaExcel(
+                    nombre=nombre_hoja,
+                    titulo="Detalle de ventas por línea de factura",
+                    subtitulo=(
+                        f"{subtitulo_periodo} Cada fila corresponde a una "
+                        "línea de producto; el documento se repite si contiene "
+                        "varios productos. El stock es actual, no histórico."
+                    ),
+                    encabezados=encabezados_detalle,
+                    filas=filas_detalle[inicio:fin],
+                    anchos=[16, 20, 20, 42, 20, 30, 28, 24, 22, 32, 20],
+                    formatos={
+                        1: "dd/mm/yyyy",
+                        5: "#,##0.##",
+                        6: "#,##0.00",
+                        7: "#,##0.00",
+                        8: "0.00%",
+                        9: "#,##0.00",
+                        10: "0.00%",
+                        11: "#,##0.##",
+                    },
+                )
+            )
+        return _crear_excel_multihoja(nombre_archivo, hojas)
 
     productos = datos[seccion]
     nombre_hoja = (

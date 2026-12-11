@@ -161,7 +161,7 @@ def test_reporte_dashboard_rechaza_seccion_desconocida():
 
 
 def _preparar_ventas(monkeypatch):
-    def obtener_estadisticas(desde, hasta):
+    def obtener_estadisticas(desde, hasta, *, incluir_productos=False):
         return {
             "desde": desde,
             "hasta": hasta,
@@ -190,6 +190,11 @@ def _preparar_ventas(monkeypatch):
             "menos_vendidos": [
                 {"codigo": "A-1", "nombre": "Tornillo", "unidades_netas": 3.0}
             ],
+            "productos": [
+                {"codigo": "A-1", "nombre": "Tornillo", "unidades_netas": 3.0},
+                {"codigo": "B-2", "nombre": "Arandela", "unidades_netas": 1.5},
+                {"codigo": "C-3", "nombre": "Tuerca", "unidades_netas": 0.0},
+            ],
             "fuente": "Copia DBISAM",
             "nota": "Total neto registrado.",
         }
@@ -198,6 +203,11 @@ def _preparar_ventas(monkeypatch):
         reportes_excel.estadisticas_ventas,
         "obtener_estadisticas",
         obtener_estadisticas,
+    )
+    monkeypatch.setattr(
+        reportes_excel.estadisticas_ventas,
+        "obtener_ventas_detalladas_periodo",
+        lambda _desde, _hasta: [],
     )
 
 
@@ -233,13 +243,147 @@ def test_reporte_ventas_exporta_tendencia_con_columnas_numericas(monkeypatch):
         date(2026, 11, 30),
         "evolucion",
     )
-    hoja = _abrir(archivo)
+    hoja = load_workbook(BytesIO(archivo.contenido), data_only=False)[
+        "Evolución"
+    ]
 
     assert list(hoja.values)[4] == (
         datetime(2026, 11, 2),
         125.0,
         3.0,
     )
+
+
+def test_evolucion_exporta_tres_hojas_y_detalle_por_linea(monkeypatch):
+    _preparar_ventas(monkeypatch)
+    monkeypatch.setattr(
+        reportes_excel.estadisticas_ventas,
+        "obtener_ventas_detalladas_periodo",
+        lambda _desde, _hasta: [
+            {
+                "fecha_venta": date(2026, 11, 2),
+                "documento": "V-1",
+                "codigo": "A-1",
+                "nombre": "Tornillo",
+                "cantidad_vendida": 2.0,
+                "precio_sin_descuento_historico": 100.0,
+                "precio_final": 80.0,
+                "porcentaje_descuento_historico": 20.0,
+                "costo_historico": 40.0,
+                "recargo_sobre_costo_historico": 150.0,
+                "cantidad_actual": 7.0,
+            },
+            {
+                "fecha_venta": date(2026, 11, 2),
+                "documento": "V-1",
+                "codigo": "B-2",
+                "nombre": "Arandela",
+                "cantidad_vendida": 1.0,
+                "precio_sin_descuento_historico": None,
+                "precio_final": 95.0,
+                "porcentaje_descuento_historico": None,
+                "costo_historico": None,
+                "recargo_sobre_costo_historico": None,
+                "cantidad_actual": 0.0,
+            },
+        ],
+    )
+
+    archivo = reportes_excel.generar_excel_estadisticas(
+        date(2026, 11, 1),
+        date(2026, 11, 30),
+        "evolucion",
+    )
+    libro = load_workbook(BytesIO(archivo.contenido), data_only=False)
+
+    assert archivo.filas == 5
+    assert libro.sheetnames == [
+        "Evolución",
+        "Productos vendidos",
+        "Detalle de ventas",
+    ]
+    assert list(libro["Evolución"].values)[4] == (
+        datetime(2026, 11, 2),
+        125.0,
+        3.0,
+    )
+    productos = list(libro["Productos vendidos"].values)
+    assert productos[4:] == [
+        ("A-1", "Tornillo", 3.0),
+        ("B-2", "Arandela", 1.5),
+    ]
+    detalle = libro["Detalle de ventas"]
+    assert list(detalle.values)[3] == (
+        "Fecha",
+        "Documento",
+        "Código",
+        "Producto",
+        "Unidades vendidas",
+        "Precio antes del descuento (USD)",
+        "Precio final unitario (USD)",
+        "Descuento histórico (%)",
+        "Costo histórico (USD)",
+        "Recargo sobre costo histórico (%)",
+        "Existencia actual",
+    )
+    assert list(detalle.values)[4] == (
+        datetime(2026, 11, 2),
+        "V-1",
+        "A-1",
+        "Tornillo",
+        2.0,
+        100.0,
+        80.0,
+        0.2,
+        40.0,
+        1.5,
+        7.0,
+    )
+    assert list(detalle.values)[5][5:10] == (None, 95.0, None, None, None)
+    assert detalle["H5"].number_format == "0.00%"
+    assert detalle["J5"].number_format == "0.00%"
+
+
+def test_evolucion_divide_detalle_en_hojas_por_limite_excel(monkeypatch):
+    _preparar_ventas(monkeypatch)
+    monkeypatch.setattr(reportes_excel, "_MAX_FILAS_DATOS_XLSX", 1)
+    monkeypatch.setattr(
+        reportes_excel.estadisticas_ventas,
+        "obtener_ventas_detalladas_periodo",
+        lambda _desde, _hasta: [
+            {
+                "fecha_venta": date(2026, 11, 2),
+                "documento": f"V-{indice}",
+                "codigo": "A-1",
+                "nombre": "Tornillo",
+                "cantidad_vendida": 1.0,
+                "precio_sin_descuento_historico": None,
+                "precio_final": 10.0,
+                "porcentaje_descuento_historico": None,
+                "costo_historico": None,
+                "recargo_sobre_costo_historico": None,
+                "cantidad_actual": 7.0,
+            }
+            for indice in range(2)
+        ],
+    )
+
+    archivo = reportes_excel.generar_excel_estadisticas(
+        date(2026, 11, 1),
+        date(2026, 11, 30),
+        "evolucion",
+    )
+    libro = load_workbook(BytesIO(archivo.contenido), data_only=False)
+
+    assert libro.sheetnames == [
+        "Evolución",
+        "Productos vendidos",
+        "Detalle de ventas",
+        "Detalle de ventas 2",
+    ]
+    assert list(libro["Detalle de ventas"].values)[4][1] == "V-0"
+    assert list(libro["Detalle de ventas 2"].values)[4][1] == "V-1"
+    assert archivo.filas == 5
 
 
 def test_reporte_ventas_protege_nombres_como_texto_en_el_ranking(monkeypatch):

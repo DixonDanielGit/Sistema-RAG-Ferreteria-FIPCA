@@ -55,6 +55,15 @@
   var chatMensajes = document.getElementById("chat-mensajes");
   var botonSugerencias = document.getElementById("boton-sugerencias-chat");
   var panelSugerencias = document.getElementById("panel-sugerencias-chat");
+  var panelSugerenciasEscritura = document.getElementById(
+    "sugerencias-escritura-chat"
+  );
+  var listaSugerenciasEscritura = document.getElementById(
+    "lista-sugerencias-escritura-chat"
+  );
+  var estadoSugerenciasEscritura = document.getElementById(
+    "estado-sugerencias-escritura-chat"
+  );
   var chatCargando = document.getElementById("chat-cargando");
   var chatError = document.getElementById("chat-error");
   var conversacionActiva = null;
@@ -87,6 +96,175 @@
     estado.textContent = texto;
     estado.hidden = !texto;
     estado.classList.toggle("fipca-campo__error", Boolean(esError));
+  }
+
+  var palabrasIgnoradasSugerencias = {
+    a: true,
+    al: true,
+    como: true,
+    cual: true,
+    cuales: true,
+    con: true,
+    de: true,
+    del: true,
+    dame: true,
+    donde: true,
+    el: true,
+    en: true,
+    es: true,
+    esta: true,
+    hay: true,
+    la: true,
+    las: true,
+    lo: true,
+    los: true,
+    me: true,
+    mi: true,
+    necesito: true,
+    para: true,
+    por: true,
+    que: true,
+    se: true,
+    su: true,
+    un: true,
+    una: true,
+    y: true,
+  };
+
+  function normalizarSugerencia(texto) {
+    return texto
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^a-z0-9]+/g, " ")
+      .trim();
+  }
+
+  function claveTerminoSugerencia(termino) {
+    if (/^(vend|venta)/.test(termino)) return "venta";
+    if (/^(producto|articulo)/.test(termino)) return "producto";
+    if (/^(existencia|stock)/.test(termino)) return "stock";
+    if (/^(precio|cuest)/.test(termino)) return "precio";
+    return termino;
+  }
+
+  function cerrarSugerenciasEscritura() {
+    if (!panelSugerenciasEscritura || !listaSugerenciasEscritura) return;
+    panelSugerenciasEscritura.hidden = true;
+    entrada.setAttribute("aria-expanded", "false");
+    listaSugerenciasEscritura.replaceChildren();
+    if (estadoSugerenciasEscritura) {
+      estadoSugerenciasEscritura.textContent = "";
+    }
+  }
+
+  function actualizarSugerenciasEscritura() {
+    if (!panelSugerenciasEscritura || !listaSugerenciasEscritura) return;
+    var texto = entrada.value.trim();
+    if (enviando || texto.length < 3) {
+      cerrarSugerenciasEscritura();
+      return;
+    }
+    var palabrasEntrada = normalizarSugerencia(texto)
+      .split(/\s+/)
+      .filter(function (termino) {
+        return termino.length >= 3;
+      });
+    var terminos = palabrasEntrada
+      .filter(function (termino) {
+        return !palabrasIgnoradasSugerencias[termino];
+      })
+      .map(claveTerminoSugerencia);
+    if (!terminos.length) {
+      var terminoFinal = palabrasEntrada[palabrasEntrada.length - 1];
+      if (terminoFinal) {
+        terminos = [claveTerminoSugerencia(terminoFinal)];
+      } else {
+        cerrarSugerenciasEscritura();
+        return;
+      }
+    }
+
+    var coincidencias = [];
+    var indice = 0;
+    document
+      .querySelectorAll("[data-modo-preguntas]")
+      .forEach(function (categoria) {
+        if (categoria.hidden) return;
+        categoria
+          .querySelectorAll("[data-chat-sugerencia]")
+          .forEach(function (boton) {
+            var pregunta = boton.dataset.chatSugerencia || "";
+            var palabrasPregunta = new Set(
+              normalizarSugerencia(pregunta)
+                .split(/\s+/)
+                .filter(function (termino) {
+                  return termino.length >= 3;
+                })
+                .map(claveTerminoSugerencia)
+            );
+            var puntaje = terminos.reduce(function (total, termino) {
+              var coincide = Array.from(palabrasPregunta).some(
+                function (palabra) {
+                  return (
+                    palabra === termino ||
+                    palabra.startsWith(termino) ||
+                    termino.startsWith(palabra)
+                  );
+                }
+              );
+              return (
+                total +
+                (coincide
+                  ? termino.length >= 5
+                    ? 2
+                    : 1
+                  : 0)
+              );
+            }, 0);
+            if (puntaje) {
+              coincidencias.push({
+                pregunta: pregunta,
+                puntaje: puntaje,
+                indice: indice,
+              });
+            }
+            indice += 1;
+          });
+      });
+
+    coincidencias.sort(function (a, b) {
+      return b.puntaje - a.puntaje || a.indice - b.indice;
+    });
+    var preguntas = coincidencias.slice(0, 4);
+    if (!preguntas.length) {
+      cerrarSugerenciasEscritura();
+      return;
+    }
+
+    listaSugerenciasEscritura.replaceChildren();
+    preguntas.forEach(function (coincidencia) {
+      var opcion = document.createElement("button");
+      opcion.className = "chat__sugerencia-escritura-opcion";
+      opcion.type = "button";
+      opcion.textContent = coincidencia.pregunta;
+      opcion.addEventListener("click", function () {
+        entrada.value = coincidencia.pregunta;
+        actualizarEntrada();
+        cerrarSugerenciasEscritura();
+        entrada.focus();
+      });
+      listaSugerenciasEscritura.appendChild(opcion);
+    });
+    panelSugerenciasEscritura.hidden = false;
+    entrada.setAttribute("aria-expanded", "true");
+    if (estadoSugerenciasEscritura) {
+      estadoSugerenciasEscritura.textContent =
+        preguntas.length +
+        (preguntas.length === 1
+          ? " pregunta sugerida."
+          : " preguntas sugeridas.");
+    }
   }
 
   function leerModoAdministrativoGuardado() {
@@ -131,6 +309,7 @@
     entrada.style.height = "auto";
     entrada.style.height = Math.min(entrada.scrollHeight, 150) + "px";
     actualizarPosicionControlesFlotantes();
+    actualizarSugerenciasEscritura();
   }
 
   function establecerModoAdministrativo(activo) {
@@ -156,7 +335,10 @@
   }
 
   function actualizarSugerenciasModo() {
-    if (!panelSugerencias) return;
+    if (!panelSugerencias) {
+      actualizarSugerenciasEscritura();
+      return;
+    }
     var modoVisible = modoAdministrativoActivo
       ? "administrativo"
       : "estandar";
@@ -178,6 +360,7 @@
         establecerSugerenciasAbiertas(false);
       }
     }
+    actualizarSugerenciasEscritura();
   }
 
   function actualizarPosicionControlesFlotantes() {
@@ -2116,6 +2299,15 @@
   }
 
   entrada.addEventListener("keydown", function (evento) {
+    if (
+      evento.key === "Escape" &&
+      panelSugerenciasEscritura &&
+      !panelSugerenciasEscritura.hidden
+    ) {
+      evento.preventDefault();
+      cerrarSugerenciasEscritura();
+      return;
+    }
     if (evento.key !== "Enter" || evento.shiftKey) return;
     evento.preventDefault();
     enviarPregunta();
@@ -2135,6 +2327,7 @@
       entrada.value = boton.getAttribute("data-chat-sugerencia") || "";
       actualizarEntrada();
       establecerSugerenciasAbiertas(false);
+      cerrarSugerenciasEscritura();
       entrada.focus();
     });
   });

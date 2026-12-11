@@ -601,6 +601,24 @@ def test_modo_administrativo_acepta_rango_con_guiones(
     assert "Descargar Excel" not in resultado["respuesta"]
 
 
+def test_modo_administrativo_sugiere_preguntas_si_falta_periodo(
+    datos_chat_dbisam,
+):
+    resultado = chat_dbisam.responder_ventas_administrativas(
+        "Dame una lista de productos vendidos"
+    )
+
+    assert resultado["intencion"] == (
+        "ventas_periodo_administrativa_no_reconocido"
+    )
+    assert "Quizás estas preguntas se acercan a lo que buscas:" in (
+        resultado["respuesta"]
+    )
+    assert "Dame una lista de productos que se vendieron ayer" in (
+        resultado["respuesta"]
+    )
+
+
 def test_modo_administrativo_resuelve_ventas_totales_por_periodo(
     monkeypatch, datos_chat_dbisam
 ):

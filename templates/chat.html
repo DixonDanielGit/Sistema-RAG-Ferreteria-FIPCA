@@ -414,6 +414,32 @@
       data-tour="chat-redactor"
     >
       <label class="visually-hidden" for="entrada-chat">Escriba su consulta</label>
+      {% if dbisam_disponible and preguntas_sugeridas %}
+      <div
+        class="chat__sugerencias-escritura"
+        id="sugerencias-escritura-chat"
+        role="region"
+        aria-label="Preguntas parecidas"
+        hidden
+      >
+        <p class="chat__sugerencias-escritura-titulo">
+          Preguntas que podrían ayudarte
+        </p>
+        <div
+          class="chat__sugerencias-escritura-lista"
+          id="lista-sugerencias-escritura-chat"
+          role="group"
+          aria-label="Elige una pregunta para completar el cuadro"
+        ></div>
+        <p
+          class="visually-hidden"
+          id="estado-sugerencias-escritura-chat"
+          role="status"
+          aria-live="polite"
+          aria-atomic="true"
+        ></p>
+      </div>
+      {% endif %}
       <div
         class="chat__fila-con-modo{% if dbisam_disponible and chat_puede_administrar %} chat__fila-con-modo--admin{% endif %}"
       >
@@ -427,6 +453,11 @@
             placeholder="Escriba una consulta…"
             autocomplete="off"
             aria-describedby="ayuda-chat estado-chat contador-chat"
+            {% if dbisam_disponible and preguntas_sugeridas %}
+            aria-autocomplete="list"
+            aria-controls="sugerencias-escritura-chat"
+            aria-expanded="false"
+            {% endif %}
           ></textarea>
           <button
             class="chat__enviar"
@@ -477,7 +508,7 @@
       <p class="chat__estado-no-conectado" id="estado-chat" role="status"
          aria-live="polite" aria-atomic="true" hidden></p>
       <div class="chat__pie">
-        <span id="ayuda-chat">Enter intenta enviar · Shift + Enter agrega una línea</span>
+        <span id="ayuda-chat">Escriba 3 caracteres para ver sugerencias · Enter envía · Shift + Enter agrega una línea</span>
         <span id="contador-chat">0 / 500</span>
       </div>
     </div>
@@ -494,5 +525,5 @@
 {% block scripts %}
 <script src="/static/vendor/chart.umd.min.js" defer></script>
 <script src="/static/js/graficas.js?v={{ version }}" defer></script>
-<script src="/static/js/chat.js?v={{ version }}&amp;rev=chat-admin-icon-2" defer></script>
+<script src="/static/js/chat.js?v={{ version }}&amp;rev=chat-inline-suggestions-4" defer></script>
 {% endblock %}

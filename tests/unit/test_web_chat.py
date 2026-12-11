@@ -68,6 +68,10 @@ def test_chat_muestra_origen_dbisam_y_sugerencias_de_la_copia(
     assert 'id="chat-cargando"' in html
     assert 'id="chat-sin-resultados"' in html
     assert 'id="chat-error"' in html
+    assert 'id="sugerencias-escritura-chat"' in html
+    assert 'id="lista-sugerencias-escritura-chat"' in html
+    assert 'aria-autocomplete="list"' in html
+    assert "Preguntas que podrían ayudarte" in html
     assert 'id="panel-sesiones"' in html
     assert html.index('id="panel-sesiones"') < html.index(
         'class="chat__principal"'
@@ -200,6 +204,22 @@ def test_chat_muestra_error_claro_si_falta_la_copia(monkeypatch):
     assert 'data-chat-sugerencia="' not in html
 
 
+def test_chat_muestra_sugerencias_de_escritura(monkeypatch, datos_chat_dbisam):
+    monkeypatch.setattr(web, "_sesion", lambda _request: _usuario())
+    monkeypatch.setattr(
+        web.deps, "puede_acceder_administrativa", lambda _usuario: False
+    )
+
+    respuesta = web.chat(_peticion())
+    html = respuesta.body.decode("utf-8")
+
+    assert respuesta.status_code == 200
+    assert 'id="sugerencias-escritura-chat"' in html
+    assert 'id="lista-sugerencias-escritura-chat"' in html
+    assert 'aria-autocomplete="list"' in html
+    assert "Escriba 3 caracteres para ver sugerencias" in html
+
+
 def test_chat_incluye_categoria_administrativa_solo_con_permiso(
     monkeypatch, datos_chat_dbisam
 ):
@@ -213,6 +233,10 @@ def test_chat_incluye_categoria_administrativa_solo_con_permiso(
 
     assert respuesta.status_code == 200
     assert "Dame una lista de productos que se vendieron ayer" in html
+    assert (
+        "Dame una lista de productos que se vendieron entre ayer y hoy"
+        in html
+    )
     assert "Dame una lista de productos que se vendieron hoy" in html
     assert "Dame una lista de productos que se vendieron esta semana" in html
     assert "Dame una lista de productos que se vendieron este mes" in html
@@ -222,7 +246,7 @@ def test_chat_incluye_categoria_administrativa_solo_con_permiso(
         in html
     )
     assert "Dame una lista de productos que se vendieron el año pasado" in html
-    assert "7 ejemplos" in html
+    assert "8 ejemplos" in html
     assert html.count('class="chat__sugerencias-categoria"') == 4
     assert re.search(
         r'data-modo-preguntas="administrativo"[^>]*hidden',
@@ -252,6 +276,20 @@ def test_chat_js_envia_estado_del_modo_administrativo():
     assert "establecerModoAdministrativo(activar)" in script
     assert "categoria.dataset.modoPreguntas" in script
     assert "categoria.hidden = !visible" in script
+
+
+def test_chat_js_sugiere_preguntas_mientras_se_escribe():
+    raiz = Path(__file__).resolve().parents[2]
+    script = (raiz / "app" / "static" / "js" / "chat.js").read_text(
+        encoding="utf-8"
+    )
+
+    assert "texto.length < 3" in script
+    assert "coincidencias.slice(0, 4)" in script
+    assert "if (categoria.hidden) return" in script
+    assert "palabra.startsWith(termino)" in script
+    assert "entrada.value = coincidencia.pregunta" in script
+    assert "cerrarSugerenciasEscritura();" in script
 
 
 def test_chat_js_vacia_entrada_al_cambiar_modo_administrativo():

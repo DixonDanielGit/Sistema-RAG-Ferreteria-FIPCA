@@ -1730,9 +1730,15 @@ def responder_ventas_administrativas(pregunta: str) -> dict[str, Any]:
             "exportacion_disponible": False,
         }
     if rango is None:
+        respuesta = _respuesta_fuera_de_periodo(consulta)
+        respuesta = _anexar_preguntas_cercanas(
+            respuesta,
+            pregunta,
+            incluir_administrativa=True,
+        )
         return {
             "intencion": "ventas_periodo_administrativa_no_reconocido",
-            "respuesta": _respuesta_fuera_de_periodo(consulta),
+            "respuesta": respuesta,
             "fuente": ETIQUETA_FUENTE,
             "estadisticas_disponibles": False,
             "exportacion_disponible": False,
@@ -3592,6 +3598,7 @@ def responder(
             "períodos (ayer, semana, mes, trimestre, año o fechas concretas); "
             "escribe «ayuda» para ver ejemplos."
         )
+        texto = _anexar_preguntas_cercanas(texto, pregunta)
         intencion = "no_reconocida"
         exportacion_disponible = False
     elif deteccion.clave == "consulta_multiple_producto":
@@ -3951,6 +3958,7 @@ def preguntas_sugeridas(
                 "nombre": "Administrativa",
                 "preguntas": [
                     PREGUNTA_ADMINISTRATIVA,
+                    "Dame una lista de productos que se vendieron entre ayer y hoy",
                     "Dame una lista de productos que se vendieron hoy",
                     "Dame una lista de productos que se vendieron esta semana",
                     "Dame una lista de productos que se vendieron este mes",
@@ -3961,3 +3969,112 @@ def preguntas_sugeridas(
             }
         )
     return categorias
+
+
+_PALABRAS_IGNORADAS_SUGERENCIAS = frozenset(
+    {
+        "a",
+        "al",
+        "como",
+        "cual",
+        "cuales",
+        "con",
+        "de",
+        "del",
+        "dame",
+        "donde",
+        "el",
+        "en",
+        "es",
+        "esta",
+        "hay",
+        "la",
+        "las",
+        "lo",
+        "los",
+        "me",
+        "mi",
+        "necesito",
+        "para",
+        "por",
+        "que",
+        "se",
+        "su",
+        "un",
+        "una",
+        "y",
+    }
+)
+
+
+def _clave_termino_sugerencia(termino: str) -> str:
+    if termino.startswith(("vend", "venta")):
+        return "venta"
+    if termino.startswith(("producto", "articulo")):
+        return "producto"
+    if termino.startswith(("existencia", "stock")):
+        return "stock"
+    if termino.startswith(("precio", "cuest")):
+        return "precio"
+    return termino[:-1] if termino.endswith("s") else termino
+
+
+def _preguntas_cercanas(
+    pregunta: str,
+    *,
+    incluir_administrativa: bool = False,
+) -> list[str]:
+    terminos = {
+        _clave_termino_sugerencia(termino)
+        for termino in normalizar(pregunta).split()
+        if len(termino) >= 3
+        and termino not in _PALABRAS_IGNORADAS_SUGERENCIAS
+    }
+    if not terminos:
+        return []
+
+    coincidencias: list[tuple[int, int, str]] = []
+    indice = 0
+    for categoria in preguntas_sugeridas(
+        incluir_administrativa=incluir_administrativa
+    ):
+        if (
+            incluir_administrativa
+            and categoria["nombre"] != "Administrativa"
+        ):
+            continue
+        for sugerencia in categoria["preguntas"]:
+            terminos_sugerencia = {
+                _clave_termino_sugerencia(termino)
+                for termino in normalizar(sugerencia).split()
+                if len(termino) >= 3
+                and termino not in _PALABRAS_IGNORADAS_SUGERENCIAS
+            }
+            puntaje = len(terminos.intersection(terminos_sugerencia))
+            if puntaje:
+                coincidencias.append((puntaje, indice, sugerencia))
+            indice += 1
+
+    coincidencias.sort(
+        key=lambda coincidencia: (-coincidencia[0], coincidencia[1])
+    )
+    return [sugerencia for _puntaje, _indice, sugerencia in coincidencias[:3]]
+
+
+def _anexar_preguntas_cercanas(
+    respuesta: str,
+    pregunta: str,
+    *,
+    incluir_administrativa: bool = False,
+) -> str:
+    sugerencias = _preguntas_cercanas(
+        pregunta,
+        incluir_administrativa=incluir_administrativa,
+    )
+    if not sugerencias:
+        return respuesta
+    return (
+        respuesta
+        + "\n\nQuizás estas preguntas se acercan a lo que buscas:\n"
+        + "\n".join(f"- {sugerencia}" for sugerencia in sugerencias)
+    )

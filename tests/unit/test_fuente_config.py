@@ -18,6 +18,26 @@ def test_config_fuente_y_sync_valores_validos():
     cfg.validar()
 
 
+def test_backup_host_path_se_usa_si_backup_dir_no_esta_definido(
+    monkeypatch, tmp_path
+):
+    ruta_respaldos = tmp_path / "Respaldos"
+    monkeypatch.delenv("BACKUP_DIR", raising=False)
+    monkeypatch.setenv("BACKUP_HOST_PATH", str(ruta_respaldos))
+
+    assert Settings().backup_dir == ruta_respaldos
+
+
+def test_backup_dir_tiene_precedencia_sobre_backup_host_path(
+    monkeypatch, tmp_path
+):
+    ruta_contenedor = tmp_path / "montaje"
+    monkeypatch.setenv("BACKUP_DIR", str(ruta_contenedor))
+    monkeypatch.setenv("BACKUP_HOST_PATH", "../Respaldos")
+
+    assert Settings().backup_dir == ruta_contenedor
+
+
 @pytest.mark.parametrize(
     "campo,valor,mensaje",
     [

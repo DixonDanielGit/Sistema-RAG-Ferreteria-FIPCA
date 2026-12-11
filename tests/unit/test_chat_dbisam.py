@@ -619,6 +619,40 @@ def test_sugerencias_solo_usen_intents_y_entidades_de_la_copia(
     assert any("A-1" in pregunta for pregunta in sugerencias)
 
 
+def test_consulta_no_reconocida_sugiere_preguntas_cercanas(
+    monkeypatch, datos_chat_dbisam
+):
+    monkeypatch.setattr(chat_dbisam, "detectar", lambda *_args: None)
+
+    resultado = chat_dbisam.responder("¿Qué me dice el catálogo?")
+
+    assert resultado["intencion"] == "no_reconocida"
+    assert "Quizás estas preguntas se acercan a lo que buscas:" in (
+        resultado["respuesta"]
+    )
+    assert "¿Cuántos artículos hay en el catálogo?" in resultado["respuesta"]
+
+
+def test_preguntas_cercanas_respetan_modo_administrativo(datos_chat_dbisam):
+    sugerencias = chat_dbisam._preguntas_cercanas(
+        "Quiero lista de productos vendidos ayer",
+        incluir_administrativa=True,
+    )
+
+    assert "Dame una lista de productos que se vendieron ayer" in sugerencias
+    assert len(sugerencias) <= 3
+    assert all(
+        pregunta.startswith("Dame una lista") for pregunta in sugerencias
+    )
+    assert (
+        "Dame una lista de productos que se vendieron entre ayer y hoy"
+        in chat_dbisam._preguntas_cercanas(
+            "Dame una lista de productos que se vendieron entre ayer y hoy",
+            incluir_administrativa=True,
+        )
+    )
+
+
 def test_categoria_administrativa_solo_se_agrega_bajo_solicitud(
     datos_chat_dbisam, monkeypatch
 ):
@@ -635,6 +669,7 @@ def test_categoria_administrativa_solo_se_agrega_bajo_solicitud(
         "nombre": "Administrativa",
         "preguntas": [
             "Dame una lista de productos que se vendieron ayer",
+            "Dame una lista de productos que se vendieron entre ayer y hoy",
             "Dame una lista de productos que se vendieron hoy",
             "Dame una lista de productos que se vendieron esta semana",
             "Dame una lista de productos que se vendieron este mes",
