@@ -51,7 +51,16 @@ def descargar_exportacion_excel(
     request: Request,
     usuario: dict[str, Any] = Depends(usuario_actual),
 ) -> Response:
-    _validar_consulta_administrativa(datos, usuario, descarga=True)
+    es_pregunta_administrativa = _validar_consulta_administrativa(
+        datos, usuario, descarga=True
+    )
+    if es_pregunta_administrativa and not datos.modo_administrativo:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "Activa el Modo Administrativo para descargar este informe."
+            ),
+        )
     try:
         archivo = chat_exportaciones.generar_excel(
             datos.pregunta,
@@ -81,6 +90,8 @@ def descargar_exportacion_excel(
                     chat_dbisam.INTENT_AUDITORIA_CAMBIARIA,
                     chat_dbisam.INTENT_EXPORTACION_ADMIN_VENTAS_AYER,
                     chat_dbisam.INTENT_EXPORTACION_ADMIN_VENTAS_PERIODO,
+                    chat_dbisam.INTENT_RECARGO_ADMINISTRATIVO,
+                    chat_dbisam.INTENT_DESCUENTO_ADMINISTRATIVO,
                 }
             ),
         },
@@ -326,11 +337,17 @@ def consultar_chat(
     detalle_conversacion = chat_model.obtener(usuario["id"], id_conversacion)
     if detalle_conversacion is None:
         raise HTTPException(status_code=404, detail="Conversacion no encontrada")
-    _validar_consulta_administrativa(datos, usuario)
+    es_pregunta_administrativa = _validar_consulta_administrativa(
+        datos, usuario
+    )
     try:
         if datos.modo_administrativo:
             resultado = chat_dbisam.responder_ventas_administrativas(
                 datos.pregunta
+            )
+        elif es_pregunta_administrativa:
+            resultado = (
+                chat_dbisam.respuesta_modo_administrativo_requerido()
             )
         else:
             mensajes_previos = detalle_conversacion.get("mensajes")
@@ -358,6 +375,8 @@ def consultar_chat(
             "ventas_periodo_administrativa_invalido",
             "ventas_periodo_administrativa_no_reconocido",
             chat_dbisam.INTENT_TASAS_ADMINISTRATIVAS,
+            chat_dbisam.INTENT_RECARGO_ADMINISTRATIVO,
+            chat_dbisam.INTENT_DESCUENTO_ADMINISTRATIVO,
             f"{chat_dbisam.INTENT_AUDITORIA_CAMBIARIA}_invalida",
             chat_dbisam.INTENT_AUDITORIA_CAMBIARIA,
         }

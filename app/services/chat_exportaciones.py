@@ -15,6 +15,7 @@ from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.worksheet.worksheet import Worksheet
 
 from app.services import (
+    chat_analisis_ventas,
     chat_dbisam,
     chat_estadisticas,
     estadisticas_ventas,
@@ -579,6 +580,138 @@ def _escribir_formulas_venta(
         hoja[f"I{fila}"] = "No calculable"
 
 
+def _generar_excel_analisis_ventas_administrativo(
+    pregunta: str,
+) -> ArchivoExcelChat:
+    resultado = chat_dbisam.obtener_analisis_ventas_administrativo(pregunta)
+    if resultado is None:
+        raise ValueError("La consulta no contiene un análisis porcentual válido.")
+    if not resultado.lineas:
+        raise ValueError("No hay ventas que cumplan el filtro solicitado.")
+
+    consulta = resultado.consulta
+    es_recargo = consulta.metrica == "recargo_sobre_costo"
+    metrica = (
+        "recargo_sobre_costo"
+        if es_recargo
+        else "descuento_historico"
+    )
+    desde = resultado.desde.isoformat()
+    hasta = resultado.hasta.isoformat()
+    lineas = sorted(
+        resultado.lineas,
+        key=lambda linea: (
+            linea["fecha_venta"].isoformat(),
+            linea["documento"].casefold(),
+            linea["nombre"].casefold(),
+            linea["codigo"].casefold(),
+        ),
+    )
+
+    libro = Workbook()
+    hoja = libro.active
+    hoja.title = "Análisis histórico"
+    hoja.append(["Análisis de ventas", metrica.replace("_", " ").title()])
+    hoja.append(["Período", desde if desde == hasta else f"{desde} a {hasta}"])
+    hoja.append(
+        ["Filtro", chat_dbisam.describir_criterio_porcentaje_ventas(consulta)]
+    )
+    hoja.append(
+        [
+            "Recargo sobre costo",
+            "((precio sin descuento - costo de la línea) / costo de la línea) × 100",
+        ]
+    )
+    hoja.append(
+        [
+            "Descuento histórico",
+            "((precio sin descuento - precio final) / precio sin descuento) × 100",
+        ]
+    )
+    hoja.append(
+        [
+            "Líneas calculables",
+            resultado.cantidad_calculable,
+            "Líneas no calculables",
+            resultado.cantidad_no_calculable,
+        ]
+    )
+    hoja.append([])
+    hoja.append(
+        [
+            "Fecha",
+            "Factura",
+            "Código",
+            "Producto",
+            "Unidades",
+            "Precio sin descuento (USD)",
+            "Precio final (USD)",
+            "Costo de la línea (USD)",
+            "Descuento histórico (%)",
+            "Recargo sobre costo (%)",
+        ]
+    )
+    encabezado = hoja.max_row
+
+    for linea in lineas:
+        descuento = linea.get("porcentaje_descuento_historico")
+        recargo = linea.get("recargo_sobre_costo_historico")
+        fila = [
+            linea["fecha_venta"],
+            linea["documento"],
+            linea["codigo"],
+            linea["nombre"],
+            linea["cantidad_vendida"],
+            linea.get("precio_sin_descuento_historico"),
+            linea["precio_final"],
+            linea.get("costo_historico"),
+            "No calculable" if descuento is None else descuento / 100,
+            "No calculable" if recargo is None else recargo / 100,
+        ]
+        hoja.append(fila)
+
+    _estilizar_encabezado(hoja, encabezado)
+    hoja.freeze_panes = f"A{encabezado + 1}"
+    hoja.auto_filter.ref = (
+        f"A{encabezado}:J{max(encabezado, hoja.max_row)}"
+    )
+    for indice in range(encabezado + 1, hoja.max_row + 1):
+        hoja.cell(indice, 1).number_format = "dd/mm/yyyy"
+        hoja.cell(indice, 5).number_format = "0.##"
+        for columna in (6, 7, 8):
+            hoja.cell(indice, columna).number_format = FORMATO_PRECISION_CALCULO
+        for columna in (9, 10):
+            hoja.cell(indice, columna).number_format = (
+                "+0.00%;[Red]-0.00%;0.00%"
+            )
+    for columna, ancho in {
+        "A": 15,
+        "B": 22,
+        "C": 18,
+        "D": 44,
+        "E": 14,
+        "F": 28,
+        "G": 25,
+        "H": 26,
+        "I": 24,
+        "J": 24,
+    }.items():
+        hoja.column_dimensions[columna].width = ancho
+
+    return _guardar_libro(
+        libro,
+        f"analisis-{metrica}_{desde}_{hasta}.xlsx",
+        filas=len(lineas),
+        intencion=(
+            chat_dbisam.INTENT_RECARGO_ADMINISTRATIVO
+            if es_recargo
+            else chat_dbisam.INTENT_DESCUENTO_ADMINISTRATIVO
+        ),
+        desde=resultado.desde,
+        hasta=resultado.hasta,
+    )
+
+
 def _crear_hoja_resumen_productos(
     libro: Workbook,
     lineas: list[dict[str, Any]],
@@ -831,7 +964,7 @@ def _generar_excel_ventas_administrativa(pregunta: str) -> ArchivoExcelChat:
     )
     intencion = (
         chat_dbisam.INTENT_EXPORTACION_ADMIN_VENTAS_AYER
-        if chat_dbisam.es_pregunta_administrativa(pregunta)
+        if chat_dbisam._es_pregunta_ventas_ayer_predeterminada(pregunta)
         else chat_dbisam.INTENT_EXPORTACION_ADMIN_VENTAS_PERIODO
     )
     return _guardar_libro(
@@ -978,6 +1111,8 @@ def generar_excel(
     modo_administrativo: bool = False,
 ) -> ArchivoExcelChat:
     if modo_administrativo:
+        if chat_analisis_ventas.detectar_consulta(pregunta) is not None:
+            return _generar_excel_analisis_ventas_administrativo(pregunta)
         return _generar_excel_ventas_administrativa(pregunta)
     intencion = chat_dbisam.intencion_exportacion_excel(pregunta)
     if intencion is None:

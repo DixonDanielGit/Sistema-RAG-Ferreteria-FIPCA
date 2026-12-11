@@ -15,7 +15,7 @@ from zoneinfo import ZoneInfo
 import psycopg2
 
 from app.config import get_settings
-from app.services import auditoria_cambiaria
+from app.services import auditoria_cambiaria, chat_analisis_ventas
 from app.services.chat_intents import (
     DeteccionIntent,
     buscar_productos_confiables,
@@ -60,6 +60,7 @@ _INTENTS_VENTAS = frozenset(
         "ventas_mes",
         "transacciones_mes",
         "producto_mas_vendido",
+        "producto_segundo_mas_vendido",
         "producto_menos_vendido",
         "productos_mas_vendidos",
         "ventas_producto_hoy",
@@ -72,6 +73,8 @@ INTENT_EXPORTACION_VENTAS_STOCK_BAJO = (
 INTENT_EXPORTACION_ADMIN_VENTAS_AYER = "ventas_ayer_administrativa"
 INTENT_EXPORTACION_ADMIN_VENTAS_PERIODO = "ventas_periodo_administrativa"
 INTENT_TASAS_ADMINISTRATIVAS = "tasas_administrativas"
+INTENT_RECARGO_ADMINISTRATIVO = "recargo_sobre_costo_administrativo"
+INTENT_DESCUENTO_ADMINISTRATIVO = "descuento_ventas_administrativo"
 INTENT_AUDITORIA_CAMBIARIA = auditoria_cambiaria.INTENT_AUDITORIA_CAMBIARIA
 PREGUNTA_ADMINISTRATIVA = "Dame una lista de productos que se vendieron ayer"
 INTENTS_EXPORTACION_CATALOGO_FILTRADO = frozenset(
@@ -759,7 +762,11 @@ def _fechas_explicitas(pregunta: str, hoy: date) -> tuple[date, date] | None:
             return fechas[0], fechas[0]
         return fechas[0], fechas[1]
 
-    consulta = normalizar(pregunta)
+    consulta = re.sub(
+        r"\bdicienbre\b",
+        "diciembre",
+        normalizar(pregunta),
+    )
     meses = "|".join(_MESES)
     rango = re.search(
         rf"\b(?:del|desde el)?\s*(\d{{1,2}})\s+al\s+(\d{{1,2}})\s+"
@@ -897,12 +904,48 @@ def exportacion_disponible(pregunta: str) -> bool:
 
 
 def es_pregunta_administrativa(pregunta: str) -> bool:
+    if normalizar(pregunta) == normalizar(PREGUNTA_ADMINISTRATIVA):
+        return True
+    consulta = normalizar(pregunta)
+
+    def coincide(*patrones: str) -> bool:
+        return any(re.search(patron, consulta) for patron in patrones)
+
+    if chat_analisis_ventas.detectar_consulta(pregunta) is not None:
+        return True
+    if coincide(r"\b(recarg\w*|descuent\w*)\b"):
+        return True
+    if _es_consulta_tasas(consulta) or re.search(
+        r"\b(monto del sistema|monto sistema|venta en bs|"
+        r"venta en efectivo usd)\b",
+        consulta,
+    ):
+        return True
+    if coincide(r"\b(stock|existencias?|inventario)\b"):
+        return False
+    if coincide(r"\b(mas|menos|top|ranking)\b"):
+        return False
+    pide_detalle = coincide(
+        r"\b(lista|listado|dame|muestrame|exporta|descarga|detalle)\b",
+        r"\b(que|cuales)\b.*\b(productos?|articulos?)\b.*"
+        r"\b(vend\w*|ventas?)\b",
+    )
+    return pide_detalle and coincide(
+        r"\b(productos?|articulos?|lineas?)\b",
+    ) and coincide(r"\b(vend\w*|ventas?|factur\w*)\b")
+
+
+def _es_pregunta_ventas_ayer_predeterminada(pregunta: str) -> bool:
     return normalizar(pregunta) == normalizar(PREGUNTA_ADMINISTRATIVA)
 
 
 def intencion_exportacion_excel(pregunta: str) -> str | None:
     if es_pregunta_administrativa(pregunta):
-        return INTENT_EXPORTACION_ADMIN_VENTAS_AYER
+        return (
+            INTENT_EXPORTACION_ADMIN_VENTAS_AYER
+            if _es_pregunta_ventas_ayer_predeterminada(pregunta)
+            else INTENT_EXPORTACION_ADMIN_VENTAS_PERIODO
+        )
     datos = _cargar_datos()
     productos = datos["productos"]
     deteccion = detectar(pregunta, productos)
@@ -1120,6 +1163,47 @@ def obtener_rango_periodo_ventas(
 ) -> tuple[date, date, str]:
     hoy = _fecha_actual_ventas()
     consulta = normalizar(pregunta)
+    rango_relativo = re.search(
+        r"\b(?:entre|desde|de)\s+(?:el\s+)?"
+        r"(anteayer|ayer|hoy)\s+(?:y|hasta|a)\s+(?:el\s+)?"
+        r"(anteayer|ayer|hoy)\b",
+        consulta,
+    )
+    if rango_relativo is not None:
+        dias_relativos = {"hoy": 0, "ayer": 1, "anteayer": 2}
+        desde = hoy - timedelta(days=dias_relativos[rango_relativo.group(1)])
+        hasta = hoy - timedelta(days=dias_relativos[rango_relativo.group(2)])
+        if desde > hasta:
+            raise ConsultaPeriodoInvalida(
+                "La fecha inicial no puede ser posterior a la fecha final."
+            )
+        from app.services import estadisticas_ventas
+
+        try:
+            estadisticas_ventas.validar_rango(desde, hasta)
+        except ValueError as exc:
+            raise ConsultaPeriodoInvalida(str(exc)) from exc
+        return (
+            desde,
+            hasta,
+            f"entre {rango_relativo.group(1)} y {rango_relativo.group(2)}",
+        )
+    fechas = _fechas_explicitas(pregunta, hoy)
+    if fechas is not None:
+        from app.services import estadisticas_ventas
+
+        desde, hasta = fechas
+        try:
+            estadisticas_ventas.validar_rango(desde, hasta)
+        except ValueError as exc:
+            raise ConsultaPeriodoInvalida(str(exc)) from exc
+        if desde == hasta:
+            periodo = f"el {desde.isoformat()}"
+        else:
+            periodo = (
+                f"el período del {desde.isoformat()} al {hasta.isoformat()}"
+            )
+        return desde, hasta, periodo
     if re.search(r"\b(anoche|ayer por la noche)\b", consulta):
         fecha = hoy - timedelta(days=1)
         return fecha, fecha, "anoche (ayer)"
@@ -1147,6 +1231,9 @@ def obtener_rango_periodo_ventas(
     if re.search(r"\b(ano pasado|ano anterior|ano previo)\b", consulta):
         anio = hoy.year - 1
         return date(anio, 1, 1), date(anio, 12, 31), "el año pasado"
+    if re.search(r"\b(?:el\s+)?ultimo ano\b", consulta):
+        desde = _restar_anios(hoy, 1)
+        return desde, hoy, "el último año (12 meses hasta hoy)"
     if re.search(r"\bultimos?\s+\d+\s+anos?\b", consulta) or re.search(
         r"\bultimos?\s+(?:uno|una|dos|tres|cuatro|cinco|seis|siete|"
         r"ocho|nueve|diez)\s+anos?\b",
@@ -1240,23 +1327,6 @@ def obtener_rango_periodo_ventas(
         desde = hoy - timedelta(days=cantidad - 1)
         return desde, hoy, f"los últimos {cantidad} días"
 
-    fechas = _fechas_explicitas(pregunta, hoy)
-    if fechas is not None:
-        from app.services import estadisticas_ventas
-
-        desde, hasta = fechas
-        try:
-            estadisticas_ventas.validar_rango(desde, hasta)
-        except ValueError as exc:
-            raise ConsultaPeriodoInvalida(str(exc)) from exc
-        if desde == hasta:
-            periodo = f"el {desde.isoformat()}"
-        else:
-            periodo = (
-                f"el período del {desde.isoformat()} al {hasta.isoformat()}"
-            )
-        return desde, hasta, periodo
-
     meses = "|".join(_MESES)
     mes_explicito = re.search(
         rf"\b(?:mes\s+de\s+)?({meses})\s+(?:de\s+)?(\d{{2}}|\d{{4}})\b",
@@ -1327,7 +1397,7 @@ def obtener_rango_periodo_ventas(
 def obtener_rango_ventas_administrativas(
     pregunta: str,
 ) -> tuple[date, date, str] | None:
-    if es_pregunta_administrativa(pregunta):
+    if _es_pregunta_ventas_ayer_predeterminada(pregunta):
         fecha_ayer = _fecha_actual_ventas() - timedelta(days=1)
         return fecha_ayer, fecha_ayer, "ayer"
 
@@ -1343,6 +1413,151 @@ def obtener_rango_ventas_administrativas(
     }:
         return None
     return obtener_rango_periodo_ventas(deteccion, pregunta)
+
+
+def obtener_analisis_ventas_administrativo(
+    pregunta: str,
+) -> chat_analisis_ventas.ResultadoPorcentajeVentas | None:
+    consulta = chat_analisis_ventas.detectar_consulta(pregunta)
+    if consulta is None:
+        return None
+    if consulta.error is not None:
+        raise ValueError(consulta.error)
+    desde, hasta, periodo = obtener_rango_periodo_ventas(
+        DeteccionIntent("ventas_periodo"),
+        pregunta,
+    )
+    from app.services import estadisticas_ventas
+
+    lineas = estadisticas_ventas.obtener_ventas_detalladas_periodo(
+        desde, hasta
+    )
+    return chat_analisis_ventas.analizar_lineas(
+        consulta,
+        lineas,
+        desde,
+        hasta,
+        periodo,
+    )
+
+
+def _formatear_porcentaje_ventas_administrativas(
+    porcentaje: float | None,
+) -> str:
+    if porcentaje is None:
+        return "no calculable"
+    return f"{porcentaje:+.2f} %".replace(".", ",")
+
+
+def describir_criterio_porcentaje_ventas(
+    consulta: chat_analisis_ventas.ConsultaPorcentajeVentas,
+) -> str:
+    if consulta.operador == "negativo":
+        return "negativos (< 0 %)"
+    if consulta.operador == "positivo":
+        return "positivos (> 0 %)"
+    if consulta.operador == "cero":
+        return "iguales a cero"
+    if consulta.operador == "entre":
+        minimo = consulta.valor or 0
+        maximo = consulta.valor_maximo or 0
+        return (
+            f"entre {minimo:g} % y {maximo:g} %"
+        ).replace(".", ",")
+    etiquetas = {
+        "mayor": "mayor que",
+        "mayor_igual": "mayor o igual que",
+        "menor": "menor que",
+        "menor_igual": "menor o igual que",
+        "igual": "igual a",
+    }
+    if consulta.operador is not None and consulta.valor is not None:
+        numero = f"{consulta.valor:g}".replace(".", ",")
+        return f"{etiquetas[consulta.operador]} {numero} %"
+    return "todos los valores calculables"
+
+
+def _responder_analisis_ventas_administrativo(
+    resultado: chat_analisis_ventas.ResultadoPorcentajeVentas,
+) -> dict[str, Any]:
+    consulta = resultado.consulta
+    es_recargo = consulta.metrica == "recargo_sobre_costo"
+    metrica = (
+        "recargo sobre costo"
+        if es_recargo
+        else "descuento histórico"
+    )
+    definicion = (
+        "((precio sin descuento - costo capturado en la venta) / costo "
+        "capturado en la venta) × 100"
+        if es_recargo
+        else "((precio sin descuento - precio final de venta) / precio sin "
+        "descuento) × 100"
+    )
+    fecha_texto = (
+        resultado.desde.isoformat()
+        if resultado.desde == resultado.hasta
+        else (
+            f"{resultado.desde.isoformat()} a "
+            f"{resultado.hasta.isoformat()}"
+        )
+    )
+    intencion = (
+        INTENT_RECARGO_ADMINISTRATIVO
+        if es_recargo
+        else INTENT_DESCUENTO_ADMINISTRATIVO
+    )
+    respuesta = (
+        f"Análisis de {metrica} para {fecha_texto} ({resultado.periodo}). "
+        f"Fórmula: {definicion}. "
+        f"Hay {resultado.cantidad_calculable} líneas calculables y "
+        f"{resultado.cantidad_no_calculable} no calculables por falta de una "
+        "base positiva. Distribución: "
+        f"{resultado.negativos} negativas, {resultado.ceros} en cero y "
+        f"{resultado.positivos} positivas; promedio "
+        f"{_formatear_porcentaje_ventas_administrativas(resultado.promedio)}. "
+        f"Filtro: {describir_criterio_porcentaje_ventas(consulta)}."
+    )
+    if resultado.lineas:
+        respuesta += (
+            f" Coinciden {len(resultado.lineas)} líneas; "
+            "el Excel contiene el detalle completo."
+        )
+        ejemplos = []
+        for linea in resultado.lineas[:10]:
+            porcentaje = chat_analisis_ventas.porcentaje_linea(
+                linea, consulta.metrica
+            )
+            fecha = linea["fecha_venta"].isoformat()
+            ejemplos.append(
+                f"{fecha}: {linea['nombre']} ({linea['codigo']}), "
+                f"{_formatear_porcentaje_ventas_administrativas(porcentaje)}"
+            )
+        respuesta += " Primeras líneas: " + "; ".join(ejemplos) + "."
+    else:
+        respuesta += " No se encontraron líneas que cumplan el filtro."
+    return {
+        "intencion": intencion,
+        "respuesta": respuesta,
+        "fuente": ETIQUETA_FUENTE,
+        "estadisticas_disponibles": False,
+        "exportacion_disponible": bool(resultado.lineas),
+    }
+
+
+def respuesta_modo_administrativo_requerido() -> dict[str, Any]:
+    return {
+        "intencion": "administrativo_requiere_modo",
+        "respuesta": (
+            "Esta consulta pertenece al Modo Administrativo. Actívalo para "
+            "consultar ventas detalladas, descuentos, recargos sobre costo y "
+            "auditorías. El modo estándar conserva las consultas de inventario "
+            "y los conteos o rankings operativos de productos vendidos."
+        ),
+        "fuente": ETIQUETA_FUENTE,
+        "estadisticas_disponibles": False,
+        "exportacion_disponible": False,
+    }
 
 
 def _es_consulta_tasas(consulta: str) -> bool:
@@ -1400,6 +1615,52 @@ def _respuesta_fuera_de_periodo(consulta: str) -> str:
     )
 
 
+def _resumir_productos_ventas_administrativa(
+    lineas: list[dict[str, Any]],
+) -> str:
+    productos_por_codigo: dict[str, dict[str, Any]] = {}
+    for linea in lineas:
+        codigo = " ".join(_texto(linea["codigo"]).split())
+        nombre = " ".join(_texto(linea["nombre"]).split())
+        if not codigo or not nombre:
+            raise FuenteDBISAMNoDisponible(
+                "Una línea de venta no incluye el código y nombre del producto."
+            )
+        try:
+            cantidad = float(linea["cantidad_vendida"])
+        except (TypeError, ValueError) as exc:
+            raise FuenteDBISAMNoDisponible(
+                "Una línea de venta contiene una cantidad inválida."
+            ) from exc
+        if not math.isfinite(cantidad) or cantidad <= 0:
+            raise FuenteDBISAMNoDisponible(
+                "Una línea de venta contiene una cantidad no positiva."
+            )
+        clave = codigo.casefold()
+        producto = productos_por_codigo.setdefault(
+            clave,
+            {"codigo": codigo, "nombre": nombre, "unidades": 0.0},
+        )
+        producto["unidades"] += cantidad
+
+    cantidad_productos = len(productos_por_codigo)
+    etiqueta_producto = (
+        "producto distinto"
+        if cantidad_productos == 1
+        else "productos distintos"
+    )
+    unidades_totales = sum(
+        producto["unidades"] for producto in productos_por_codigo.values()
+    )
+    etiqueta_unidades = (
+        "unidad vendida" if unidades_totales == 1 else "unidades vendidas"
+    )
+    return (
+        f"Se registraron {cantidad_productos} {etiqueta_producto} y "
+        f"{_unidades_texto(unidades_totales)} {etiqueta_unidades} en total."
+    )
+
+
 def responder_ventas_administrativas(pregunta: str) -> dict[str, Any]:
     consulta = normalizar(pregunta)
     if _es_consulta_tasas(consulta):
@@ -1431,6 +1692,33 @@ def responder_ventas_administrativas(pregunta: str) -> dict[str, Any]:
             "exportacion_disponible": True,
         }
 
+    consulta_porcentaje = chat_analisis_ventas.detectar_consulta(pregunta)
+    if consulta_porcentaje is not None and consulta_porcentaje.error is not None:
+        return {
+            "intencion": "analisis_porcentaje_administrativo_invalido",
+            "respuesta": consulta_porcentaje.error,
+            "fuente": ETIQUETA_FUENTE,
+            "estadisticas_disponibles": False,
+            "exportacion_disponible": False,
+        }
+    if consulta_porcentaje is not None:
+        try:
+            resultado_porcentaje = obtener_analisis_ventas_administrativo(
+                pregunta
+            )
+        except ConsultaPeriodoInvalida as exc:
+            return {
+                "intencion": "ventas_periodo_administrativa_invalido",
+                "respuesta": str(exc),
+                "fuente": ETIQUETA_FUENTE,
+                "estadisticas_disponibles": False,
+                "exportacion_disponible": False,
+            }
+        if resultado_porcentaje is not None:
+            return _responder_analisis_ventas_administrativo(
+                resultado_porcentaje
+            )
+
     try:
         rango = obtener_rango_ventas_administrativas(pregunta)
     except ConsultaPeriodoInvalida as exc:
@@ -1461,14 +1749,16 @@ def responder_ventas_administrativas(pregunta: str) -> dict[str, Any]:
     )
     intencion = (
         INTENT_EXPORTACION_ADMIN_VENTAS_AYER
-        if es_pregunta_administrativa(pregunta)
+        if _es_pregunta_ventas_ayer_predeterminada(pregunta)
         else INTENT_EXPORTACION_ADMIN_VENTAS_PERIODO
     )
     if lineas:
+        resumen = _resumir_productos_ventas_administrativa(lineas)
         respuesta = (
-            f"¡Listo! Los datos de ventas del período {fecha_texto} "
-            f"({periodo}) ya están disponibles en el archivo Excel. "
-            "Por favor, descárgalo usando el botón «Descargar Excel»."
+            f"¡Claro! Revisé las ventas correspondientes a {periodo} "
+            f"({fecha_texto}). {resumen} Si deseas consultar o guardar la "
+            "lista completa, descarga el Excel con el botón "
+            "«Descargar Excel»."
         )
     else:
         respuesta = (
@@ -1688,7 +1978,11 @@ def _responder_ventas(
             f"Durante {periodo} se registraron "
             f"{_ventas_validas_texto(resumen['ventas_validas'])} con detalle."
         )
-    elif clave in {"producto_mas_vendido", "productos_mas_vendidos"}:
+    elif clave in {
+        "producto_mas_vendido",
+        "producto_segundo_mas_vendido",
+        "productos_mas_vendidos",
+    }:
         productos = datos.get("productos")
         if productos is None:
             productos = datos["mas_vendidos"]
@@ -1715,6 +2009,20 @@ def _responder_ventas(
             producto = productos[0]
             texto = (
                 f"El producto más vendido durante {periodo} fue "
+                f"{producto['nombre']} ({producto['codigo']}), con "
+                f"{_unidades_netas_texto(producto['unidades_netas'])}."
+            )
+        elif clave == "producto_segundo_mas_vendido":
+            if len(productos) < 2:
+                return (
+                    f"No hay un segundo producto con unidades netas positivas "
+                    f"durante {periodo}.",
+                    corte,
+                    False,
+                )
+            producto = productos[1]
+            texto = (
+                f"El segundo producto más vendido durante {periodo} fue "
                 f"{producto['nombre']} ({producto['codigo']}), con "
                 f"{_unidades_netas_texto(producto['unidades_netas'])}."
             )
@@ -3074,6 +3382,31 @@ def _resolver_seguimiento_historial(
                 return None, str(msg["contenido"])
         return None, None
 
+    es_segundo_mas_vendido = bool(
+        re.match(r"^(y )?(el )?(segundo|2(?:do|da|o|a)?)\b", consulta)
+        and re.search(r"\bmas vendid[oa]s?\b", consulta)
+    )
+    if es_segundo_mas_vendido:
+        for msg in reversed(historial):
+            if msg.get("rol") != "usuario":
+                continue
+            contenido = str(msg.get("contenido") or "")
+            consulta_previa = normalizar(contenido)
+            if not re.search(
+                r"\b(mas vendid[oa]s?|mas se vendio|top|ranking)\b",
+                consulta_previa,
+            ):
+                continue
+            reformulada = re.sub(
+                r"\bmas vendid[oa]s?\b",
+                "segundo mas vendido",
+                consulta_previa,
+                count=1,
+            )
+            if reformulada != consulta_previa:
+                return reformulada, None
+        return None, None
+
     es_seguimiento_precio = bool(
         re.search(r"^(y )?(el |su )?(precio|cuesta|vale|iva)\b", consulta)
     )
@@ -3224,12 +3557,17 @@ def responder(
     deteccion = detectar(consulta_efectiva, datos["productos"])
     seguimiento_sin_entidad = bool(
         deteccion is not None
-        and deteccion.clave
-        in {"precio_producto", "stock_producto", "proveedor_producto"}
-        and deteccion.producto is None
-        and not deteccion.productos
-        and deteccion.filtro_producto is None
-        and deteccion.codigo_buscado is None
+        and (
+            deteccion.clave == "producto_segundo_mas_vendido"
+            or (
+                deteccion.clave
+                in {"precio_producto", "stock_producto", "proveedor_producto"}
+                and deteccion.producto is None
+                and not deteccion.productos
+                and deteccion.filtro_producto is None
+                and deteccion.codigo_buscado is None
+            )
+        )
     )
     if historial and (deteccion is None or seguimiento_sin_entidad):
         reformulada, respuesta_repetida = _resolver_seguimiento_historial(

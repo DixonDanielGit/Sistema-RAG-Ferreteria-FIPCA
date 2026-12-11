@@ -215,6 +215,13 @@ CATALOGO_INTENTS = (
         ),
     ),
     Intent(
+        "producto_segundo_mas_vendido",
+        (
+            r"\bsegundo\b.*\bmas vendidos?\b",
+            r"\b2(?:do|da|o|a)?\b.*\bmas vendidos?\b",
+        ),
+    ),
+    Intent(
         "producto_mas_vendido",
         (
             r"\b(mas vendidos?|mas se vendio|mas ventas|vend\w* mas|mayor venta)\b",
@@ -232,13 +239,14 @@ CATALOGO_INTENTS = (
         "transacciones_hoy",
         (
             r"\b(cuantas|numero de)\b.*\b(ventas|transacciones|facturas)\b.*\b(hoy|dia de hoy)\b",
+            r"\b(cuantas|numero de)\b.*\b(ventas|transacciones|facturas)\b.*\b(esta manana|hoy en la manana)\b",
         ),
     ),
     Intent(
         "ventas_hoy",
         (
-            r"\b(hoy|dia de hoy)\b.*\b(ventas?|vend\w*|recaud\w*|factur\w*|total)\b",
-            r"\b(ventas?|vend\w*|recaud\w*|factur\w*|total)\b.*\b(hoy|dia de hoy)\b",
+            r"\b(hoy|dia de hoy|esta manana|hoy en la manana)\b.*\b(ventas?|vend\w*|recaud\w*|factur\w*|total)\b",
+            r"\b(ventas?|vend\w*|recaud\w*|factur\w*|total)\b.*\b(hoy|dia de hoy|esta manana|hoy en la manana)\b",
         ),
     ),
     Intent(
@@ -252,6 +260,8 @@ CATALOGO_INTENTS = (
         (
             r"\b(cuanto|total|importe)\b.*\b(vend\w*|ventas?|factur\w*|recaud\w*|ingres\w*)\b",
             r"\b(vend\w*|ventas?|factur\w*|recaud\w*|ingres\w*)\b.*\b(cuanto|total|importe)\b",
+            r"\b(ventas?|facturacion|monto)\b.*\b(en|expresad[oa]s? en)\s+(bolivares|bs)\b",
+            r"\b(en|expresad[oa]s? en)\s+(bolivares|bs)\b.*\b(ventas?|facturacion|monto)\b",
             r"\b(cuantas?)\b.*\b(unidades)\b.*\b(vend\w*|ventas?)\b",
             r"(?=.*\b(vend\w*|ventas?|factur\w*|recaud\w*|ingres\w*)\b)"
             r"(?=.*\b(hoy|ayer|anteayer|dia anterior|dia previo|semana|mes|"
@@ -287,6 +297,8 @@ CATALOGO_INTENTS = (
         (
             r"\b(unidades)\b.*\b(vend\w*|ventas?)\b.*\b(hoy|dia de hoy)\b",
             r"\b(vend\w*|ventas?)\b.*\b(producto|unidades)\b.*\b(hoy|dia de hoy)\b",
+            r"\b(unidades)\b.*\b(vend\w*|ventas?)\b.*\b(esta manana|hoy en la manana)\b",
+            r"\b(vend\w*|ventas?)\b.*\b(producto|unidades)\b.*\b(esta manana|hoy en la manana)\b",
         ),
     ),
     Intent(
@@ -638,6 +650,7 @@ def _menciona_periodo(consulta: str) -> bool:
     return _coincide(
         consulta,
         r"\b(hoy|ayer|anteayer|semana|mes|ultimos|ultimo|dias)\b",
+        r"\b(esta manana|hoy en la manana)\b",
         r"\b(este ano|ano actual|ano en curso)\b",
         r"\b(dia anterior|dia previo)\b",
         r"\b\d{1,2}\s+\d{1,2}\s+(?:\d{2}|\d{4})\b",
@@ -688,6 +701,10 @@ def _normalizar_con_tolerancia(
     corregidos: list[tuple[str, str]] = []
     tokens = []
     for token in normalizar(pregunta).split():
+        if token == "venbndido":
+            tokens.append("vendido")
+            corregidos.append((token, "vendido"))
+            continue
         if (
             token in PALABRAS_CLAVE
             or token in _PALABRAS_RUIDO_BUSQUEDA
@@ -829,6 +846,7 @@ _PALABRAS_RUIDO_BUSQUEDA = frozenset(
         "menor",
         "menos",
         "mes",
+        "manana",
         "meses",
         "metro",
         "metros",
@@ -1200,6 +1218,7 @@ _PALABRAS_IGNORADAS_VENTAS = frozenset(
         "los",
         "marzo",
         "mas",
+        "manana",
         "mayo",
         "me",
         "mes",
@@ -1553,6 +1572,22 @@ def detectar(
             solo_electricos="electric" in consulta_sin_espacios,
         )
 
+    if _coincide(
+        consulta,
+        r"\bventas?\b.*\b(en|expresad[oa]s? en)\s+(bolivares|bs)\b",
+        r"\b(en|expresad[oa]s? en)\s+(bolivares|bs)\b.*\bventas?\b",
+    ):
+        return DeteccionIntent("ventas_periodo", terminos_corregidos=corregidos)
+
+    if _coincide(
+        consulta,
+        r"\b(segundo|2(?:do|da|o|a)?)\b.*\bmas vendid[oa]s?\b",
+    ):
+        return DeteccionIntent(
+            "producto_segundo_mas_vendido",
+            terminos_corregidos=corregidos,
+        )
+
     clave = "productos_vendidos_stock_bajo_semana_anterior"
     if _coincide(consulta, *PATRONES_POR_INTENT[clave]):
         cercano_a_cero = _coincide(
@@ -1824,6 +1859,18 @@ def detectar(
             codigo_buscado=", ".join(codigos_explicitos),
         )
 
+    if (
+        _menciona_periodo(consulta)
+        and _coincide(
+            consulta,
+            r"\b(cuanto|total|importe)\b.*\b(vend\w*|ventas?|factur\w*|recaud\w*|ingres\w*)\b",
+        )
+    ):
+        return DeteccionIntent(
+            "ventas_periodo",
+            terminos_corregidos=corregidos,
+        )
+
     terminos_filtro = _terminos_filtro_ventas(consulta)
     if (
         terminos_filtro
@@ -2011,7 +2058,10 @@ def detectar(
         )
 
     if producto:
-        if _coincide(consulta, r"\b(hoy|dia de hoy)\b") and _coincide(
+        if _coincide(
+            consulta,
+            r"\b(hoy|dia de hoy|esta manana|hoy en la manana)\b",
+        ) and _coincide(
             consulta, r"\b(unidades|vend\w*|ventas?)\b"
         ):
             return DeteccionIntent(
@@ -2061,6 +2111,8 @@ def detectar(
         consulta,
         r"\b(unidades)\b.*\b(vend\w*|ventas?)\b.*\b(hoy|dia de hoy)\b",
         r"\b(vend\w*|ventas?)\b.*\b(producto|unidades)\b.*\b(hoy|dia de hoy)\b",
+        r"\b(unidades)\b.*\b(vend\w*|ventas?)\b.*\b(esta manana|hoy en la manana)\b",
+        r"\b(vend\w*|ventas?)\b.*\b(producto|unidades)\b.*\b(esta manana|hoy en la manana)\b",
     ):
         return DeteccionIntent("ventas_producto_hoy", producto, marca, corregidos)
 

@@ -1000,14 +1000,34 @@ venv\Scripts\python.exe scripts\aplicar_migracion.py 31_0
 ```
 
 En **Modo Administrativo** se pueden pedir productos vendidos para una fecha
-(`30/11/2026`), un mes (`noviembre 2026`), el mes actual o pasado, los últimos
-N meses, el año actual hasta hoy, el año pasado completo, un año calendario
-explícito o los últimos N años. Los rangos de «últimos N meses/años» son
+(`30/11/2026`), un rango de fechas explícito o relativo (`entre ayer y hoy`),
+un mes (`noviembre 2026`), el mes actual o pasado, los últimos N meses, el año
+actual hasta hoy, el año pasado completo, un año calendario explícito o los
+últimos N años. Los rangos de «últimos N meses/años» son
 móviles; `año pasado` y un año explícito son años calendario. Cuando hay resultados, la respuesta indica que el Excel está disponible para
 descarga. El chat muestra hasta 50 productos ordenados por unidades
 vendidas y recorta la lista si el mensaje superaría el límite de 5000
 caracteres, indicando cuántos se muestran; el Excel conserva el detalle completo
 por fecha y documento.
+
+Los análisis de **descuento histórico** y **recargo sobre costo** también son
+exclusivos del Modo Administrativo. El descuento compara
+`SDetalleVenta.FDI_PRECIOSINDESCUENTO` con `FDI_PRECIOCONDESCUENTO`:
+`((precio sin descuento - precio final) / precio sin descuento) * 100`.
+El recargo compara el precio sin descuento con el costo capturado en esa misma
+línea (`FDI_COSTOACTUALEXT`):
+`((precio sin descuento - costo de la línea) / costo de la línea) * 100`.
+Ambos valores se normalizan a USD cuando la operación requiere conversión.
+Un resultado positivo indica, respectivamente, venta por debajo del precio de
+lista o precio de lista superior al costo; cero indica igualdad y negativo
+indica precio de venta por encima del precio de lista o precio de lista por
+debajo del costo. Bases ausentes o no positivas se marcan como “No calculable”,
+nunca como cero. Se pueden filtrar resultados negativos, cero, positivos o por
+comparaciones/rangos porcentuales. Su Excel muestra el detalle histórico de las
+líneas que coinciden, separado del informe administrativo general que usa P01
+y costo actuales. La consulta de listas detalladas de ventas y cualquier
+análisis financiero requiere el Modo Administrativo; los conteos y rankings
+operativos de unidades vendidas siguen disponibles en modo estándar.
 
 En el Excel administrativo, el PVP se toma de
 `a2InvCostosPrecios.FIC_P01PRECIOSINIMPUESTO` (lista P01 actual), relacionado

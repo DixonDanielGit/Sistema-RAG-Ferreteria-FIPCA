@@ -254,6 +254,7 @@ def test_obtiene_lineas_del_dia_con_stock_y_precios_sin_incluir_anuladas(
                 "FDI_FECHAOPERACION": date(2026, 12, 4),
                 "FDI_PRECIOSINDESCUENTO": 80.0,
                 "FDI_PRECIOCONDESCUENTO": 80.0,
+                "FDI_COSTOACTUALEXT": 40.0,
             },
             {
                 "FDI_OPERACION_AUTOINCREMENT": 2,
@@ -322,6 +323,10 @@ def test_obtiene_lineas_del_dia_con_stock_y_precios_sin_incluir_anuladas(
             "cantidad_actual": 7.0,
             "precio_venta": 100.0,
             "precio_final": 80.0,
+            "precio_sin_descuento_historico": 80.0,
+            "costo_historico": 40.0,
+            "porcentaje_descuento_historico": 0.0,
+            "recargo_sobre_costo_historico": 100.0,
             "precio_final_bruto": 80.0,
             "precio_final_es_usd": True,
             "precio_unidad_bcv_dbisam": None,

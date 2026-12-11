@@ -5,7 +5,12 @@ from io import BytesIO
 import pytest
 from openpyxl import load_workbook
 
-from app.services import chat_dbisam, chat_exportaciones, estadisticas_ventas
+from app.services import (
+    chat_analisis_ventas,
+    chat_dbisam,
+    chat_exportaciones,
+    estadisticas_ventas,
+)
 
 
 def _parchear_tasas_actuales(monkeypatch, *, bcv="936", paralelo="1100"):
@@ -461,6 +466,58 @@ def test_genera_excel_administrativo_con_columnas_exactas_y_filas_por_linea(
     assert hoja["H8"].value == "=E8*G8*$D$3"
     assert hoja["I8"].value == "=(G8-J8)/J8"
     assert hoja["J8"].value == 75
+
+
+def test_genera_excel_porcentual_con_campos_historicos_y_filtro_aplicado(
+    monkeypatch,
+):
+    pregunta = "Lista las ventas con recargo sobre costo negativo ayer"
+    consulta = chat_analisis_ventas.detectar_consulta(pregunta)
+    assert consulta is not None
+    linea = {
+        "fecha_venta": date(2026, 12, 4),
+        "documento": "F-31",
+        "codigo": "A-1",
+        "nombre": "Martillo",
+        "cantidad_vendida": 2.0,
+        "precio_sin_descuento_historico": 100.0,
+        "precio_final": 110.0,
+        "costo_historico": 125.0,
+        "porcentaje_descuento_historico": -10.0,
+        "recargo_sobre_costo_historico": -20.0,
+    }
+    resultado = chat_analisis_ventas.analizar_lineas(
+        consulta,
+        [linea],
+        date(2026, 12, 4),
+        date(2026, 12, 4),
+        "ayer",
+    )
+    monkeypatch.setattr(
+        chat_dbisam,
+        "obtener_analisis_ventas_administrativo",
+        lambda _pregunta: resultado,
+    )
+
+    archivo = chat_exportaciones.generar_excel(
+        pregunta,
+        modo_administrativo=True,
+    )
+    libro = load_workbook(BytesIO(archivo.contenido), data_only=True)
+    hoja = libro["Análisis histórico"]
+    encabezado = next(
+        fila
+        for fila in range(1, hoja.max_row + 1)
+        if hoja.cell(fila, 1).value == "Fecha"
+    )
+
+    assert archivo.filas == 1
+    assert archivo.intencion == chat_dbisam.INTENT_RECARGO_ADMINISTRATIVO
+    assert hoja.cell(encabezado + 1, 6).value == 100
+    assert hoja.cell(encabezado + 1, 7).value == 110
+    assert hoja.cell(encabezado + 1, 8).value == 125
+    assert hoja.cell(encabezado + 1, 9).value == pytest.approx(-0.1)
+    assert hoja.cell(encabezado + 1, 10).value == pytest.approx(-0.2)
     assert hoja["F9"].value == "No se encontró registro"
     assert hoja["G9"].value == "No se encontró registro"
     assert hoja["H9"].value == "No se encontró registro"

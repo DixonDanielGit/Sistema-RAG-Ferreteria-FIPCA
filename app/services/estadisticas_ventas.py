@@ -17,6 +17,7 @@ from app.services.dbisam_snapshot import (
 from app.services.ventas_precios import (
     normalizar_precios_usd as _normalizar_precios_usd_compartido,
     numero_opcional as _numero_opcional_compartido,
+    porcentajes_historicos_venta,
 )
 
 
@@ -408,6 +409,8 @@ def obtener_ventas_detalladas_periodo(
                 "FDI_CANTIDAD",
                 "FDI_FECHAOPERACION",
                 "FDI_PRECIOCONDESCUENTO",
+                "FDI_PRECIOSINDESCUENTO",
+                "FDI_COSTOACTUALEXT",
             ),
         )
         precios_lista = leer_tabla_dbisam(
@@ -550,6 +553,35 @@ def obtener_ventas_detalladas_periodo(
             precio_lista_ext_raw,
             factor_referencia,
         )
+        precio_sin_descuento_bruto = _numero_opcional(
+            detalle.get("FDI_PRECIOSINDESCUENTO"),
+            "FDI_PRECIOSINDESCUENTO",
+        )
+        precio_sin_descuento_historico = None
+        if (
+            precio_sin_descuento_bruto is not None
+            and precio_sin_descuento_bruto > 0
+        ):
+            precio_sin_descuento_historico, _, _ = _normalizar_precios_usd(
+                precio_sin_descuento_bruto,
+                precio_lista_bs_raw,
+                precio_lista_ext_raw,
+                factor_referencia,
+            )
+        costo_historico = _numero_opcional(
+            detalle.get("FDI_COSTOACTUALEXT"),
+            "FDI_COSTOACTUALEXT",
+        )
+        if costo_historico is not None and costo_historico <= 0:
+            costo_historico = None
+        (
+            porcentaje_descuento_historico,
+            recargo_sobre_costo_historico,
+        ) = porcentajes_historicos_venta(
+            precio_sin_descuento_historico,
+            precio_final,
+            costo_historico,
+        )
         costo_actual_ext = _numero_opcional(
             costo_ext_raw, "FIC_COSTOACTEXTRANJERO"
         )
@@ -581,6 +613,16 @@ def obtener_ventas_detalladas_periodo(
                 "cantidad_actual": producto["stock"],
                 "precio_venta": precio_lista,
                 "precio_final": precio_final,
+                "precio_sin_descuento_historico": (
+                    precio_sin_descuento_historico
+                ),
+                "costo_historico": costo_historico,
+                "porcentaje_descuento_historico": (
+                    porcentaje_descuento_historico
+                ),
+                "recargo_sobre_costo_historico": (
+                    recargo_sobre_costo_historico
+                ),
                 "precio_final_bruto": precio_final_bruto,
                 "precio_final_es_usd": precio_final_es_usd,
                 "precio_unidad_bcv_dbisam": precio_unidad_bcv_dbisam,

@@ -37,6 +37,7 @@ VARIANTES_INTENTS = (
     ("¿Qué artículo tiene menos existencias?", "producto_menos_stock"),
     ("¿Cuánto se vendió hoy?", "ventas_hoy"),
     ("Ventas de hoy", "ventas_hoy"),
+    ("¿Cuánto se vendió esta mañana?", "ventas_hoy"),
     ("¿Cuánto se vendió ayer?", "ventas_periodo"),
     ("¿Cuánto se vendió el día anterior?", "ventas_periodo"),
     ("Ventas del día 25/11/26", "ventas_periodo"),
@@ -55,6 +56,16 @@ VARIANTES_INTENTS = (
     ("Total facturado del mes", "ventas_mes"),
     ("¿Cuántas transacciones este mes?", "transacciones_mes"),
     ("¿Cuál fue el producto más vendido?", "producto_mas_vendido"),
+    (
+        "ME PUEDES DECIR CUAL ES EL PRODUCTO MÁS VENBNDIDO DEL ULTIMO AÑO?",
+        "producto_mas_vendido",
+    ),
+    ("VENTAS EN BOLIVARES DEL 8 DE DICIENBRE", "ventas_periodo"),
+    (
+        "¿Cuánto se ha vendido desde el 08 de diciembre hasta ayer 10 de diciembre?",
+        "ventas_periodo",
+    ),
+    ("¿Y el segundo más vendido?", "producto_segundo_mas_vendido"),
     ("¿Qué se vendió más?", "producto_mas_vendido"),
     ("¿Cuál fue el menos vendido?", "producto_menos_vendido"),
     ("¿Cuántas unidades se vendieron hoy del A-1?", "ventas_producto_hoy"),
@@ -168,6 +179,42 @@ def test_consulta_multiple_conserva_faceta_precio(datos_chat_dbisam):
     assert deteccion is not None
     assert deteccion.clave == "consulta_multiple_producto"
     assert deteccion.subintenciones == ("precio", "stock", "ventas")
+
+
+def test_esta_manana_no_se_confunde_con_nombre_de_producto_cercano():
+    productos = [
+        {
+            "codigo": "M-1",
+            "nombre": "Manguera manual",
+            "categoria": "Ferretería",
+        }
+    ]
+
+    deteccion = detectar("¿Cuánto se vendió esta mañana?", productos)
+
+    assert deteccion is not None
+    assert deteccion.clave == "ventas_hoy"
+    assert deteccion.producto is None
+
+
+def test_esta_manana_admite_consulta_de_producto_explicito():
+    productos = [
+        {
+            "codigo": "A-1",
+            "nombre": "Martillo",
+            "categoria": "Herramientas",
+        }
+    ]
+
+    deteccion = detectar(
+        "¿Cuántas unidades se vendieron del A-1 esta mañana?",
+        productos,
+    )
+
+    assert deteccion is not None
+    assert deteccion.clave == "ventas_producto_hoy"
+    assert deteccion.producto is not None
+    assert deteccion.producto["codigo"] == "A-1"
 
 
 @pytest.mark.parametrize(

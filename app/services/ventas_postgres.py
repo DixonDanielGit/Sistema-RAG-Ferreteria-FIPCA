@@ -9,7 +9,12 @@ from typing import Any
 
 from app.db.session import consultar_todos, consultar_uno
 from app.services import chat_dbisam
-from app.services.ventas_precios import normalizar_precios_usd, numero, numero_opcional
+from app.services.ventas_precios import (
+    normalizar_precios_usd,
+    numero,
+    numero_opcional,
+    porcentajes_historicos_venta,
+)
 
 TIPO_OPERACION_VENTA = 11
 TIPO_OPERACION_COMPRA = 6
@@ -363,6 +368,8 @@ def obtener_ventas_detalladas_periodo(
                stock.stock AS cantidad_actual,
                COALESCE(stock.filas, 0) AS filas_existencia,
                l.precio_con_descuento AS precio_final_bruto,
+               l.precio_sin_descuento AS precio_sin_descuento_historico,
+               l.costo_actual_ext AS costo_historico,
                v.factor_referencia,
                pr.costo_actual_ext,
                pr.p01_sin_impuesto,
@@ -423,6 +430,21 @@ def obtener_ventas_detalladas_periodo(
         factor_ref = numero_opcional(
             fila["factor_referencia"], "FTI_FACTORREFERENCIA"
         )
+        precio_sin_descuento_bruto = numero_opcional(
+            fila["precio_sin_descuento_historico"],
+            "FDI_PRECIOSINDESCUENTO",
+        )
+        precio_sin_descuento_historico = None
+        if (
+            precio_sin_descuento_bruto is not None
+            and precio_sin_descuento_bruto > 0
+        ):
+            precio_sin_descuento_historico, _, _ = normalizar_precios_usd(
+                precio_sin_descuento_bruto,
+                fila["p01_sin_impuesto"],
+                fila["p01_total_ext"],
+                factor_ref,
+            )
         precio_final, precio_lista, precio_final_es_usd = normalizar_precios_usd(
             precio_final_bruto,
             fila["p01_sin_impuesto"],
@@ -443,7 +465,19 @@ def obtener_ventas_detalladas_periodo(
         )
         if costo_actual_ext is not None and costo_actual_ext <= 0:
             costo_actual_ext = None
-
+        costo_historico = numero_opcional(
+            fila["costo_historico"], "FDI_COSTOACTUALEXT"
+        )
+        if costo_historico is not None and costo_historico <= 0:
+            costo_historico = None
+        (
+            porcentaje_descuento_historico,
+            recargo_sobre_costo_historico,
+        ) = porcentajes_historicos_venta(
+            precio_sin_descuento_historico,
+            precio_final,
+            costo_historico,
+        )
         cantidad_actual = (
             float(fila["cantidad_actual"])
             if fila["cantidad_actual"] is not None
@@ -464,6 +498,16 @@ def obtener_ventas_detalladas_periodo(
                 "cantidad_actual": cantidad_actual,
                 "precio_venta": precio_lista,
                 "precio_final": precio_final,
+                "precio_sin_descuento_historico": (
+                    precio_sin_descuento_historico
+                ),
+                "costo_historico": costo_historico,
+                "porcentaje_descuento_historico": (
+                    porcentaje_descuento_historico
+                ),
+                "recargo_sobre_costo_historico": (
+                    recargo_sobre_costo_historico
+                ),
                 "precio_final_bruto": precio_final_bruto,
                 "precio_final_es_usd": precio_final_es_usd,
                 "precio_unidad_bcv_dbisam": precio_unidad_bcv_dbisam,

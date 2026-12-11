@@ -747,6 +747,52 @@ def test_descarga_modo_administrativo_pasa_el_modo_al_exportador(monkeypatch):
     assert "período de ventas" in respuesta.json()["detail"]
 
 
+def test_consulta_de_descuento_en_modo_estandar_guia_al_modo_admin(monkeypatch):
+    monkeypatch.setattr(chat_api, "puede_acceder_administrativa", lambda _u: True)
+    monkeypatch.setattr(chat_api.chat_model, "obtener", lambda *_args: {})
+    monkeypatch.setattr(
+        chat_api.chat_dbisam,
+        "responder",
+        lambda *_args, **_kwargs: pytest.fail(
+            "El modo estándar no debe responder análisis financieros"
+        ),
+    )
+    monkeypatch.setattr(
+        chat_api.chat_model,
+        "guardar_interaccion",
+        lambda *_args, **_kwargs: [],
+    )
+    monkeypatch.setattr(chat_api, "registrar_evento", lambda *_args, **_kwargs: None)
+
+    respuesta = _cliente().post(
+        "/api/v1/chat/conversaciones/8/consultar",
+        json={"pregunta": "¿Qué ventas tienen descuento negativo?"},
+    )
+
+    assert respuesta.status_code == 200
+    assert respuesta.json()["intencion"] == "administrativo_requiere_modo"
+    assert "Actívalo" in respuesta.json()["respuesta"]
+
+
+def test_exportacion_financiera_requiere_modo_administrativo(monkeypatch):
+    monkeypatch.setattr(chat_api, "puede_acceder_administrativa", lambda _u: True)
+    monkeypatch.setattr(
+        chat_api.chat_exportaciones,
+        "generar_excel",
+        lambda *_args, **_kwargs: pytest.fail(
+            "No debe exportar análisis financiero con el modo apagado"
+        ),
+    )
+
+    respuesta = _cliente().post(
+        "/api/v1/chat/exportaciones/xlsx",
+        json={"pregunta": "Ventas con recargo sobre costo negativo"},
+    )
+
+    assert respuesta.status_code == 422
+    assert "Activa el Modo Administrativo" in respuesta.json()["detail"]
+
+
 def test_descarga_administrativa_requiere_acceso_directo(monkeypatch):
     monkeypatch.setattr(chat_api, "puede_acceder_administrativa", lambda _u: False)
     monkeypatch.setattr(

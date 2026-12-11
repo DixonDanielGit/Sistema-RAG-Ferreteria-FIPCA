@@ -74,3 +74,35 @@ def normalizar_precios_usd(
         precio_final_usd = precio_final_bruto
         precio_final_es_usd = True
     return precio_final_usd, precio_lista_usd, precio_final_es_usd
+
+
+def porcentajes_historicos_venta(
+    precio_sin_descuento: float | None,
+    precio_con_descuento: float | None,
+    costo_actual_ext: float | None,
+) -> tuple[float | None, float | None]:
+    """Calcula descuento y recargo porcentuales con valores de la línea."""
+    descuento = None
+    if (
+        precio_sin_descuento is not None
+        and precio_sin_descuento > 0
+        and precio_con_descuento is not None
+    ):
+        descuento = (
+            (precio_sin_descuento - precio_con_descuento)
+            / precio_sin_descuento
+            * 100
+        )
+
+    recargo = None
+    if (
+        precio_sin_descuento is not None
+        and costo_actual_ext is not None
+        and costo_actual_ext > 0
+    ):
+        recargo = (
+            (precio_sin_descuento - costo_actual_ext)
+            / costo_actual_ext
+            * 100
+        )
+    return descuento, recargo

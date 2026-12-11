@@ -662,7 +662,13 @@ def test_respuesta_administrativa_ofrece_excel_para_ayer(
     monkeypatch.setattr(
         estadisticas_ventas,
         "obtener_ventas_detalladas_periodo",
-        lambda *_args: [{"codigo": "A-1"}],
+        lambda *_args: [
+            {
+                "codigo": "A-1",
+                "nombre": "Martillo",
+                "cantidad_vendida": 1.0,
+            }
+        ],
     )
 
     resultado = chat_dbisam.responder(
