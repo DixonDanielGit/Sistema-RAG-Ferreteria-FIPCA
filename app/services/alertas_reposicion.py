@@ -6,23 +6,19 @@ import asyncio
 import logging
 import math
 from datetime import date, datetime, time, timedelta
-from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
 from starlette.concurrency import run_in_threadpool
 
-from app.config import get_settings
+from app.db.session import consultar_todos
 from app.models import alertas_reposicion as alertas_model
 from app.models import notificaciones as notificaciones_model
 from app.services import estadisticas_ventas
-from app.services import dbisam_snapshot
 from app.services.chat_dbisam import FuenteDBISAMNoDisponible
-from app.services.dbisam_snapshot import leer_tabla_dbisam
 from app.services.notificaciones_realtime import gestor_notificaciones
 
 logger = logging.getLogger("ferreteria.alertas_reposicion")
-RUTA_DBISAM = get_settings().dbisam_data_path
 ZONA_HORARIA = ZoneInfo("America/Caracas")
 _CANDADO_CICLO = asyncio.Lock()
 _HORAS_FRECUENCIA = {
@@ -50,24 +46,20 @@ def rango_periodo(periodo: str, hoy: date) -> tuple[date, date]:
 
 
 def _leer_depositos() -> list[dict[str, Any]]:
-    if not RUTA_DBISAM.is_dir():
-        raise FuenteDBISAMNoDisponible(
-            "No está montada la copia DBISAM para las alertas de reposición."
-        )
-    try:
-        filas = leer_tabla_dbisam(
-            RUTA_DBISAM / "Sdepositos.dat",
-            ("FDP_CODIGO", "FDP_DESCRIPCION"),
-        )
-    except (OSError, ValueError) as exc:
-        raise FuenteDBISAMNoDisponible(
-            "No se pudo leer la tabla DBISAM de depósitos."
-        ) from exc
+    filas = consultar_todos(
+        """
+        SELECT codigo, descripcion
+          FROM dbisam_deposito
+         WHERE presente_origen
+         ORDER BY codigo
+        """,
+        rag=True,
+    )
 
     depositos: dict[int, str] = {}
     for fila in filas:
-        codigo = fila["FDP_CODIGO"]
-        descripcion = str(fila["FDP_DESCRIPCION"] or "").strip()
+        codigo = fila["codigo"]
+        descripcion = str(fila["descripcion"] or "").strip()
         if isinstance(codigo, bool) or not isinstance(codigo, int) or codigo < 0:
             raise FuenteDBISAMNoDisponible(
                 "Sdepositos contiene un código de depósito inválido."
@@ -88,48 +80,29 @@ def listar_depositos() -> list[dict[str, Any]]:
 
 
 def _leer_stock(deposito_codigo: int) -> list[dict[str, Any]]:
-    if not RUTA_DBISAM.is_dir():
-        raise FuenteDBISAMNoDisponible(
-            "No está montada la copia DBISAM para las alertas de reposición."
-        )
-    try:
-        catalogo = leer_tabla_dbisam(
-            RUTA_DBISAM / "Sinventario.dat",
-            ("FI_CODIGO", "FI_DESCRIPCION"),
-        )
-        existencias = leer_tabla_dbisam(
-            RUTA_DBISAM / "SinvDep.dat",
-            ("FT_CODIGOPRODUCTO", "FT_CODIGODEPOSITO", "FT_EXISTENCIA"),
-        )
-    except (OSError, ValueError) as exc:
-        raise FuenteDBISAMNoDisponible(
-            "No se pudieron leer el catálogo y las existencias DBISAM."
-        ) from exc
-
-    nombres: dict[str, str] = {}
-    for fila in catalogo:
-        codigo = str(fila["FI_CODIGO"] or "").strip()
-        if not codigo or codigo in nombres:
-            raise FuenteDBISAMNoDisponible(
-                "Sinventario contiene códigos de producto vacíos o duplicados."
-            )
-        nombres[codigo] = str(fila["FI_DESCRIPCION"] or "").strip() or codigo
-
+    existencias = consultar_todos(
+        """
+        SELECT e.codigo,
+               p.descripcion AS nombre,
+               e.existencia::double precision AS existencia
+          FROM dbisam_existencia e
+          LEFT JOIN dbisam_producto p
+            ON p.codigo = e.codigo AND p.presente_origen
+         WHERE e.deposito = %s
+           AND e.presente_origen
+         ORDER BY e.codigo, e.lote
+        """,
+        (deposito_codigo,),
+        rag=True,
+    )
     productos: dict[str, dict[str, Any]] = {}
     for fila in existencias:
-        raw_deposito = fila["FT_CODIGODEPOSITO"]
-        if isinstance(raw_deposito, bool) or not isinstance(raw_deposito, int):
-            raise FuenteDBISAMNoDisponible(
-                "SinvDep contiene un código de depósito inválido."
-            )
-        codigo_deposito = raw_deposito
-        if codigo_deposito != deposito_codigo:
-            continue
-        codigo = str(fila["FT_CODIGOPRODUCTO"] or "").strip()
-        existencia = fila["FT_EXISTENCIA"]
+        codigo = str(fila["codigo"] or "").strip()
+        nombre = str(fila["nombre"] or "").strip()
+        existencia = fila["existencia"]
         if (
             not codigo
-            or codigo not in nombres
+            or not nombre
             or codigo in productos
             or isinstance(existencia, bool)
             or not isinstance(existencia, (int, float))
@@ -141,7 +114,7 @@ def _leer_stock(deposito_codigo: int) -> list[dict[str, Any]]:
             )
         productos[codigo] = {
             "codigo": codigo,
-            "nombre": nombres[codigo],
+            "nombre": nombre,
             "stock": float(existencia),
         }
     if not productos:
@@ -151,7 +124,6 @@ def _leer_stock(deposito_codigo: int) -> list[dict[str, Any]]:
     return list(productos.values())
 
 
-@dbisam_snapshot.con_snapshot
 def calcular_recomendaciones(
     configuracion: dict[str, Any],
     hoy: date | None = None,
@@ -166,7 +138,7 @@ def calcular_recomendaciones(
     )
     if deposito is None:
         raise FuenteDBISAMNoDisponible(
-            "El depósito configurado ya no existe en la copia DBISAM."
+            "El depósito configurado ya no existe en el espejo PostgreSQL."
         )
 
     fecha_hoy = hoy or datetime.now(ZONA_HORARIA).date()

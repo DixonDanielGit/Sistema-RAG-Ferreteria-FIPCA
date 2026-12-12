@@ -9,10 +9,10 @@ DBISAM. Las operaciones `INSERT`, `UPDATE` y `DELETE` del sincronizador se
 ejecutan mediante PostgreSQL y afectan las tablas `dbisam_*` y sus tablas de
 seguimiento, no los archivos de A2.
 
-El espejo sirve como destino SQL para las consultas que se configuren con
-`FUENTE_CATALOGO=postgres` o `FUENTE_VENTAS=postgres`. Estas opciones cambian
-la fuente de lectura de la aplicación; no cambian la dirección de la
-sincronización.
+Las consultas de catálogo, existencias y ventas leen el espejo PostgreSQL.
+La aplicación valida que `FUENTE_CATALOGO=postgres` y
+`FUENTE_VENTAS=postgres`; no se admite DBISAM como fuente de consulta. Esto no
+cambia la dirección de la sincronización.
 
 ## Componentes
 
@@ -29,11 +29,9 @@ sincronización.
 - `scripts/migracion_32_0.sql` crea el espejo en `ferreteria_rag`;
   `scripts/migracion_33_0.sql` agrega las marcas de fuente persistidas allí.
 
-El snapshot en memoria de `app/services/dbisam_snapshot.py` es otro flujo:
-alimenta consultas que todavía leen directamente de DBISAM, se refresca al
-arrancar y cada 30 minutos, y también es de solo lectura. El sincronizador del
-espejo **no** consume ese snapshot: lee los archivos fuente y compara sus
-marcas antes de decidir si debe procesarlos.
+Las consultas de la aplicación leen el espejo PostgreSQL y no cargan un
+snapshot DBISAM. La sincronización descrita en esta guía es el único proceso
+operativo que lee los archivos fuente de A2.
 
 ## Recorrido de una ejecución
 
@@ -157,8 +155,11 @@ comprobar inspeccionando el montaje `/dbisam` y confirmando que `RW` sea
 La sincronización automática está desactivada por defecto. Con
 `DBISAM_SYNC_HABILITADO=true`, la API lanza `scripts.sincronizar_dbisam` en
 modo `auto` cada `DBISAM_SYNC_INTERVALO_MINUTOS` (15 minutos por defecto).
-Desactivarla solo detiene esa programación: el inicio manual del administrador
-sigue disponible.
+Como la sincronización es el único proceso operativo que lee A2, programa las
+ejecuciones teniendo en cuenta la carga del sistema de origen. Para reducirla,
+se recomienda sincronizar una vez por la mañana, otra al mediodía y otra por
+la tarde, en lugar de habilitar el intervalo de 15 minutos. Desactivarla solo
+detiene esa programación: el inicio manual del administrador sigue disponible.
 
 El botón **Sincronizar datos** llama a `POST /api/v1/sincronizacion/dbisam`,
 que acepta la solicitud y lanza el proceso en segundo plano. La ruta requiere

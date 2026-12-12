@@ -34,7 +34,7 @@ from app.services.dbisam_snapshot import (
 
 RUTA_DBISAM = get_settings().dbisam_data_path
 logger = logging.getLogger(__name__)
-ETIQUETA_FUENTE = "Copia DBISAM · solo lectura"
+ETIQUETA_FUENTE = "Espejo PostgreSQL · datos sincronizados desde A2"
 ZONA_HORARIA_VENTAS = ZoneInfo("America/Caracas")
 MAX_DIAS_CONSULTA_CHAT = 365
 MAX_HORAS_ANTIGUEDAD_COPIA = 24

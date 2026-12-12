@@ -140,13 +140,14 @@ docker update --restart=always api_ferreteria
 
 ### Conectar la fuente DBISAM (solo lectura)
 
-El chat consulta catálogo y existencias; el dashboard y las estadísticas de
-ventas leen también sus tablas DBISAM. La aplicación interpreta archivos
-`.dat` en modo de solo lectura; no usa ODBC ni escribe en DBISAM/Dbsys.
-Contrasta los supuestos funcionales con A2 antes de usar los indicadores como
-cifras oficiales.
+Las consultas de catálogo, existencias y ventas de la aplicación se ejecutan
+contra el espejo PostgreSQL. DBISAM/Dbsys se lee en modo de solo lectura
+únicamente durante la sincronización; la aplicación no escribe en A2 ni usa
+ODBC. Contrasta los supuestos funcionales con A2 antes de usar los indicadores
+como cifras oficiales.
 
-La configuración depende de dónde se ejecuta la API:
+La ruta DBISAM se configura para el proceso de sincronización, según dónde se
+ejecute la API:
 
 **API nativa en Windows:** `DBISAM_DATA_PATH` debe ser accesible para la misma
 cuenta de Windows que inicia Uvicorn. Para la unidad de red mapeada de esta
@@ -163,11 +164,12 @@ Docker Desktop; Compose la monta como `/dbisam` en modo de solo lectura.
 del host, y la configuración del contenedor establece
 `DBISAM_DATA_PATH=/dbisam`.
 
-No montes la carpeta activa mientras A2 la modifica. El snapshot de consultas
-se captura y valida al arrancar, se refresca cada 30 minutos y se conserva la
-última captura válida si un refresco falla. El espejo incremental de
-PostgreSQL es independiente de ese snapshot y tiene su propio flujo de lectura
-y sincronización, explicado en la [guía de sincronización DBISAM](docs/sincronizacion_dbisam.md).
+La aplicación exige `FUENTE_CATALOGO=postgres` y `FUENTE_VENTAS=postgres`.
+No inicia ni refresca un snapshot DBISAM. Por tanto, las consultas normales
+no vuelven a leer A2; el proceso de sincronización es el único lector operativo
+de los archivos fuente. No montes la carpeta activa mientras A2 la modifica:
+usa una copia estable y coordina las sincronizaciones, descritas en la
+[guía de sincronización DBISAM](docs/sincronizacion_dbisam.md).
 
 Para la modalidad Docker, construye y arranca la API con:
 
@@ -175,19 +177,14 @@ Para la modalidad Docker, construye y arranca la API con:
 docker compose -f docker-compose.yml -f docker-compose.dbisam.yml up -d --build api
 ```
 
-El Compose incluido ejecuta una sola instancia API; el snapshot no se comparte
-entre procesos ni réplicas, por lo que no se debe aumentar el número de workers
-o instancias sin incorporar un almacenamiento compartido o un único
-refrescador coordinado.
-
 `Sinventario` alimenta el catálogo y `SinvDep` las existencias; los productos
 sin fila se informan como “sin registro”, nunca como stock cero. La suma de
 existencias se rechaza si aparece más de un depósito, en vez de consolidarlos
-silenciosamente. Las marcas de los archivos se comparan antes y después de
-capturar todas las tablas; si cambian durante la lectura, se descarta el
-snapshot candidato. Esto detecta algunas escrituras concurrentes, pero no
-garantiza una transacción coherente entre archivos mientras A2 escribe. El
-flujo de ventas usa las cabeceras, líneas y anulaciones
+silenciosamente. La sincronización compara las marcas de los archivos antes y
+después de leerlos; si cambian durante la lectura, no avanza sus marcas y el
+conjunto podrá sincronizarse de nuevo. Esto detecta algunas escrituras
+concurrentes, pero no garantiza una transacción coherente entre archivos
+mientras A2 escribe. El flujo de ventas usa las cabeceras, líneas y anulaciones
 indicadas en [el mapa estructural DBISAM](docs/dbisam.md); sus estados y
 totales siguen sujetos a contraste con A2. Mínimos y productos agotados no se
 ofrecen como indicadores validados. Para validar estructura, índices presentes
@@ -273,14 +270,15 @@ una cookie legible; no hay que copiar nada a mano.
 | Ruta | Descripción |
 |---|---|
 | `/login` | Acceso con nombre de usuario |
-| `/dashboard` | Indicadores del catálogo, existencias DBISAM y gráficas de actividad |
-| `/estadisticas-ventas` | Resumen y rankings de ventas DBISAM; requiere `estadisticas:ventas:consultar` |
+| `/dashboard` | Indicadores del catálogo, existencias sincronizadas desde A2 y gráficas de actividad |
+| `/estadisticas-ventas` | Resumen y rankings de ventas del espejo PostgreSQL; requiere `estadisticas:ventas:consultar` |
 | `/search` | Buscador comercial con el panel de fuentes |
 
-El Dashboard presenta indicadores del catálogo, existencias de la copia DBISAM,
-existencias registradas por categoría y actividad de cargas de los últimos 30
-días. El desglose por categoría usa cantidades registradas del depósito
-indicado. Los códigos de `Sinventario.FI_CATEGORIA` se traducen con la relación
+El Dashboard presenta indicadores del catálogo, existencias del espejo
+PostgreSQL sincronizado desde A2, existencias registradas por categoría y
+actividad de cargas de los últimos 30 días. El desglose por categoría usa
+cantidades registradas del depósito indicado. Los códigos de
+`Sinventario.FI_CATEGORIA` se traducen con la relación
 `Scategoria.FD_CODIGO` → `Scategoria.FD_DESCRIPCION`; las categorías vacías se
 agrupan como “Sin categoría” y los productos sin fila de existencia se
 excluyen. Las cantidades cero o negativas se conservan tal como están
@@ -305,8 +303,8 @@ entre 0 y 15” o “productos vendidos la semana pasada con existencia cercana 
 el rango de -15 a 15 unidades, inclusive. El dashboard y el
 módulo independiente de estadísticas de ventas conservan sus gráficas.
 El período corresponde a la semana completa anterior (lunes a domingo, hora de
-Caracas); el stock es el registro actual de DBISAM y se excluyen productos sin
-fila de existencia.
+Caracas); el stock procede del espejo PostgreSQL actualizado por la
+sincronización y se excluyen productos sin fila de existencia.
 Debajo de cada bloque estadístico del Dashboard y de estadísticas de ventas
 hay un botón «Descargas». Cada botón genera un XLSX con las filas y columnas
 de su propia estadística: indicadores, productos con existencia positiva,
@@ -319,10 +317,11 @@ concretas, “hace N días” y ventanas móviles de
 Caracas. Si no se indica período, se usa el mes actual hasta hoy y se menciona
 en la respuesta. Los rankings respetan el N pedido hasta 100;
 para límites superiores, el chat explica el máximo. El total reportado es neto
-facturado y no equivale al dinero cobrado. La copia permanece de solo lectura y
-las ventas inválidas o anuladas se excluyen según el servicio de ventas.
-En modo estándar también se consultan precios P01 e IVA, categorías y marcas
-DBISAM, proveedores y compras. Los análisis admitidos incluyen comparación de
+facturado y no equivale al dinero cobrado. Los datos sincronizados se consultan
+en modo de solo lectura y las ventas inválidas o anuladas se excluyen según el
+servicio de ventas. En modo estándar también se consultan desde el espejo
+PostgreSQL precios P01 e IVA, categorías y marcas, proveedores y compras. Los
+análisis admitidos incluyen comparación de
 ventas, ticket promedio y ventas máximas/mínimas; no se infieren mínimos de
 reposición ni métricas para las que falte una fuente. Las búsquedas entienden
 formulaciones comunes y variantes tipográficas; si no hay una coincidencia
@@ -335,11 +334,12 @@ disponible y, en los demás casos, se exporta el resultado textual que mostró
 el chat. Si la consulta no devuelve datos, no se muestra el botón ni se genera
 un archivo vacío.
 
-Las respuestas con datos y la cabecera del chat muestran el corte de la copia
-DBISAM. Si el archivo fuente más antiguo supera 24 horas, se advierte que los
-datos pueden estar desactualizados; los ceros posteriores al corte no se
-presentan como confirmación de actividad en vivo. Los conteos distinguen el
-inventario DBISAM del catálogo cargado en el Buscador. Los rankings de precios
+Las respuestas con datos y la cabecera del chat muestran el corte de los datos
+sincronizados desde A2. Si el archivo fuente más antiguo supera 24 horas, se
+advierte que los datos pueden estar desactualizados; los ceros posteriores al
+corte no se presentan como confirmación de actividad en vivo. Los conteos
+distinguen el inventario sincronizado desde A2 del catálogo cargado en el
+Buscador. Los rankings de precios
 muestran hasta cinco opciones; los de ventas admiten hasta 100, y las listas
 extensas de existencias remiten a Excel.
 Tras iniciar sesión, se abre esta vista; el buscador está disponible en la
@@ -660,7 +660,7 @@ iniciar sesión y `-b cookies.txt` en las llamadas siguientes.
 | GET | `/api/v1/bitacora` | `bitacora:consultar` | Consulta la bitácora con filtros de fecha, usuario, módulo, IP y límite |
 | GET | `/api/v1/bitacora/modulos` | `bitacora:consultar` | Módulos disponibles para el filtro del visor |
 | GET | `/api/v1/historial-busquedas` | `consultar_historial_busquedas_global` | Consulta las búsquedas de cualquier cuenta con filtros de fecha, usuario, rol y texto; pagina de 50 en 50 (máximo 100) |
-| GET | `/api/v1/estadisticas-ventas?desde=AAAA-MM-DD&hasta=AAAA-MM-DD` | `estadisticas:ventas:consultar` | Totales netos, tendencia y rankings por unidades desde la copia DBISAM |
+| GET | `/api/v1/estadisticas-ventas?desde=AAAA-MM-DD&hasta=AAAA-MM-DD` | `estadisticas:ventas:consultar` | Totales netos, tendencia y rankings por unidades desde el espejo PostgreSQL |
 | GET / PUT | `/api/v1/estadisticas-ventas/preferencia` | `estadisticas:ventas:consultar` | Consulta o guarda por cuenta el período inicial del módulo |
 | POST | `/api/v1/chat/exportaciones/xlsx` | autenticado | Descarga Excel de las consultas de lista y agregadas admitidas por el chat |
 | GET | `/salud` | público | Estado de las bases de datos |
@@ -970,7 +970,7 @@ venv\Scripts\python.exe scripts\aplicar_migracion.py 28_0
 
 La migración `29_0` guarda junto con cada respuesta del chat si tiene una
 exportación disponible. Así, abrir conversaciones no vuelve a analizar el
-catálogo DBISAM para reconstruir el botón de Excel. Los mensajes guardados antes
+catálogo sincronizado para reconstruir el botón de Excel. Los mensajes guardados antes
 de esta migración conservan su contenido, pero no tendrán el botón de descarga.
 Aplíquela en `ferreteria_usuarios`:
 
@@ -1108,8 +1108,9 @@ Después, un administrador puede configurar en **Configuración → Reposición*
 el período completo de ventas que se analizará (día, semana, mes o año), los
 días de cobertura objetivo, la frecuencia de los avisos y el depósito. El valor
 inicial propuesto es el mes calendario anterior, 14 días de cobertura y un
-resumen diario. Las ventas se leen de la copia DBISAM sin escribir en ella. Si
-falta la copia, un depósito o información válida de ventas/existencia, el
+resumen diario. Las ventas y existencias se consultan desde el espejo
+PostgreSQL; A2 se lee únicamente durante la sincronización. Si falta un
+depósito o información válida de ventas/existencia, el
 sistema no debe inferir valores y registrará el error para su diagnóstico.
 Stock negativo se marca como urgente; los avisos son sugerencias, no órdenes de
 compra. La campana suma las sugerencias pendientes al contador de avisos y cada

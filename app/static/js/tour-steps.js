@@ -42,7 +42,7 @@
         element: '[data-tour="nav-chat"]',
         popover: {
           title: "Chatbot",
-          description: "Consulta el catálogo y las existencias registradas en la copia DBISAM de solo lectura.",
+          description: "Consulta el catálogo y las existencias del espejo PostgreSQL sincronizado desde A2.",
         },
       },
       {
@@ -105,7 +105,7 @@
         element: '[data-tour="dashboard-intro"]',
         popover: {
           title: "Resumen de la operación",
-          description: "Este panel reúne los datos del catálogo de la aplicación y las existencias de la copia DBISAM, en secciones separadas.",
+          description: "Este panel reúne los datos del catálogo de la aplicación y las existencias sincronizadas desde A2, en secciones separadas.",
         },
       },
       {
@@ -163,7 +163,7 @@
         element: '[data-tour="estadisticas-ventas-intro"]',
         popover: {
           title: "Estadísticas de ventas",
-          description: "Consulte las ventas de la copia DBISAM. Debajo de cada estadística encontrará un botón «Descargas» con los datos correspondientes en Excel.",
+          description: "Consulte las ventas sincronizadas en PostgreSQL. Debajo de cada estadística encontrará un botón «Descargas» con los datos correspondientes en Excel.",
         },
       },
       {
@@ -276,7 +276,7 @@
         element: '[data-tour="chat-conversacion"]',
         popover: {
           title: "Respuestas del chat",
-          description: "Las respuestas usan el catálogo, las existencias y las ventas registradas en la copia DBISAM.",
+          description: "Las respuestas usan el catálogo, las existencias y las ventas del espejo PostgreSQL sincronizado desde A2.",
         },
       },
       {
@@ -304,7 +304,7 @@
         element: '[data-tour="chat-estado"]',
         popover: {
           title: "Fuente de datos",
-          description: "El chat lee una copia DBISAM montada en solo lectura; si falta, aquí se mostrará el aviso de configuración.",
+          description: "El chat consulta el espejo PostgreSQL; si no está disponible o sincronizado, aquí se mostrará el aviso.",
         },
       },
     ],

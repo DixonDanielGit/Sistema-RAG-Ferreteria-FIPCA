@@ -6,10 +6,9 @@ from fastapi import FastAPI
 from app import main
 
 
-def test_ciclo_de_vida_carga_snapshot_y_detiene_refrescadores(monkeypatch):
+def test_ciclo_de_vida_inicia_y_detiene_alertas_sin_leer_dbisam(monkeypatch):
     async def ejecutar():
-        refrescos = []
-        eventos = {"dbisam": asyncio.Event(), "alertas": asyncio.Event()}
+        eventos = {"alertas": asyncio.Event()}
         cancelaciones = []
 
         async def refrescador(nombre):
@@ -24,23 +23,16 @@ def test_ciclo_de_vida_carga_snapshot_y_detiene_refrescadores(monkeypatch):
             main,
             "get_settings",
             lambda: SimpleNamespace(
-                nombre="Sistema", version="1", entorno="test"
+                nombre="Sistema",
+                version="1",
+                entorno="test",
+                dbisam_sync_habilitado=False,
             ),
         )
         monkeypatch.setattr(
             main,
             "_limpiar_previsualizaciones_vencidas",
             lambda _config: None,
-        )
-        monkeypatch.setattr(
-            main.dbisam_snapshot,
-            "refrescar_snapshot",
-            lambda: refrescos.append("inicial"),
-        )
-        monkeypatch.setattr(
-            main.dbisam_snapshot,
-            "ejecutar_periodicamente",
-            lambda: refrescador("dbisam"),
         )
         monkeypatch.setattr(
             main.alertas_reposicion,
@@ -50,14 +42,8 @@ def test_ciclo_de_vida_carga_snapshot_y_detiene_refrescadores(monkeypatch):
         monkeypatch.setattr(main, "cerrar_pools", lambda: None)
 
         async with main.ciclo_de_vida(FastAPI()):
-            assert refrescos == ["inicial"]
-            await asyncio.wait_for(
-                asyncio.gather(
-                    eventos["dbisam"].wait(), eventos["alertas"].wait()
-                ),
-                timeout=1,
-            )
+            await asyncio.wait_for(eventos["alertas"].wait(), timeout=1)
 
-        assert sorted(cancelaciones) == ["alertas", "dbisam"]
+        assert cancelaciones == ["alertas"]
 
     asyncio.run(ejecutar())

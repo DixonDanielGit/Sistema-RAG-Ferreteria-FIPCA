@@ -206,7 +206,7 @@ def estadisticas_ventas(request: Request) -> HTMLResponse:
 
 @router.get("/chat", response_class=HTMLResponse, summary="Asistente de ventas")
 def chat(request: Request) -> HTMLResponse:
-    """Interfaz del chat conectado a una copia DBISAM de solo lectura."""
+    """Interfaz del chat conectado al espejo PostgreSQL sincronizado desde A2."""
     usuario = _sesion(request)
     if usuario is None:
         return _redirigir("/login")

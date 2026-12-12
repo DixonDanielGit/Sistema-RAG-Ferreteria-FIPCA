@@ -1,19 +1,18 @@
 # Mapa estructural de la copia DBISAM
 
-Los servicios DBISAM leen un snapshot inmutable en memoria. Si la API corre
-nativamente en Windows, `DBISAM_DATA_PATH` identifica la carpeta local, UNC o
-unidad mapeada accesible para la cuenta de Windows. Si la API corre en Docker,
-el override monta una carpeta local del host en `/dbisam` en modo solo lectura.
-Los conteos y tamaños siguientes corresponden a una copia validada en diciembre
-de 2026; no son valores de registros comerciales.
+Las consultas de la aplicación leen el espejo PostgreSQL; DBISAM se lee en
+modo de solo lectura únicamente durante la sincronización. En Windows,
+`DBISAM_DATA_PATH` debe ser accesible para la cuenta que ejecuta la API. En
+Docker, el override monta una copia local del host en `/dbisam` en modo de solo
+lectura. Los conteos y tamaños siguientes corresponden a una copia validada en
+diciembre de 2026; no son valores de registros comerciales.
 
 Para la API nativa de Windows, las unidades mapeadas pertenecen a la sesión del
 usuario y podrían no estar disponibles si la API se ejecuta como servicio. En
-modo nativo, el snapshot usa la ruta configurada al arrancar y cada 30 minutos.
-También se conserva el modo contenedorizado: usa `DBISAM_HOST_PATH` como origen
-local del montaje y la API ve `/dbisam`. Si se lee la carpeta activa mientras
-A2 escribe, las marcas detectan algunos cambios concurrentes, pero no
-garantizan una transacción coherente entre todos los archivos.
+Docker, `DBISAM_HOST_PATH` es el origen local del montaje y la API ve
+`/dbisam`. No se debe leer una carpeta activa mientras A2 la modifica; las
+marcas detectan algunos cambios concurrentes, pero no garantizan una
+transacción coherente entre todos los archivos.
 
 ## Tablas y campos utilizados
 
@@ -77,18 +76,12 @@ tipo, no por número de documento.
   o reemplaza; no montar `Data` activa.
 - El override Compose monta la ruta anfitriona en `/dbisam` con `read_only`.
   La aplicación no expone escrituras a esos archivos.
-- La API captura las tablas requeridas al arrancar y publica el snapshot solo
-  después de validar su estructura, relaciones y que las marcas de archivo no
-  hayan cambiado durante la lectura. Se refresca cada 30 minutos. Ante un error
-  se conserva la última captura válida; si no existe, la fuente responde como
-  no disponible.
-- Las relaciones de ventas se validan al publicar el snapshot. Las
-  inconsistencias históricas de compras se validan al solicitar sus
-  estadísticas, para que no impidan consultar ventas y el dashboard.
-- El snapshot es inmutable y solo se comparte dentro de un proceso API. Compose
-  ejecuta actualmente una instancia con un worker; múltiples workers o réplicas
-  tendrían snapshots y refrescos independientes y requieren almacenamiento
-  compartido o coordinación de un refrescador único.
+- El servicio web no carga ni refresca un snapshot DBISAM. Los datos visibles
+  corresponden al espejo PostgreSQL y su fecha de actualización depende de la
+  última sincronización completada.
+- La sincronización valida la estabilidad de cada archivo y las relaciones de
+  datos antes de avanzar sus marcas. Las inconsistencias históricas se
+  registran para revisión y no se reparan automáticamente.
 - Comparar marcas antes y después ayuda a descartar algunas lecturas concurrentes,
   pero no aporta una transacción entre archivos. Para garantizar coherencia,
   A2 debe permanecer detenido mientras se genera o reemplaza la copia.
@@ -129,8 +122,8 @@ tipo, no por número de documento.
   el descuento comercial indicado se suma al porcentaje de brecha, pero no se
   vuelve a aplicar al monto. Un descuento total de hasta 20 % es rentable;
   superar 20 % genera alerta. Si falta o no valida alguna tasa, la consulta
-  falla explícitamente, sin usar valores de respaldo. La fuente DBISAM sigue
-  siendo de solo lectura.
+  falla explícitamente, sin usar valores de respaldo. A2 se mantiene en solo
+  lectura durante la sincronización.
 - `SFixed` se ha inspeccionado estructuralmente, pero no se infiere su
   semántica de mínimos. Los mínimos y agotados siguen deshabilitados.
 - Cuentas, roles, permisos, bitácora e historial permanecen en PostgreSQL.
@@ -142,9 +135,10 @@ alimentado por `scripts/sincronizar_dbisam.py` (`app/services/dbisam_sync.py`),
 usando marcas por archivo para evitar releer conjuntos sin cambios. Cuando
 cambia un archivo de catálogo, existencias, precios, proveedores, tasas o
 anulaciones, se lee ese archivo completo; las ventas usan una ventana temporal
-con solape y una reconciliación completa periódica. Las banderas
-`FUENTE_VENTAS` y `FUENTE_CATALOGO` (`dbisam` | `postgres`) permiten conmutar
-las lecturas de la aplicación entre los archivos y el espejo, sin tocar A2.
+con solape y una reconciliación completa periódica. Las consultas de la
+aplicación usan el espejo PostgreSQL; DBISAM se lee
+únicamente durante la sincronización. `FUENTE_VENTAS` y `FUENTE_CATALOGO`
+deben permanecer en `postgres`.
 
 La migración `33_0` agrega marcas persistidas por archivo en
 `dbisam_sync_estado.marcas_fuente`. Una ejecución posterior compara esas marcas

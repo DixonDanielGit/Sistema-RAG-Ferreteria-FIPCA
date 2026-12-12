@@ -121,7 +121,7 @@
     <header class="chat__cabecera">
       <div>
         <h1 id="titulo-chat">Chatbot</h1>
-        <p>Consulta catálogo, existencias y ventas de la copia DBISAM.</p>
+        <p>Consulta catálogo, existencias y ventas sincronizados desde A2.</p>
       </div>
       <div class="chat__acciones">
         <button
@@ -196,7 +196,7 @@
         </button>
         <span class="chat__estado" data-tour="chat-estado">
           <span class="chat__punto" aria-hidden="true"></span>
-          {% if dbisam_disponible %}DBISAM · solo lectura{% else %}DBISAM no disponible{% endif %}
+          {% if dbisam_disponible %}PostgreSQL · espejo de A2{% else %}Espejo PostgreSQL no disponible{% endif %}
         </span>
         {% set tour_name = 'chat' %}
         {% include "_tour_button.html" %}
@@ -235,7 +235,7 @@
             </svg>
             <div>
               {% if chat_error_fuente %}
-                <strong>No se pudo cargar la copia DBISAM.</strong>
+                <strong>No se pudo cargar la información sincronizada desde A2.</strong>
                 <p>{{ chat_error_fuente }}</p>
               {% else %}
                 <strong>Fuente: {{ chat_fuente }}.</strong>
@@ -264,7 +264,7 @@
       </div>
       <p class="chat__escribiendo" id="chat-cargando" role="status" hidden>
         <span class="chat__giro" aria-hidden="true"></span>
-        Consultando la copia DBISAM…
+        Consultando el espejo PostgreSQL…
       </p>
       <p class="chat__sin-resultados" id="chat-sin-resultados"
          role="status" hidden>
@@ -273,7 +273,7 @@
       <p class="chat__error fipca-campo__error" id="chat-error"
          role="alert" hidden>
         No se pudo completar la consulta. Verifique la conexión con la copia
-        DBISAM; si el problema continúa, informe al administrador.
+        PostgreSQL; si el problema continúa, informe al administrador.
       </p>
     </section>
 
@@ -307,7 +307,7 @@
           <div
             class="chat__sugerencias-categorias"
             role="group"
-            aria-label="Preguntas frecuentes según la copia DBISAM"
+            aria-label="Preguntas frecuentes según los datos sincronizados desde A2"
             data-tour="chat-sugerencias"
           >
             {% for categoria in preguntas_sugeridas %}

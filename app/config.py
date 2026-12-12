@@ -169,10 +169,10 @@ class Settings:
         default_factory=lambda: _entero("DBISAM_SYNC_LOTE", 2000)
     )
     fuente_ventas: str = field(
-        default_factory=lambda: os.getenv("FUENTE_VENTAS", "dbisam").strip().lower()
+        default_factory=lambda: os.getenv("FUENTE_VENTAS", "postgres").strip().lower()
     )
     fuente_catalogo: str = field(
-        default_factory=lambda: os.getenv("FUENTE_CATALOGO", "dbisam").strip().lower()
+        default_factory=lambda: os.getenv("FUENTE_CATALOGO", "postgres").strip().lower()
     )
 
     @property
@@ -265,10 +265,16 @@ class Settings:
             problemas.append("DBISAM_SYNC_RECONCILIACION_HORAS debe ser >= 1")
         if self.dbisam_sync_lote < 1:
             problemas.append("DBISAM_SYNC_LOTE debe ser >= 1")
-        if self.fuente_ventas not in {"dbisam", "postgres"}:
-            problemas.append("FUENTE_VENTAS debe ser 'dbisam' o 'postgres'")
-        if self.fuente_catalogo not in {"dbisam", "postgres"}:
-            problemas.append("FUENTE_CATALOGO debe ser 'dbisam' o 'postgres'")
+        if self.fuente_ventas != "postgres":
+            problemas.append(
+                "FUENTE_VENTAS debe ser 'postgres'; "
+                "DBISAM solo es origen de sincronizacion"
+            )
+        if self.fuente_catalogo != "postgres":
+            problemas.append(
+                "FUENTE_CATALOGO debe ser 'postgres'; "
+                "DBISAM solo es origen de sincronizacion"
+            )
 
         if problemas:
             raise ValueError("Configuracion invalida: " + "; ".join(problemas))

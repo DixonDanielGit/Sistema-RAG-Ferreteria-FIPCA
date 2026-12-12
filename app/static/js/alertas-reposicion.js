@@ -64,13 +64,13 @@
         mostrarAviso(
           depositos.length
             ? ""
-            : "La copia DBISAM no contiene depósitos disponibles.",
+            : "El espejo PostgreSQL no contiene depósitos disponibles.",
           depositos.length ? null : "error"
         );
       } catch (errorDepositos) {
         mostrarAviso(
           errorDepositos.message ||
-            "No se pudieron consultar los depósitos de la copia DBISAM.",
+            "No se pudieron consultar los depósitos del espejo PostgreSQL.",
           "error"
         );
       }

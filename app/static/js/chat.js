@@ -2248,7 +2248,7 @@
       chatError.textContent =
         "No se pudo completar la consulta. " +
         ((error && error.message) ||
-          "Verifique que la copia DBISAM esté disponible e intente de nuevo.");
+          "Verifique que el espejo PostgreSQL esté disponible e intente de nuevo.");
       chatError.hidden = false;
     }
   }

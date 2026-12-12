@@ -14,7 +14,7 @@ def _settings_base(**overrides) -> Settings:
 
 
 def test_config_fuente_y_sync_valores_validos():
-    cfg = _settings_base(fuente_ventas="postgres", fuente_catalogo="dbisam")
+    cfg = _settings_base(fuente_ventas="postgres", fuente_catalogo="postgres")
     cfg.validar()
 
 
@@ -42,7 +42,9 @@ def test_backup_dir_tiene_precedencia_sobre_backup_host_path(
     "campo,valor,mensaje",
     [
         ("fuente_ventas", "mysql", "FUENTE_VENTAS"),
+        ("fuente_ventas", "dbisam", "FUENTE_VENTAS"),
         ("fuente_catalogo", "sqlite", "FUENTE_CATALOGO"),
+        ("fuente_catalogo", "dbisam", "FUENTE_CATALOGO"),
         ("dbisam_sync_intervalo_minutos", 0, "DBISAM_SYNC_INTERVALO_MINUTOS"),
         ("dbisam_sync_solape_dias", 1, "DBISAM_SYNC_SOLAPE_DIAS"),
         ("dbisam_sync_recuperacion_dias", 5, "DBISAM_SYNC_RECUPERACION_DIAS"),

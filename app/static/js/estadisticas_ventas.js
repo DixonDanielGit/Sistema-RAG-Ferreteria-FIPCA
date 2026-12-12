@@ -468,18 +468,18 @@ import { inicializarValidacionFormulario } from "/static/js/expresionesRegulares
     mostrarTendencia(datos);
   }
 
-  function mensajeFrescura(snapshot) {
-    if (!snapshot || !snapshot.fecha_actualizacion) return "";
-    var fecha = new Date(snapshot.fecha_actualizacion);
+  function mensajeFrescura(sincronizacion) {
+    if (!sincronizacion || !sincronizacion.fecha_actualizacion) return "";
+    var fecha = new Date(sincronizacion.fecha_actualizacion);
     if (Number.isNaN(fecha.getTime())) return "";
     var fechaTexto = new Intl.DateTimeFormat("es-VE", {
       dateStyle: "short",
       timeStyle: "short",
     }).format(fecha);
-    return snapshot.estado === "desactualizada"
-      ? " Se conserva la última captura válida (" + fechaTexto + ") tras " +
-          "fallar el refresco."
-      : " Datos capturados el " + fechaTexto + ".";
+    return sincronizacion.estado === "desactualizada"
+      ? " La sincronización reportó incidencias; la última carga registrada " +
+          "fue " + fechaTexto + "."
+      : " Espejo sincronizado el " + fechaTexto + ".";
   }
 
   function prepararAyuda(evento) {

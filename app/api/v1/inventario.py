@@ -182,7 +182,7 @@ def descargar_reporte_dashboard(
 @router.get(
     "/dashboard/dbisam",
     response_model=ResumenDashboardDBISAM,
-    summary="Resumen de existencias de la copia DBISAM",
+    summary="Resumen de existencias del espejo PostgreSQL sincronizado desde A2",
 )
 def resumen_dashboard_dbisam(
     _: dict[str, Any] = Depends(usuario_actual),

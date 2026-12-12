@@ -30,7 +30,6 @@ from app.db.session import BaseDeDatosNoDisponible, cerrar_pools, consultar_todo
 from app.models import inventario as inventario_model
 from app.services import etl_service
 from app.services import alertas_reposicion
-from app.services import dbisam_snapshot
 
 logger = logging.getLogger("ferreteria")
 
@@ -141,16 +140,6 @@ async def ciclo_de_vida(_: FastAPI):
         etl_service.MAX_PAGINAS_DOCX,
     )
     _limpiar_previsualizaciones_vencidas(config)
-    try:
-        await asyncio.to_thread(dbisam_snapshot.refrescar_snapshot)
-    except Exception:
-        logger.exception(
-            "No se pudo cargar el snapshot DBISAM inicial; "
-            "las consultas DBISAM responderán como no disponibles."
-        )
-    tarea_dbisam = asyncio.create_task(
-        dbisam_snapshot.ejecutar_periodicamente()
-    )
     tarea_alertas = asyncio.create_task(
         alertas_reposicion.ejecutar_periodicamente()
     )
@@ -164,9 +153,8 @@ async def ciclo_de_vida(_: FastAPI):
     try:
         yield
     finally:
-        tarea_dbisam.cancel()
         tarea_alertas.cancel()
-        tareas = [tarea_dbisam, tarea_alertas]
+        tareas = [tarea_alertas]
         if tarea_sync is not None:
             tarea_sync.cancel()
             tareas.append(tarea_sync)
@@ -190,11 +178,6 @@ def crear_aplicacion() -> FastAPI:
         version=config.version,
         lifespan=ciclo_de_vida,
     )
-
-    @aplicacion.middleware("http")
-    async def fijar_snapshot_dbisam(request: Request, call_next):
-        with dbisam_snapshot.usar_snapshot():
-            return await call_next(request)
 
     # El ultimo middleware agregado es el mas externo: la auditoria ve la
     # peticion ya validada por CORS.

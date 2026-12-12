@@ -60,14 +60,14 @@
            data-tour="dashboard-inventario">
     <div class="cuenta-seccion__cabecera">
       <h2 id="dashboard-db-title">Inventario del sistema externo</h2>
-      <p>Existencias registradas en la copia DBISAM de solo lectura.</p>
+      <p>Existencias del espejo PostgreSQL sincronizado desde A2.</p>
     </div>
     <p class="dashboard__estado" id="dashboard-db-estado"
        role="status" aria-live="polite">Cargando resumen del inventario externo…</p>
     <div class="cuenta-aviso dashboard__aviso" id="dashboard-db-aviso"
          role="alert" aria-live="assertive" hidden></div>
     <section class="dashboard__metricas" id="dashboard-db-metricas"
-             aria-label="Indicadores de la copia DBISAM" hidden>
+             aria-label="Indicadores del espejo PostgreSQL de A2" hidden>
       <article class="dashboard__tarjeta">
         <span class="dashboard__tarjeta-etiqueta">Con stock positivo</span>
         <strong class="dashboard__tarjeta-valor" id="dashboard-db-con-existencia-positiva">—</strong>

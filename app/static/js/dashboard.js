@@ -492,11 +492,11 @@
       document.getElementById("dashboard-db-actualizacion").textContent =
         resumen.fecha_actualizacion
           ? mostrarFecha(resumen.fecha_actualizacion, true)
-          : "No informada por la copia DBISAM";
+          : "No informada por PostgreSQL";
       if (resumen.estado_snapshot === "desactualizada") {
         inventarioEstado.textContent =
-          "Advertencia: falló el último refresco. Se conservan los datos de " +
-          "la captura válida del " +
+          "Advertencia: la sincronización reportó incidencias. Se muestran " +
+          "los datos con fecha de carga " +
           mostrarFecha(resumen.fecha_actualizacion, true) +
           ".";
         inventarioEstado.hidden = false;

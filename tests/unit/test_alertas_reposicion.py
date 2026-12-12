@@ -314,27 +314,52 @@ def test_exportacion_de_notificacion_antigua_recalcula_todo_el_periodo(
     assert [producto["codigo"] for producto in resultado] == ["A1", "B2"]
 
 
-def test_lectura_stock_rechaza_codigo_deposito_fraccionario(
-    monkeypatch, tmp_path
-):
-    monkeypatch.setattr(alertas_reposicion, "RUTA_DBISAM", tmp_path)
-    tablas = {
-        "Sinventario.dat": [
-            {"FI_CODIGO": "A1", "FI_DESCRIPCION": "Tubo"},
-        ],
-        "SinvDep.dat": [
-            {
-                "FT_CODIGOPRODUCTO": "A1",
-                "FT_CODIGODEPOSITO": 1.5,
-                "FT_EXISTENCIA": 2.0,
-            },
-        ],
-    }
+def test_lectura_depositos_usa_espejo_postgres(monkeypatch):
+    llamada = {}
+
+    def consultar(sql, parametros=None, *, rag=False):
+        llamada.update(sql=sql, parametros=parametros, rag=rag)
+        return [{"codigo": 2, "descripcion": " Principal "}]
+
+    monkeypatch.setattr(alertas_reposicion, "consultar_todos", consultar)
+
+    assert alertas_reposicion._leer_depositos() == [
+        {"codigo": 2, "descripcion": "Principal"}
+    ]
+    assert "FROM dbisam_deposito" in llamada["sql"]
+    assert llamada["rag"] is True
+
+
+def test_lectura_stock_usa_espejo_postgres(monkeypatch):
+    llamada = {}
+
+    def consultar(sql, parametros=None, *, rag=False):
+        llamada.update(sql=sql, parametros=parametros, rag=rag)
+        return [
+            {"codigo": "A1", "nombre": "Tubo", "existencia": 2.0},
+            {"codigo": "B2", "nombre": "Codo", "existencia": 0.0},
+        ]
+
+    monkeypatch.setattr(alertas_reposicion, "consultar_todos", consultar)
+
+    assert alertas_reposicion._leer_stock(2) == [
+        {"codigo": "A1", "nombre": "Tubo", "stock": 2.0},
+        {"codigo": "B2", "nombre": "Codo", "stock": 0.0},
+    ]
+    assert "FROM dbisam_existencia" in llamada["sql"]
+    assert "JOIN dbisam_producto" in llamada["sql"]
+    assert llamada["parametros"] == (2,)
+    assert llamada["rag"] is True
+
+
+def test_lectura_stock_rechaza_filas_invalidas_del_espejo(monkeypatch):
     monkeypatch.setattr(
         alertas_reposicion,
-        "leer_tabla_dbisam",
-        lambda ruta, campos: tablas[ruta.name],
+        "consultar_todos",
+        lambda *_args, **_kwargs: [
+            {"codigo": "A1", "nombre": "", "existencia": 2.0}
+        ],
     )
 
-    with pytest.raises(FuenteDBISAMNoDisponible, match="código de depósito inválido"):
+    with pytest.raises(FuenteDBISAMNoDisponible, match="claves duplicadas"):
         alertas_reposicion._leer_stock(1)

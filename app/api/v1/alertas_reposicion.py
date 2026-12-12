@@ -75,7 +75,7 @@ def guardar_configuracion(
         ):
             raise HTTPException(
                 status_code=422,
-                detail="El depósito seleccionado no existe en la copia DBISAM.",
+                detail="El depósito seleccionado no existe en el espejo PostgreSQL.",
             )
     guardada = alertas_model.guardar_configuracion(
         datos.model_dump(), int(usuario["id"])
