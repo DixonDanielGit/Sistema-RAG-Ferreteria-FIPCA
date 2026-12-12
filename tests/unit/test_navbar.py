@@ -61,3 +61,21 @@ def test_configuracion_es_acceso_directo_y_otros_submenus_siguen_cerrados():
         assert parser.abiertos
         assert all(not abierto for abierto in parser.abiertos.values())
         assert submenu_activo in parser.abiertos
+
+
+def test_manual_de_usuario_esta_disponible_para_cualquier_usuario():
+    usuario = {
+        "nombre": "Vendedora",
+        "apellido": "Prueba",
+        "rol": "ventas",
+        "permisos": [],
+    }
+    plantilla = Environment(
+        loader=FileSystemLoader(RAIZ_PROYECTO / "templates")
+    ).get_template("_navbar.html")
+
+    contenido = plantilla.render(usuario=usuario, activo="dashboard")
+
+    assert 'id="submenu-ayuda"' in contenido
+    assert 'href="/ayuda/manual" download' in contenido
+    assert "Descargar manual (PDF)" in contenido

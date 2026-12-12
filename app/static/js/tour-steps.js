@@ -53,6 +53,13 @@
         },
       },
       {
+        element: '[data-tour="nav-ayuda"]',
+        popover: {
+          title: "Ayuda",
+          description: "Abra este menú y elija «Descargar manual (PDF)» para consultar la guía desde cualquier sección.",
+        },
+      },
+      {
         element: '[data-tour="nav-accesos"]',
         popover: {
           title: "Accesos",

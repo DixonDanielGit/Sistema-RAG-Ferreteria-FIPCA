@@ -44,6 +44,7 @@ RUN pip install --default-timeout=300 --no-cache-dir -r requirements.txt
 COPY app ./app
 COPY templates ./templates
 COPY scripts ./scripts
+COPY ["docs/Manual de Usuario/Manual de Usuarios FIPCA.pdf", "/app/docs/Manual de Usuario/Manual de Usuarios FIPCA.pdf"]
 
 # Usuario sin privilegios: los originales solo se escriben en el volumen de
 # ingestas; el resto del sistema de archivos permanece en solo lectura.

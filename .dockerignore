@@ -1,5 +1,5 @@
-# Contexto de construccion minimo: la imagen no necesita tests, docs,
-# capturas ni credenciales.
+# Contexto minimo: se excluye la documentacion general; se incluye el manual
+# de usuario que sirve la interfaz.
 .git
 .gitignore
 .env
@@ -21,3 +21,6 @@ uploads/
 *.jpg
 *.jpeg
 *.pdf
+!docs/
+!docs/Manual de Usuario/
+!docs/Manual de Usuario/Manual de Usuarios FIPCA.pdf

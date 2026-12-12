@@ -15,8 +15,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
 from app.api import deps
@@ -28,6 +28,12 @@ from app.services import chat_dbisam
 
 RAIZ_PROYECTO = Path(__file__).resolve().parents[3]
 DIRECTORIO_PLANTILLAS = RAIZ_PROYECTO / "templates"
+RUTA_MANUAL_USUARIO = (
+    RAIZ_PROYECTO
+    / "docs"
+    / "Manual de Usuario"
+    / "Manual de Usuarios FIPCA.pdf"
+)
 
 plantillas = Jinja2Templates(directory=str(DIRECTORIO_PLANTILLAS))
 
@@ -379,6 +385,32 @@ def configuracion(request: Request) -> HTMLResponse:
     ):
         return _redirigir("/configuracion?seccion=seguridad")
     return _html(request, "configuracion.html", _contexto(request, usuario))
+
+
+@router.get(
+    "/ayuda/manual",
+    response_class=FileResponse,
+    response_model=None,
+    summary="Descargar manual de usuario",
+)
+def descargar_manual_usuario(request: Request) -> Response:
+    usuario = _sesion(request)
+    if usuario is None:
+        return _redirigir("/login")
+    cambio = _redirigir_por_cambio_obligatorio(usuario)
+    if cambio is not None:
+        return cambio
+    if not RUTA_MANUAL_USUARIO.is_file():
+        raise HTTPException(
+            status_code=404,
+            detail="El manual de usuario no está disponible.",
+        )
+    return FileResponse(
+        RUTA_MANUAL_USUARIO,
+        media_type="application/pdf",
+        filename="Manual de Usuarios FIPCA.pdf",
+        headers={"Cache-Control": "private, no-store"},
+    )
 
 
 @router.get("/favicon.ico", include_in_schema=False)

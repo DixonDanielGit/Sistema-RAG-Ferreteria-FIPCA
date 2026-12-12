@@ -319,7 +319,7 @@ textarea {
   gap: var(--esp-2);
   padding: var(--esp-2) var(--esp-3);
   border-radius: var(--radio-sm);
-  font-size: 0.8rem;
+  font-size: 0.68rem;
   font-weight: 500;
   color: var(--texto-suave);
   text-decoration: none;

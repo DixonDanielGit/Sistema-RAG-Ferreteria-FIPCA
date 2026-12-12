@@ -273,6 +273,7 @@ una cookie legible; no hay que copiar nada a mano.
 | `/dashboard` | Indicadores del catálogo, existencias sincronizadas desde A2 y gráficas de actividad |
 | `/estadisticas-ventas` | Resumen y rankings de ventas del espejo PostgreSQL; requiere `estadisticas:ventas:consultar` |
 | `/search` | Buscador comercial con el panel de fuentes |
+| `/ayuda/manual` | Descarga del manual PDF; requiere sesión iniciada |
 
 El Dashboard presenta indicadores del catálogo, existencias del espejo
 PostgreSQL sincronizado desde A2, existencias registradas por categoría y
