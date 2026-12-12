@@ -23,6 +23,8 @@ dbsys_copia/*
 #prompts/*
 AGENTS.md
 .agents/*
+.archify/*
+.codex/*
 skills-lock.json
 .playwright-cli/*
 .impeccable/*
