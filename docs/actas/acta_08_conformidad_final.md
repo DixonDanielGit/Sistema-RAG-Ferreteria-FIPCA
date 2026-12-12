@@ -2,12 +2,12 @@
 
 | Campo | Detalle |
 |---|---|
-| **Proyecto** | Sistema Web de Gestión de Inventario con Inteligencia Artificial |
+| **Proyecto** | Sistema Web de Gestión de Inventario y Buscador Comercial |
 | **Empresa** | FERRE-INVERSIONES PEREZ C.A. |
 | **Desarrollador** | Dixon Daniel Bastias Hernandez |
 | **Documento** | Acta de conformidad, aceptación y recepción final |
 | **Fase** | Cierre del proyecto y Fase 2: conexión con el Sistema de Ventas |
-| **Fecha de emisión** | 2 de diciembre de 2026 |
+| **Fecha emisión** | 12 de diciembre de 2026 |
 | **Lugar** | ______________________________________________ |
 | **Contraprestación** | **USD 1.000,00** por el desarrollo del proyecto, según el cronograma de 8 semanas |
 | **Garantía** | **3 meses de mantenimiento sin costo** desde la recepción del sistema |
@@ -35,15 +35,17 @@ El proyecto se ejecutó en dos etapas:
 1. **Fase 1 — Buscador Comercial y base del sistema:** infraestructura,
    autenticación, roles, permisos, carga de catálogos, búsqueda Full-Text,
    dashboard y bitácora.
-2. **Fase 2 — Conexión con el Sistema de Ventas:** lectura de la copia DBISAM
-   en solo lectura, chat de inventario y ventas, estadísticas comerciales,
+2. **Fase 2 — Integración con el Sistema de Ventas:** sincronización de los
+   datos seleccionados de A2/DBISAM hacia un espejo PostgreSQL, consultas de
+   inventario y ventas desde ese espejo, estadísticas comerciales,
    exportaciones XLSX y control de acceso a los reportes.
 
-El cronograma propuesto contemplaba **8 semanas** de desarrollo. La ejecución se
-completó en **6 semanas**, aun cuando el desarrollador mantenía en paralelo un
-**horario de trabajo completo en la ferretería**. Durante cada una de esas
-semanas se entregó a la empresa un **reporte de avances**, conservado en
-`docs/actas/` como `reporte_cierre_semanal_*.md`, además de las actas por etapa.
+El cronograma propuesto contemplaba **8 semanas** de desarrollo. El cierre
+técnico se completó durante la **semana 7**, aun cuando el desarrollador
+mantenía en paralelo un **horario de trabajo completo en la ferretería**. Se
+conservan reportes de cierre de las semanas 1 a 5 y de la semana 7; la semana 6
+no tuvo un reporte semanal independiente y su integración de ventas quedó
+documentada en el acta de Fase 2 y sus mediciones.
 
 | Semana | Etapa ejecutada | Evidencia documental |
 |---:|---|---|
@@ -53,10 +55,12 @@ semanas se entregó a la empresa un **reporte de avances**, conservado en
 | 4 | Buscador Comercial (MVP funcional) | `reporte_cierre_semanal_04.md`, `adenda_01_interfaz_web.md` |
 | 5 | Validación del piloto y calidad del buscador | `reporte_cierre_semanal_05.md`, `mediciones_buscador_semana_5.md` |
 | 6 | Conexión con el Sistema de Ventas (Fase 2) | `acta_fase_2_conexion_sistema_ventas.md`, `mediciones_chat_dbisam.md` |
+| 7 | Sincronización incremental A2 → PostgreSQL, cierre del chat y preparación de entrega | `reporte_cierre_semanal_07.md`, `sincronizacion_dbisam.md` |
 
 La Fase 2 quedó documentada en
 `docs/actas/acta_fase_2_conexion_sistema_ventas.md`. La latencia del chat y los
-reportes quedó registrada en `docs/mediciones_chat_dbisam.md`.
+reportes quedó registrada en `docs/mediciones_chat_dbisam.md`. La operación
+actual del espejo se describe en `docs/sincronizacion_dbisam.md`.
 
 ---
 
@@ -65,10 +69,21 @@ reportes quedó registrada en `docs/mediciones_chat_dbisam.md`.
 ### 3.1 Situación actual
 
 El sistema se entrega funcionando **dentro de la red local de la empresa**. La
-aplicación, las dos bases PostgreSQL y la copia de solo lectura del Sistema de
-Ventas (DBISAM) se ejecutan en una **PC servidor** de la ferretería. Los puestos
-de trabajo acceden a través de la red interna y no se requiere Internet, VPS ni
-VPN. Esta es la modalidad validada y documentada en las actas anteriores.
+API se ejecuta nativamente en Windows mediante Uvicorn para que el proceso de
+sincronización pueda acceder a la ruta DBISAM configurada para esa cuenta. Las
+bases PostgreSQL incluido el espejo de A2 en `ferreteria_rag`  se ejecutan en
+la PC servidor. Las consultas normales de catálogo, existencias y ventas leen
+PostgreSQL; los archivos de A2 se leen únicamente al ejecutar la sincronización
+y no se modifican. Los puestos de trabajo acceden a través de la red interna y
+no se requiere Internet, VPS ni VPN.
+
+En la configuración vigente, la sincronización automática está desactivada;
+un administrador la inicia cuando corresponde. Se recomienda realizarla una
+vez por la mañana, otra al mediodía y otra por la tarde, en lugar de habilitar
+una repetición cada 15 minutos. La cuenta de Windows que inicia Uvicorn debe
+tener acceso de lectura a la ruta de A2. En un despliegue en Docker, la fuente
+debe exponerse mediante una copia local estable accesible al contenedor; una
+unidad de red mapeada de Windows no se comparte directamente con él.
 
 > **Condición operativa obligatoria.** Mientras el sistema se use en red local,
 > la **PC servidor debe permanecer encendida, conectada a la red y sin
@@ -82,10 +97,10 @@ VPN. Esta es la modalidad validada y documentada en las actas anteriores.
 
 | Ventaja | Explicación |
 |---|---|
-| **Los datos no salen de la empresa** | Catálogo, cuentas, bitácora y la copia de ventas permanecen en la red interna; no se expone información comercial a Internet. |
+| **Los datos no salen de la empresa** | Catálogo, cuentas, bitácora, espejo PostgreSQL y archivos fuente permanecen en la red interna; no se expone información comercial a Internet. |
 | **Sin costo mensual de servidor** | No se paga alojamiento, ancho de banda ni certificados; se aprovecha el equipo y la red existentes. |
 | **Latencia mínima** | La PC servidor y los puestos comparten la misma red; las consultas no dependen de la velocidad de Internet. |
-| **La copia DBISAM se lee localmente** | Los archivos de ventas (aproximadamente 240 MB) no se suben ni se sincronizan por la red; se leen del disco local en modo solo lectura. |
+| **Consultas separadas de A2** | Las consultas del sistema se atienden desde el espejo PostgreSQL; la lectura de archivos A2 ocurre durante la sincronización, que se mantiene en modo de solo lectura sobre el origen. |
 | **Menor superficie de exposición** | No hay puertos abiertos a Internet ni servicios publicados fuera de la red interna. |
 | **Cumple el alcance acordado** | El proyecto se definió expresamente sin VPS ni VPN. |
 
@@ -95,7 +110,7 @@ VPN. Esta es la modalidad validada y documentada en las actas anteriores.
 |---|---|
 | **Disponibilidad atada a una PC** | Si la PC servidor se apaga, se suspende, se reinicia o falla, el sistema deja de responder. |
 | **Uso compartido del equipo** | La PC servidor es también el equipo de trabajo del desarrollador; el uso intenso, las actualizaciones o un reinicio afectan a todos los usuarios. |
-| **Sin acceso remoto** | No se puede consultar desde fuera de la red de la empresa (casa, celular u otra sede) salvo con una VPN, que el alcance excluye. |
+| **Sin acceso remoto** | No se puede consultar desde fuera de la red de la empresa (casa, celular u otra sede). |
 | **Continuidad dependiente del sitio** | Cortes de energía, fallas de disco o problemas de red local interrumpen el servicio y los respaldos dependen de esa máquina. |
 | **Mantenimiento presencial** | Las tareas de soporte requieren estar en la red o contar con acceso físico al equipo. |
 
@@ -114,7 +129,7 @@ VPN. Esta es la modalidad validada y documentada en las actas anteriores.
 |---|---|
 | **Costo mensual recurrente** | El alojamiento, el dominio, el certificado TLS y el ancho de banda pasan a ser gastos permanentes. |
 | **Los datos salen de la red local** | La información comercial y las cuentas quedan en un servidor externo; exige cifrado, control de acceso estricto y revisión de seguridad. |
-| **La copia DBISAM debe sincronizarse** | Hoy el sistema lee una copia local. En un VPS habría que copiar o replicar periódicamente los archivos de ventas; ese mecanismo no existe y debe diseñarse y validarse. |
+| **La sincronización requiere acceso a la fuente** | El mecanismo de sincronización ya existe. Un VPS tendría que acceder de forma segura a los archivos fuente de A2 o a una copia estable; esa conectividad y su seguridad deben diseñarse y validarse antes de migrar. |
 | **Administración del servidor** | Implica parches, firewall, certificados, monitoreo y respaldos propios, además de un dominio público. |
 | **Dependencia de Internet** | El uso diario y la carga de catálogos dependerían de la calidad de la conexión de la ferretería. |
 | **Cambia el alcance y el análisis de riesgo** | El proyecto se aprobó sin VPS ni VPN; la alternativa obliga a reevaluar seguridad, privacidad y condiciones de entrega. |
@@ -124,8 +139,9 @@ VPN. Esta es la modalidad validada y documentada en las actas anteriores.
 Si el sistema se usara **únicamente para administración** y esa administración
 ocurre dentro de la misma red de la ferretería, el VPS **no aporta una ventaja
 funcional**: agrega costo mensual, expone los datos fuera de la red y obliga a
-sincronizar la copia de ventas. El único beneficio real sería el **acceso
-remoto**, que hoy está fuera del alcance acordado.
+mantener el acceso seguro a la fuente A2 para sincronizar el espejo. El único
+beneficio real sería el **acceso remoto**, que hoy está fuera del alcance
+acordado.
 
 Por eso la recomendación técnica es **mantener la red local** mientras el uso
 sea interno, y evaluar el VPS solo si la empresa necesita administrar el sistema
@@ -142,13 +158,14 @@ sección 7 y debe resolverse antes de contratar cualquier alojamiento.
 | Roles, permisos y gestión de cuentas | Entregado | `/roles`, `/usuarios`, capacidad `estadisticas:ventas:consultar` |
 | Carga de catálogos y ETL | Entregado | `/search`, panel de fuentes, pruebas de ingesta |
 | Buscador Comercial Full-Text | Entregado | `/search`, PostgreSQL `tsvector` e índice GIN |
-| Dashboard de indicadores | Entregado | `/dashboard` |
-| Chat de inventario y ventas | Entregado | `/chat`, 30 intenciones deterministas |
-| Estadísticas de ventas | Entregado | `/estadisticas-ventas` |
+| Sincronización A2 → espejo PostgreSQL | Entregado | Inicio manual, estado, marcas por archivo y carga incremental; A2 se lee solo durante la sincronización |
+| Dashboard de indicadores | Entregado | `/dashboard`; existencias desde el espejo PostgreSQL |
+| Chat de inventario y ventas | Entregado | `/chat`; consultas desde PostgreSQL y reglas deterministas |
+| Estadísticas de ventas | Entregado | `/estadisticas-ventas`; datos del espejo PostgreSQL |
 | Exportaciones XLSX | Entregado | Descargas del chat, dashboard y módulo de ventas |
 | Bitácora inmutable | Entregado | `/bitacora`, triggers de solo `INSERT`/`SELECT` |
 | Respaldos de bases y archivos | Entregado | Configuración y programación de respaldos |
-| Manual de usuario | Entregado | `docs/Manual de Usuario/Manual de Usuarios FIPCA.pdf` y `.docx` |
+| Manual de usuario | Entregado | PDF y DOCX en `docs/Manual de Usuario/`; PDF descargable desde **Ayuda → Descargar manual (PDF)** para usuarios autenticados |
 | Documentación técnica | Entregado | `README.md`, `docs/` y actas del proyecto |
 | Capacitación al personal | Pendiente de ejecución | Se registra en la sección 7 |
 
@@ -160,14 +177,20 @@ sección 7 y debe resolverse antes de contratar cualquier alojamiento.
 
 | Verificación | Resultado |
 |---|---|
-| Suite unitaria completa | **833 pruebas aprobadas, 22 omitidas** |
+| Suite unitaria completa (corte inicial) | **833 pruebas aprobadas, 22 omitidas** |
 | Integración de bitácora | **21 pruebas aprobadas** |
 | Permisos, chat y propiedad de conversaciones | **39 pruebas aprobadas** |
 | Seguridad sin IA ni acceso a red | **6 pruebas aprobadas** |
 | Endurecimiento de Compose y Dockerfile | **17 pruebas aprobadas** |
 | Validador de la copia DBISAM | **5 pruebas aprobadas** |
+| Pruebas posteriores del espejo PostgreSQL y descarga del manual | Pruebas enfocadas añadidas o actualizadas; ejecución posterior pendiente de registrar |
 
 ### 5.2 Latencia observada
+
+Estas cifras son una **línea base histórica** obtenida antes de que las
+consultas operativas se migraran al espejo PostgreSQL. No deben interpretarse
+como mediciones de rendimiento de la arquitectura actual; corresponde repetir
+las mediciones contra el espejo en el entorno de recepción.
 
 | Escenario | Resultado |
 |---|---:|
@@ -181,10 +204,14 @@ sección 7 y debe resolverse antes de contratar cualquier alojamiento.
 ### 5.3 Verificación funcional
 
 - La API respondió `200` en `/salud` después de las pruebas.
-- La copia DBISAM se validó sin modificar sus archivos.
-- El sistema no escribe en la base de datos de ventas (A2).
-- La búsqueda Full-Text y los reportes DBISAM no comparten bloqueos ni caché.
+- La fuente DBISAM se validó sin modificar sus archivos.
+- Las fuentes de consulta de catálogo y ventas están fijadas en PostgreSQL; las
+  consultas normales no abren archivos de A2 ni cargan un snapshot DBISAM.
+- El proceso de sincronización lee A2 y escribe únicamente en las tablas del
+  espejo PostgreSQL; no escribe en la base de datos ni en los archivos de A2.
 - La bitácora conserva los eventos del chat y de las descargas XLSX.
+- La opción **Ayuda → Descargar manual (PDF)** entrega el archivo a usuarios
+  autenticados.
 
 ---
 
@@ -223,13 +250,12 @@ empresa marca cada uno según su decisión:
 |---:|---|---|---|
 | 1 | Contrastar con A2 la semántica de estados y anulaciones antes de publicar cifras de ventas como oficiales | [ ] Sí / [ ] No | |
 | 2 | Ejecutar la capacitación del personal y entregar formalmente el manual | [ ] Sí / [ ] No | |
-| 3 | Aceptar o programar la optimización de las consultas de ventas, que tardan entre 1,5 y 3,7 s | [ ] Sí / [ ] No | |
-| 4 | Aceptar los límites de las pruebas de carga del buscador y de la ingesta documentados en `pruebas.md` | [ ] Sí / [ ] No | |
-| 5 | Realizar una prueba de carga mixta buscador + reportes si aumenta la concurrencia | [ ] Sí / [ ] No | |
-| 6 | Confirmar que la copia DBISAM definitiva se toma de forma consistente y se monta en solo lectura | [ ] Sí / [ ] No | |
-| 7 | Registrar cada lectura GET de `/estadisticas-ventas` si la empresa requiere auditoría individual de consultas | [ ] Sí / [ ] No | |
-| 8 | **Evaluar y decidir si el sistema se traslada a un VPS.** La evaluación debe considerar el costo mensual, la sincronización de la copia DBISAM, la administración del servidor y el acceso remoto. Si se aprueba, requiere rediseñar el despliegue y la seguridad antes de contratar el alojamiento | [ ] Sí / [ ] No | |
-| 9 | Completar y firmar las actas documentales pendientes del cronograma | [ ] Sí / [ ] No | |
+| 3 | Aceptar la de carga del buscador y de la ingesta documentados  | [ ] Sí / [ ] No | |
+| 4 | Realizar una prueba de carga mixta buscador + reportes si aumenta la concurrencia | [ ] Sí / [ ] No | |
+| 5 | Confirmar que la copia DBISAM definitiva se toma de forma consistente y se monta en solo lectura | [ ] Sí / [ ] No | |
+| 6 | Registrar cada lectura GET de `/estadisticas-ventas` si la empresa requiere auditoría individual de consultas | [ ] Sí / [ ] No | |
+| 7 | **Evaluar y decidir si el sistema se traslada a un VPS.** La evaluación debe considerar el costo mensual, la sincronización de la copia DBISAM, la administración del servidor y el acceso remoto. Si se aprueba, requiere rediseñar el despliegue y la seguridad antes de contratar el alojamiento | [ ] Sí / [ ] No | |
+| 8 | Completar y firmar las actas documentales pendientes del cronograma | [ ] Sí / [ ] No | |
 
 > Los pendientes 1, 3 y 4 no impiden el uso del sistema, pero deben quedar
 > resueltos o aceptados antes de usar las cifras de ventas como información
@@ -251,7 +277,7 @@ normas fija un número de días, sino el proceso y la evidencia que debe quedar.
 | Tipo | Qué incluye |
 |---|---|
 | **Correctivo** | Corrección de fallos reportados por los usuarios o detectados en la bitácora |
-| **Preventivo** | Limpieza del equipo, respaldos, pruebas de restauración, parches de seguridad, revisión de discos y UPS |
+| **Preventivo** | Limpieza del equipo, respaldos, pruebas de restauración, parches de seguridad, revisión de discos. |
 | **Adaptativo** | Ajustes por cambios de versión de PostgreSQL, Docker, navegadores o de la estructura de la copia DBISAM |
 | **Perfectivo** | Mejoras de rendimiento, usabilidad y documentación sin cambiar el alcance acordado |
 
@@ -275,9 +301,6 @@ normas fija un número de días, sino el proceso y la evidencia que debe quedar.
 | Incidente crítico no resuelto de forma remota | **Inmediata**, dentro del nivel de servicio de la sección 8.4 |
 | Cambio planificado (migración, actualización mayor o traslado a VPS) | **Según el plan de cambio** |
 
-Como la PC servidor es también el equipo que el desarrollador utiliza para sus
-labores, cada visita presencial debe coordinarse para evitar interrupciones a
-los usuarios.
 
 ### 8.4 Niveles de servicio
 
@@ -288,14 +311,11 @@ los usuarios.
 | **Media** | Error en un módulo secundario | 1 día | 3 días hábiles |
 | **Baja** | Mejora o consulta | 3 días | Próxima ventana |
 
-Horario de atención: lunes a viernes, de 8:00 a 17:00. Fuera de ese horario
-solo se atienden incidencias críticas.
 
 ### 8.5 Ventana de mantenimiento y evidencia
 
 - La ventana ordinaria es el **lunes de 02:00 a 04:00**, coincidiendo con el
-  respaldo programado.
-- La empresa se notifica con **48 horas** de anticipación.
+  respaldo programado de la base de datos.
 - Antes de intervenir se verifica un **respaldo restaurable** y se define un
   plan de reversa.
 - Cada intervención se registra en la **bitácora** y en un **acta de
@@ -314,7 +334,6 @@ período la garantía incluye:
 
 La garantía **no cubre**:
 
-- nuevas funciones ni cambios de alcance;
 - daños por mal uso o por modificaciones realizadas por terceros;
 - fallas de hardware, de red o de energía;
 - la pérdida de datos por causas ajenas al sistema.
@@ -329,9 +348,9 @@ acordado en la sección 9.
 
 | Concepto | Detalle |
 |---|---|
-| **Contraprestación acordada** | **USD 1.000,00** (mil dólares de los Estados Unidos de América) |
+| **Contraprestación acordada** | **USD 1.000,00**  |
 | **Alcance** | Desarrollo del sistema conforme al cronograma propuesto de 8 semanas |
-| **Plazo ejecutado** | 6 semanas |
+| **Plazo ejecutado** | 7 semanas de plazo tecnico y  1 para  capacitacion y posibles ajustes menores |
 | **Garantía** | **3 meses de mantenimiento sin costo** desde la recepción, según la sección 8.6 |
 | **Forma de pago** | ______________________________________________ |
 | **Estado del pago** | [ ] Pendiente · [ ] Parcial · [ ] Pagado |
@@ -354,7 +373,7 @@ por separado.
 | Componente | Medio de entrega | Recibido |
 |---|---|---|
 | Código fuente del sistema | Repositorio del proyecto | [ ] |
-| Manual de usuario | PDF y DOCX en `docs/Manual de Usuario/` | [ ] |
+| Manual de usuario | PDF  descargable desde el sistema. | [ ] |
 | Documentación técnica | `README.md` y carpeta `docs/` | [ ] |
 | Actas del proyecto | Carpeta `docs/actas/` | [ ] |
 | Accesos y credenciales | Canal separado, nunca dentro de este documento | [ ] |
@@ -413,7 +432,7 @@ En señal de conformidad, firman las personas autorizadas por las partes:
 
 | Campo | Detalle |
 |---|---|
-| Nombre y apellido | Dixon Daniel Bastias Hernandez |
+| Nombre y apellido | ING Dixon Daniel Bastias Hernandez |
 | Cédula de identidad | ______________________________________________ |
 | Cargo | Desarrollador del sistema |
 | Firma | ______________________________________________ |
