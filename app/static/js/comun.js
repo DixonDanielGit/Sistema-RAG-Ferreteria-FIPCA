@@ -616,20 +616,7 @@
     if (botonSync) {
       evento.preventDefault();
       if (botonSync.disabled) return;
-      botonSync.disabled = true;
-      mostrarCargaSincronizacion();
-      prepararSincronizacion()
-        .then(function (seguimiento) {
-          vigilarSincronizacion(seguimiento);
-        })
-        .catch(function (error) {
-          botonSync.disabled = false;
-          cerrarCargaSincronizacion();
-          notificarSincronizacion(
-            (error && error.message) || "No se pudo iniciar la sincronización.",
-            "error"
-          );
-        });
+      solicitarSincronizacion(botonSync);
       return;
     }
 
@@ -733,7 +720,45 @@
     cerrarCargaSincronizacion();
   }
 
-  function prepararSincronizacion() {
+  async function solicitarSincronizacion(botonSync) {
+    botonSync.disabled = true;
+    var passwordConfirmacion = null;
+    try {
+      passwordConfirmacion = await window.Fipca.confirmarPassword({
+        titulo: "Confirmar sincronización",
+        texto:
+          "Ingrese su contraseña actual para sincronizar los datos desde A2.",
+        boton: "Sincronizar",
+      });
+    } catch (error) {
+      botonSync.disabled = false;
+      notificarSincronizacion(
+        "No se pudo pedir la confirmación de contraseña.",
+        "error"
+      );
+      return;
+    }
+    if (!passwordConfirmacion) {
+      botonSync.disabled = false;
+      return;
+    }
+
+    mostrarCargaSincronizacion();
+    prepararSincronizacion(passwordConfirmacion)
+      .then(function (seguimiento) {
+        vigilarSincronizacion(seguimiento);
+      })
+      .catch(function (error) {
+        botonSync.disabled = false;
+        cerrarCargaSincronizacion();
+        notificarSincronizacion(
+          (error && error.message) || "No se pudo iniciar la sincronización.",
+          "error"
+        );
+      });
+  }
+
+  function prepararSincronizacion(passwordConfirmacion) {
     return Fipca.pedir("/api/v1/sincronizacion/dbisam/estado").then(function (estado) {
       if (estado.en_curso) {
         throw new Error("Ya hay una sincronización en curso.");
@@ -747,6 +772,7 @@
       guardarSeguimientoSincronizacion(seguimiento);
       return Fipca.pedir("/api/v1/sincronizacion/dbisam", {
         metodo: "POST",
+        cuerpo: { password_confirmacion: passwordConfirmacion },
       }).then(function () {
         return seguimiento;
       }, function (error) {

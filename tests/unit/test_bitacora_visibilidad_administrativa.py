@@ -85,6 +85,20 @@ def test_consulta_modelo_excluye_eventos_admin_por_defecto(monkeypatch):
     assert "ventas_ayer_administrativa" not in consulta["sql"]
 
 
+def test_consulta_modelo_incluye_eventos_de_sincronizacion(monkeypatch):
+    consulta = {}
+
+    def capturar(sql, parametros):
+        consulta.update(sql=sql, parametros=parametros)
+        return []
+
+    monkeypatch.setattr(bitacora_model, "consultar_todos", capturar)
+
+    bitacora_model.listar(solo_eventos_visibles=True)
+
+    assert "sincronizacion DBISAM" in consulta["sql"]
+
+
 def test_modulos_respeta_la_misma_visibilidad(monkeypatch):
     consultas = []
     monkeypatch.setattr(

@@ -21,6 +21,7 @@ def test_sincronizacion_estado_y_post_admin_y_permisos(
         app.dependency_overrides.clear()
 
     # Admin -> 200 en GET estado
+    monkeypatch.setattr(sincronizacion, "_confirmar_identidad", lambda *a, **kw: None)
     app.dependency_overrides[usuario_actual] = lambda: {"id_usuario": 1, "usuario": "admin", "rol": "admin"}
     try:
         r_ok = client.get("/api/v1/sincronizacion/dbisam/estado")

@@ -37,6 +37,18 @@ def test_boton_sync_envia_post_y_reanuda_bloqueo_al_recargar():
     assert "rev=sync-alertas-4" in base
 
 
+def test_boton_sync_pide_password_y_la_envia_al_endpoint():
+    codigo = (
+        RAIZ_PROYECTO / "app" / "static" / "js" / "comun.js"
+    ).read_text(encoding="utf-8")
+
+    assert "window.Fipca.confirmarPassword({" in codigo
+    assert 'titulo: "Confirmar sincronización"' in codigo
+    assert 'boton: "Sincronizar"' in codigo
+    assert "cuerpo: { password_confirmacion: passwordConfirmacion }" in codigo
+    assert "if (!passwordConfirmacion) {" in codigo
+
+
 def test_panel_configuracion_sync_es_administrativo_y_muestra_el_estado_real():
     plantilla = (RAIZ_PROYECTO / "templates" / "configuracion.html").read_text(
         encoding="utf-8"

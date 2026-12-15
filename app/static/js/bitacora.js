@@ -20,14 +20,49 @@
     return valor === null || valor === undefined || valor === "" ? "—" : String(valor);
   }
 
+  var zonaHoraria = "America/Caracas";
+  var formatoPartes = new Intl.DateTimeFormat("es-VE", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+    timeZone: zonaHoraria,
+  });
+
   function fechaHora(evento) {
-    var partes = String(evento.fecha || "").split("-");
-    var fecha =
+    var fecha = String(evento.fecha || "");
+    var hora = String(evento.hora || "");
+    if (/^\d{4}-\d{2}-\d{2}$/.test(fecha) && /^\d{2}:\d{2}:\d{2}/.test(hora)) {
+      var instante = new Date(fecha + "T" + hora.slice(0, 8) + "Z");
+      if (!Number.isNaN(instante.getTime())) {
+        var campos = {};
+        formatoPartes.formatToParts(instante).forEach(function (parte) {
+          if (parte.type !== "literal") campos[parte.type] = parte.value;
+        });
+        return (
+          campos.day +
+          "/" +
+          campos.month +
+          "/" +
+          campos.year +
+          " " +
+          campos.hour +
+          ":" +
+          campos.minute +
+          ":" +
+          campos.second
+        );
+      }
+    }
+    var partes = fecha.split("-");
+    var fechaVisible =
       partes.length === 3
         ? partes[2] + "/" + partes[1] + "/" + partes[0]
         : texto(evento.fecha);
-    var hora = String(evento.hora || "").slice(0, 8);
-    return (fecha + " " + hora).trim();
+    return (fechaVisible + " " + hora.slice(0, 8)).trim();
   }
 
   function usuarioVisible(evento) {

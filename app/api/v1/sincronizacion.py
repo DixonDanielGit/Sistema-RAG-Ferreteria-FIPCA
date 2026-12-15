@@ -12,9 +12,11 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 
 from app.api.deps import requiere_admin
+from app.api.v1.auth import _confirmar_identidad
 from app.config import get_settings
 from app.core.logging import registrar_evento
 from app.db.session import consultar_todos, consultar_uno
+from app.schemas.usuario_schema import ConfirmacionPasswordRequest
 
 logger = logging.getLogger("ferreteria.sincronizacion.api")
 router = APIRouter(prefix="/sincronizacion/dbisam", tags=["Sincronizacion DBISAM"])
@@ -152,8 +154,16 @@ def estado_sincronizacion(
 )
 def iniciar_sincronizacion(
     request: Request,
+    datos: ConfirmacionPasswordRequest | None = None,
     usuario: dict[str, Any] = Depends(requiere_admin),
 ) -> dict[str, Any]:
+    _confirmar_identidad(
+        request,
+        usuario,
+        datos.password_confirmacion if datos else None,
+        obligatorio=True,
+        accion="sincronizacion_dbisam",
+    )
     en_curso = consultar_uno(
         """
         SELECT id_ejecucion
@@ -168,7 +178,7 @@ def iniciar_sincronizacion(
         registrar_evento(
             request,
             "sincronizacion DBISAM rechazada: ya hay una ejecucion en curso",
-            id_usuario=usuario.get("id_usuario"),
+            id_usuario=usuario.get("id"),
             detalle={"ejecucion_id": en_curso["id_ejecucion"]},
         )
         raise HTTPException(
@@ -181,7 +191,7 @@ def iniciar_sincronizacion(
         registrar_evento(
             request,
             "sincronizacion DBISAM rechazada: ruta de datos no disponible",
-            id_usuario=usuario.get("id_usuario"),
+            id_usuario=usuario.get("id"),
         )
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -203,7 +213,7 @@ def iniciar_sincronizacion(
         registrar_evento(
             request,
             "fallo al lanzar el proceso de sincronizacion DBISAM",
-            id_usuario=usuario.get("id_usuario"),
+            id_usuario=usuario.get("id"),
         )
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -219,7 +229,7 @@ def iniciar_sincronizacion(
     registrar_evento(
         request,
         "sincronizacion DBISAM iniciada",
-        id_usuario=usuario.get("id_usuario"),
+        id_usuario=usuario.get("id"),
         detalle={"modo": "auto"},
     )
     return {
