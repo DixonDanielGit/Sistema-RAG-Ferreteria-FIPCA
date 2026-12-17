@@ -72,10 +72,10 @@ class Settings:
 
     nombre: str = "Sistema de Inventario y Buscador Comercial"
     empresa: str = "FERRE-INVERSIONES PEREZ C.A."
-    version: str = "1.3.1"
+    version: str = "1.4.1"
     desarrollador: str = "Dixon Bastias"
     desarrollador_github: str = "DixonDanielGit"
-    entorno: str = field(default_factory=lambda: os.getenv("ENTORNO", "desarrollo").strip().lower())
+    entorno: str = field(default_factory=lambda: os.getenv("ENTORNO", "Produccion").strip().lower())
 
     # Base de datos. ``repr=False`` evita que las cadenas con contrasena
     # terminen en un log si alguien imprime la configuracion.
