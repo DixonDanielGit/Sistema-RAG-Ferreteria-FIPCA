@@ -20,6 +20,7 @@ from app.services.chat_intents import (
     DeteccionIntent,
     buscar_productos_confiables,
     detectar,
+    es_consulta_sin_ventas,
     extraer_terminos_producto,
     normalizar,
     productos_por_categoria,
@@ -923,6 +924,8 @@ def es_pregunta_administrativa(pregunta: str) -> bool:
         return True
     if coincide(r"\b(stock|existencias?|inventario)\b"):
         return False
+    if es_consulta_sin_ventas(pregunta):
+        return False
     if coincide(r"\b(mas|menos|top|ranking)\b"):
         return False
     pide_detalle = coincide(
@@ -1254,9 +1257,13 @@ def obtener_rango_periodo_ventas(
         ultimo_dia = hoy.replace(day=1) - timedelta(days=1)
         desde = ultimo_dia.replace(day=1)
         return desde, ultimo_dia, "el mes pasado"
+    if re.search(r"\b(?:el\s+)?ultimo\s+mes\b", consulta):
+        desde = _restar_meses(hoy, 1)
+        return desde, hoy, "el último mes"
     meses = "|".join(_MESES)
     if re.search(
-        rf"\b(este mes|mes actual|mensual)\b|\bdel mes\b(?!\s+de\s+(?:{meses}))",
+        rf"\b(este mes|mes actual|mensual)\b|\bdel mes\b(?!\s+de\s+(?:{meses}))"
+        rf"|\ben el mes\b(?!\s+de\s+(?:{meses}))",
         consulta,
     ):
         return hoy.replace(day=1), hoy, "este mes"
@@ -1411,6 +1418,18 @@ def obtener_rango_ventas_administrativas(
         "transacciones_hoy",
         "transacciones_mes",
     }:
+        return None
+    consulta = normalizar(pregunta)
+    if not re.search(
+        r"\b(hoy|ayer|anteayer|manana|semana|mes|ultimos?|dias?|"
+        r"anterior|previo|pasado|pasada|actual|trimestre|semestre|"
+        r"ano|anos|enero|febrero|marzo|abril|mayo|junio|julio|agosto|"
+        r"septiembre|octubre|noviembre|diciembre|desde|hasta|entre|hace)\b|"
+        r"\b\d{1,2}\s+\d{1,2}\s+(?:\d{2}|\d{4})\b|"
+        r"\b\d{4}\s+\d{1,2}\s+\d{1,2}\b|"
+        r"\b(?:19|20)\d{2}\b",
+        consulta,
+    ):
         return None
     return obtener_rango_periodo_ventas(deteccion, pregunta)
 
@@ -1657,7 +1676,7 @@ def _resumir_productos_ventas_administrativa(
     )
     return (
         f"Se registraron {cantidad_productos} {etiqueta_producto} y "
-        f"{_unidades_texto(unidades_totales)} {etiqueta_unidades} en total."
+        f"{_cantidad(unidades_totales)} {etiqueta_unidades} en total."
     )
 
 
@@ -3389,7 +3408,7 @@ def _resolver_seguimiento_historial(
         return None, None
 
     es_segundo_mas_vendido = bool(
-        re.match(r"^(y )?(el )?(segundo|2(?:do|da|o|a)?)\b", consulta)
+        re.match(r"^(y )?(el )?(segundo|2(?:do|da|o|a))\b", consulta)
         and re.search(r"\bmas vendid[oa]s?\b", consulta)
     )
     if es_segundo_mas_vendido:
@@ -3557,7 +3576,7 @@ def responder(
 ) -> dict[str, Any]:
     """Clasifica una consulta y responde solo con datos de la copia DBISAM."""
     datos = _cargar_datos()
-    if es_pregunta_administrativa(pregunta):
+    if _es_pregunta_ventas_ayer_predeterminada(pregunta):
         return responder_ventas_administrativas(pregunta)
     consulta_efectiva = pregunta
     deteccion = detectar(consulta_efectiva, datos["productos"])
@@ -3639,6 +3658,10 @@ def responder(
             exportacion_disponible = False
     elif es_intent_ventas(deteccion):
         intencion = deteccion.clave
+        if intencion == "ventas_hoy" and "esta manana" in normalizar(
+            consulta_efectiva
+        ):
+            intencion = "ventas_periodo"
         try:
             texto, _corte, hay_datos = _responder_ventas(
                 deteccion, consulta_efectiva

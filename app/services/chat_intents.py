@@ -24,6 +24,22 @@ def _coincide(texto: str, *patrones: str) -> bool:
     return any(re.search(patron, texto) for patron in patrones)
 
 
+_PATRONES_SIN_VENTAS = (
+    r"\bsin\s+(?:ventas?|movimiento(?:\s+de\s+ventas?)?)\b",
+    r"\bno\s+(?:se\s+)?(?:han?|habian|habia|hubier[ao]n?|hubiese[n]?)?\s*"
+    r"vend\w*\b",
+    r"\bno\s+(?:han?|habian|habia|hubieron|tuvieron|tuvo|tienen|tiene|"
+    r"registran|registra|registraron|registro|presentan|presenta|"
+    r"muestran|muestra)\s+(?:ventas?|movimiento)\b",
+    r"\bnunca\s+(?:se\s+)?(?:han?\s+)?vend\w*\b",
+)
+
+
+def es_consulta_sin_ventas(pregunta: str) -> bool:
+    """Reconoce consultas de inventario sobre productos sin ventas."""
+    return _coincide(normalizar(pregunta), *_PATRONES_SIN_VENTAS)
+
+
 @dataclass(frozen=True)
 class Intent:
     clave: str
@@ -218,7 +234,7 @@ CATALOGO_INTENTS = (
         "producto_segundo_mas_vendido",
         (
             r"\bsegundo\b.*\bmas vendidos?\b",
-            r"\b2(?:do|da|o|a)?\b.*\bmas vendidos?\b",
+            r"\b2(?:do|da|o|a)\b.*\bmas vendidos?\b",
         ),
     ),
     Intent(
@@ -1526,6 +1542,12 @@ def detectar(
     consulta, corregidos = _normalizar_con_tolerancia(pregunta)
     consulta_sin_espacios = consulta.replace(" ", "")
 
+    if _coincide(
+        consulta,
+        r"\b(monto (?:del )?sistema|venta en efectivo usd)\b",
+    ):
+        return None
+
     if _detectar_saludo_o_ayuda(consulta):
         return DeteccionIntent("saludo_ayuda", terminos_corregidos=corregidos)
 
@@ -1581,7 +1603,7 @@ def detectar(
 
     if _coincide(
         consulta,
-        r"\b(segundo|2(?:do|da|o|a)?)\b.*\bmas vendid[oa]s?\b",
+        r"\b(segundo|2(?:do|da|o|a))\b.*\bmas vendid[oa]s?\b",
     ):
         return DeteccionIntent(
             "producto_segundo_mas_vendido",
@@ -1672,10 +1694,7 @@ def detectar(
             "comparacion_ventas_periodos", terminos_corregidos=corregidos
         )
 
-    if _coincide(
-        consulta,
-        r"\b(no se han vendido|no se vendieron|sin ventas)\b",
-    ):
+    if es_consulta_sin_ventas(pregunta):
         return DeteccionIntent(
             "productos_sin_ventas_periodo", terminos_corregidos=corregidos
         )
@@ -1865,6 +1884,8 @@ def detectar(
             consulta,
             r"\b(cuanto|total|importe)\b.*\b(vend\w*|ventas?|factur\w*|recaud\w*|ingres\w*)\b",
         )
+        and not _coincide(consulta, *PATRONES_POR_INTENT["ventas_hoy"])
+        and not _coincide(consulta, *PATRONES_POR_INTENT["ventas_mes"])
     ):
         return DeteccionIntent(
             "ventas_periodo",

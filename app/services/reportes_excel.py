@@ -202,7 +202,7 @@ def generar_excel_dashboard(
     reporte = chat_dbisam.obtener_reporte_dashboard()
     resumen_dbisam = reporte["resumen"]
     if seccion == "inventario":
-        filas = [
+        filas_resumen = [
             [
                 "Con stock positivo",
                 resumen_dbisam["productos_con_existencia_positiva"],
@@ -220,14 +220,98 @@ def generar_excel_dashboard(
             ["Fuente", resumen_dbisam["fuente"]],
             ["Alcance", resumen_dbisam["corte"]],
         ]
-        return _crear_excel(
-            nombre_archivo,
-            "Indicadores del inventario",
-            "Valores del resumen de la copia DBISAM mostrado en el Dashboard.",
-            ["Indicador", "Valor"],
-            filas,
-            [38, 54],
-        )
+        encabezados_detalle = [
+            "Código",
+            "Producto",
+            "Marca",
+            "Categoría",
+            "Existencia registrada",
+        ]
+
+        def detalle_por_stock(condicion, clave_orden):
+            productos = (
+                producto
+                for producto in reporte["productos"]
+                if producto["stock"] is not None
+                and condicion(producto["stock"])
+            )
+            return [
+                [
+                    producto["codigo"],
+                    producto["nombre"],
+                    producto.get("marca", ""),
+                    producto.get("categoria", ""),
+                    producto["stock"],
+                ]
+                for producto in sorted(
+                    productos,
+                    key=lambda producto: (
+                        clave_orden(producto["stock"]),
+                        producto["nombre"].casefold(),
+                        producto["codigo"],
+                    ),
+                )
+            ]
+
+        hojas = [
+            DatosHojaExcel(
+                nombre="Resumen",
+                titulo="Indicadores del inventario",
+                subtitulo=(
+                    "Valores del resumen de la copia DBISAM mostrado en el Dashboard."
+                ),
+                encabezados=["Indicador", "Valor"],
+                filas=filas_resumen,
+                anchos=[38, 54],
+            ),
+            DatosHojaExcel(
+                nombre="Stock positivo",
+                titulo="Productos con stock positivo",
+                subtitulo=(
+                    "Referencias con existencia registrada mayor que cero. "
+                    "Misma fuente y filtros que la hoja Resumen."
+                ),
+                encabezados=encabezados_detalle,
+                filas=detalle_por_stock(
+                    lambda stock: stock > 0,
+                    lambda stock: -stock,
+                ),
+                anchos=[22, 48, 28, 30, 24],
+                formatos={5: "#,##0.##"},
+            ),
+            DatosHojaExcel(
+                nombre="Agotados",
+                titulo="Productos agotados",
+                subtitulo=(
+                    "Referencias con existencia registrada igual a cero. "
+                    "Misma fuente y filtros que la hoja Resumen; una fila "
+                    "faltante en SinvDep no se interpreta como cero."
+                ),
+                encabezados=encabezados_detalle,
+                filas=detalle_por_stock(
+                    lambda stock: stock == 0,
+                    lambda stock: stock,
+                ),
+                anchos=[22, 48, 28, 30, 24],
+                formatos={5: "#,##0.##"},
+            ),
+            DatosHojaExcel(
+                nombre="Stock negativo",
+                titulo="Productos con stock negativo",
+                subtitulo=(
+                    "Referencias con existencia registrada menor que cero. "
+                    "Misma fuente y filtros que la hoja Resumen."
+                ),
+                encabezados=encabezados_detalle,
+                filas=detalle_por_stock(
+                    lambda stock: stock < 0,
+                    lambda stock: stock,
+                ),
+                anchos=[22, 48, 28, 30, 24],
+                formatos={5: "#,##0.##"},
+            ),
+        ]
+        return _crear_excel_multihoja(nombre_archivo, hojas)
 
     if seccion == "productos":
         productos = sorted(

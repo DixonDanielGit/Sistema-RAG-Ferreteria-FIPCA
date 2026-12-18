@@ -115,9 +115,16 @@ def test_reporte_dashboard_exporta_indicadores_del_inventario(monkeypatch):
     _preparar_dashboard(monkeypatch)
 
     archivo = reportes_excel.generar_excel_dashboard("inventario")
-    hoja = _abrir(archivo)
+    libro = load_workbook(BytesIO(archivo.contenido), data_only=False)
+    hoja = libro["Resumen"]
 
-    assert archivo.filas == 7
+    assert libro.sheetnames == [
+        "Resumen",
+        "Stock positivo",
+        "Agotados",
+        "Stock negativo",
+    ]
+    assert archivo.filas == 9
     assert list(hoja.values)[4:] == [
         ("Con stock positivo", 1),
         ("Agotados", 1),
@@ -127,6 +134,184 @@ def test_reporte_dashboard_exporta_indicadores_del_inventario(monkeypatch):
         ("Fuente", "Copia DBISAM · solo lectura"),
         ("Alcance", "SinvDep"),
     ]
+
+
+def test_reporte_dashboard_conserva_formato_de_la_hoja_resumen(monkeypatch):
+    _preparar_dashboard(monkeypatch)
+
+    archivo = reportes_excel.generar_excel_dashboard("inventario")
+    libro = load_workbook(BytesIO(archivo.contenido), data_only=False)
+    hoja = libro["Resumen"]
+
+    assert hoja["A1"].value == "Indicadores del inventario"
+    assert hoja["A2"].value == (
+        "Valores del resumen de la copia DBISAM mostrado en el Dashboard."
+    )
+    assert [hoja.cell(4, columna).value for columna in (1, 2)] == [
+        "Indicador",
+        "Valor",
+    ]
+    assert hoja.freeze_panes == "A5"
+    assert hoja.auto_filter.ref == "A4:B11"
+    assert hoja.column_dimensions["A"].width == 38
+    assert hoja.column_dimensions["B"].width == 54
+
+
+def test_reporte_dashboard_agrega_hojas_de_detalle_por_estado(monkeypatch):
+    _preparar_dashboard(monkeypatch)
+
+    archivo = reportes_excel.generar_excel_dashboard("inventario")
+    libro = load_workbook(BytesIO(archivo.contenido), data_only=False)
+    encabezados = [
+        "Código",
+        "Producto",
+        "Marca",
+        "Categoría",
+        "Existencia registrada",
+    ]
+
+    for nombre in ("Stock positivo", "Agotados", "Stock negativo"):
+        hoja = libro[nombre]
+        assert list(hoja.values)[3] == tuple(encabezados)
+
+    positivo = libro["Stock positivo"]
+    assert positivo.auto_filter.ref == "A4:E5"
+    assert list(positivo.values)[4] == (
+        "A-1",
+        "Tornillo",
+        "Marca",
+        "Ferretería",
+        4.5,
+    )
+    assert positivo["E5"].number_format == "#,##0.##"
+
+    agotados = libro["Agotados"]
+    assert agotados.auto_filter.ref == "A4:E5"
+    assert list(agotados.values)[4] == (
+        "C-3",
+        "Tuerca",
+        "Otra marca",
+        None,
+        0,
+    )
+    assert agotados["E5"].number_format == "#,##0.##"
+
+    negativo = libro["Stock negativo"]
+    assert negativo.auto_filter.ref == "A4:E4"
+    assert list(negativo.values)[4:] == []
+
+
+def test_reporte_dashboard_ordena_detalle_y_excluye_sin_fila(monkeypatch):
+    _preparar_dashboard(monkeypatch)
+    monkeypatch.setattr(
+        reportes_excel.chat_dbisam,
+        "obtener_reporte_dashboard",
+        lambda: {
+            "resumen": {
+                "productos_catalogo": 10,
+                "productos_con_existencia": 9,
+                "productos_sin_fila_existencia": 1,
+                "productos_con_existencia_positiva": 4,
+                "productos_agotados": 2,
+                "productos_con_existencia_negativa": 3,
+                "unidades_registradas": 1.0,
+                "unidades_positivas_registradas": 11.0,
+                "existencias_por_categoria": [],
+                "deposito": "01",
+                "fuente": "Copia DBISAM · solo lectura",
+                "corte": "SinvDep",
+            },
+            "productos": [
+                {
+                    "codigo": "P-Z",
+                    "nombre": "Zapato",
+                    "marca": "M",
+                    "stock": 2,
+                    "categoria": "C",
+                },
+                {
+                    "codigo": "P-T",
+                    "nombre": "Tornillo",
+                    "marca": "M",
+                    "stock": 2,
+                    "categoria": "C",
+                },
+                {
+                    "codigo": "P-A",
+                    "nombre": "Alambre",
+                    "marca": "M",
+                    "stock": 2,
+                    "categoria": "C",
+                },
+                {
+                    "codigo": "P-C",
+                    "nombre": "Cemento",
+                    "marca": "M",
+                    "stock": 5,
+                    "categoria": "C",
+                },
+                {
+                    "codigo": "N-Z",
+                    "nombre": "Zinc",
+                    "marca": "M",
+                    "stock": -2,
+                    "categoria": "C",
+                },
+                {
+                    "codigo": "N-A",
+                    "nombre": "Arena",
+                    "marca": "M",
+                    "stock": -2,
+                    "categoria": "C",
+                },
+                {
+                    "codigo": "N-P",
+                    "nombre": "Piedra",
+                    "marca": "M",
+                    "stock": -5,
+                    "categoria": "C",
+                },
+                {
+                    "codigo": "Z-Y",
+                    "nombre": "Yeso",
+                    "marca": "M",
+                    "stock": 0,
+                    "categoria": "C",
+                },
+                {
+                    "codigo": "Z-A",
+                    "nombre": "Acero",
+                    "marca": "M",
+                    "stock": 0,
+                    "categoria": "C",
+                },
+                {
+                    "codigo": "S-1",
+                    "nombre": "Sin fila",
+                    "marca": "M",
+                    "stock": None,
+                    "categoria": "C",
+                },
+            ],
+        },
+    )
+
+    archivo = reportes_excel.generar_excel_dashboard("inventario")
+    libro = load_workbook(BytesIO(archivo.contenido), data_only=False)
+
+    def codigos(nombre):
+        return [
+            fila[0]
+            for fila in list(libro[nombre].values)[4:]
+        ]
+
+    assert codigos("Stock positivo") == ["P-C", "P-A", "P-T", "P-Z"]
+    assert codigos("Agotados") == ["Z-A", "Z-Y"]
+    assert codigos("Stock negativo") == ["N-P", "N-A", "N-Z"]
+    assert len(codigos("Stock positivo")) == 4
+    assert len(codigos("Agotados")) == 2
+    assert len(codigos("Stock negativo")) == 3
+    assert archivo.filas == 7 + 4 + 2 + 3
 
 
 def test_reporte_dashboard_exporta_todas_las_categorias(monkeypatch):

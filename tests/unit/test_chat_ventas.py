@@ -793,12 +793,46 @@ def test_modo_estandar_no_ejecuta_auditoria_cambiaria(
         ("¿Cuánto stock queda del A-1?", False),
         ("Top 10 productos más vendidos", False),
         ("¿Cuántas unidades se vendieron hoy?", False),
+        ("¿Qué productos no se han vendido en 90 días?", False),
     ),
 )
 def test_separa_detalle_financiero_de_consultas_operativas(
     pregunta, es_administrativa
 ):
     assert chat_dbisam.es_pregunta_administrativa(pregunta) is es_administrativa
+
+
+@pytest.mark.parametrize(
+    "pregunta",
+    (
+        "¿Qué productos no se han vendido en 90 días?",
+        "¿Qué productos no se vendieron en 90 días?",
+        "¿Qué productos no tienen ventas?",
+        "¿Cuáles productos no tuvieron ventas este mes?",
+        "¿Qué productos no han vendido nada en el último mes?",
+        "Lista de productos no vendidos en 30 días",
+        "Productos sin ventas en 30 días",
+        "Productos sin movimiento en el mes",
+        "¿Qué productos no registran ventas?",
+    ),
+)
+def test_productos_sin_ventas_se_responde_en_modo_estandar(
+    monkeypatch, datos_chat_dbisam, pregunta
+):
+    datos = _datos_ventas()
+    datos["productos"] = [
+        {"codigo": "A-1", "nombre": "Martillo", "unidades_netas": 0.0},
+        {"codigo": "B-2", "nombre": "Taladro", "unidades_netas": -1.0},
+    ]
+    llamada = _preparar_consulta(monkeypatch, datos)
+
+    assert chat_dbisam.es_pregunta_administrativa(pregunta) is False
+    respuesta = chat_dbisam.responder(pregunta)
+
+    assert respuesta["intencion"] == "productos_sin_ventas_periodo"
+    assert "productos sin ventas positivas" in respuesta["respuesta"]
+    assert "Martillo (A-1)" in respuesta["respuesta"]
+    assert llamada["incluir_productos"] is True
 
 
 def test_responde_unidades_del_producto_en_el_mes_actual(

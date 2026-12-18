@@ -6,6 +6,19 @@ import pytest
 from app.services import chat_dbisam
 
 
+@pytest.fixture(autouse=True)
+def fuentes_dbisam_en_unitarias(monkeypatch):
+    """Aisla las pruebas unitarias del valor de FUENTE_* en .env."""
+    from app.services import estadisticas_ventas
+
+    ajustes = SimpleNamespace(
+        fuente_catalogo="dbisam",
+        fuente_ventas="dbisam",
+    )
+    monkeypatch.setattr(chat_dbisam, "get_settings", lambda: ajustes)
+    monkeypatch.setattr(estadisticas_ventas, "get_settings", lambda: ajustes)
+
+
 @pytest.fixture
 def datos_chat_dbisam(monkeypatch, tmp_path):
     tablas = {
