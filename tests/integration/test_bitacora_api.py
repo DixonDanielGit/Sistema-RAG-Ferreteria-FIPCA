@@ -50,10 +50,9 @@ class TestPermisos:
         assert respuesta.status_code == 200
         eventos = respuesta.json()
         assert isinstance(eventos, list)
-        assert all("login exitoso" not in evento["accion"] for evento in eventos)
-        assert [evento["accion"] for evento in eventos] == [
-            "alta de producto de prueba"
-        ]
+        acciones = [evento["accion"] for evento in eventos]
+        assert "alta de producto de prueba" in acciones
+        assert all("consulta de permisos del sistema" not in a for a in acciones)
         assert {"id_bitacora", "fecha", "hora", "accion"} <= set(eventos[0])
 
     def test_rol_sin_capacidad_recibe_403(self, cliente, crear_cuenta, token_de):

@@ -39,6 +39,7 @@ Uso:
     ./venv/Scripts/python.exe scripts/aplicar_migracion.py 34_0
     ./venv/Scripts/python.exe scripts/aplicar_migracion.py 35_0
     ./venv/Scripts/python.exe scripts/aplicar_migracion.py 36_0
+    ./venv/Scripts/python.exe scripts/aplicar_migracion.py 37_0
 """
 
 from __future__ import annotations
@@ -92,6 +93,7 @@ MIGRACIONES = {
     "34_0": ("database_url_rag", "ferreteria_rag"),
     "35_0": ("database_url_rag", "ferreteria_rag"),
     "36_0": ("database_url_rag", "ferreteria_rag"),
+    "37_0": ("database_url_usuarios", "ferreteria_usuarios"),
 }
 
 

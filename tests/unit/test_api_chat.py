@@ -18,8 +18,22 @@ def _cliente(usuario=None):
         "id": 17,
         "usuario": "ventas",
         "rol": "ventas",
+        "permisos": [chat_api.PERMISO_CHAT],
     }
     return TestClient(aplicacion)
+
+
+def test_consulta_dbisam_exige_permiso_chat():
+    respuesta = _cliente(
+        usuario={
+            "id": 17,
+            "usuario": "ventas",
+            "rol": "ventas",
+            "permisos": [],
+        }
+    ).get("/api/v1/chat/conversaciones")
+
+    assert respuesta.status_code == 403
 
 
 def test_consulta_dbisam_responde_y_persiste_los_dos_mensajes(monkeypatch):

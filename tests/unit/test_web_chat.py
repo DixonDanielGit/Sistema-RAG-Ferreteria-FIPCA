@@ -33,7 +33,7 @@ def _usuario():
         "rol": "ventas",
         "nombre": "Ada",
         "apellido": "Lovelace",
-        "permisos": [],
+        "permisos": ["chat:consultar"],
         "debe_cambiar_clave": False,
     }
 
@@ -45,6 +45,17 @@ def test_chat_sin_sesion_redirige_al_login(monkeypatch):
 
     assert respuesta.status_code == 303
     assert respuesta.headers["location"] == "/login"
+
+
+def test_chat_sin_permiso_redirige_al_dashboard(monkeypatch):
+    usuario = _usuario()
+    usuario["permisos"] = []
+    monkeypatch.setattr(web, "_sesion", lambda _request: usuario)
+
+    respuesta = web.chat(_peticion())
+
+    assert respuesta.status_code == 303
+    assert respuesta.headers["location"] == "/dashboard"
 
 
 def test_chat_muestra_origen_dbisam_y_sugerencias_de_la_copia(

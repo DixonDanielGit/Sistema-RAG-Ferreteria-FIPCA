@@ -49,6 +49,14 @@ CAPACIDADES: tuple[dict[str, str | int], ...] = (
         ),
         "orden": 70,
     },
+    {
+        "clave": "chat:consultar",
+        "nombre": "Consultar chatbot",
+        "descripcion": (
+            "Usar el asistente de chat comercial para consultar catalogo, ventas e inventario."
+        ),
+        "orden": 80,
+    },
 )
 
 CLAVES_CAPACIDADES = frozenset(str(item["clave"]) for item in CAPACIDADES)

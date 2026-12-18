@@ -37,6 +37,8 @@ _FILTRO_EVENTOS_VISIBLES = """
     OR b.accion ILIKE 'usuario %% desactivado'
     OR b.accion ILIKE 'Se le preguntó al chatbot %%'
     OR b.accion ILIKE '%%sincronizacion DBISAM%%'
+    OR b.accion ILIKE 'login exitoso%%'
+    OR b.accion ILIKE 'cierre de todas las sesiones%%'
 )
 """
 

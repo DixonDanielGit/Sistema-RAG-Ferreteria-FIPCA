@@ -4,7 +4,11 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 
-from app.api.deps import puede_acceder_administrativa, usuario_actual
+from app.api.deps import (
+    puede_acceder_administrativa,
+    requiere_permiso,
+    usuario_actual,
+)
 from app.core.logging import registrar_evento
 from app.models import chat as chat_model
 from app.services import chat_dbisam, chat_exportaciones
@@ -22,6 +26,7 @@ from app.schemas.chat_schema import (
 )
 
 router = APIRouter(prefix="/chat", tags=["Conversaciones"])
+PERMISO_CHAT = "chat:consultar"
 
 
 def _validar_consulta_administrativa(
@@ -49,7 +54,7 @@ def _validar_consulta_administrativa(
 def descargar_exportacion_excel(
     datos: ConsultaChat,
     request: Request,
-    usuario: dict[str, Any] = Depends(usuario_actual),
+    usuario: dict[str, Any] = Depends(requiere_permiso(PERMISO_CHAT)),
 ) -> Response:
     es_pregunta_administrativa = _validar_consulta_administrativa(
         datos, usuario, descarga=True
@@ -110,7 +115,7 @@ def descargar_exportacion_excel(
 @router.get("/conversaciones", response_model=RespuestaConversaciones)
 def listar_conversaciones(
     request: Request,
-    usuario: dict[str, Any] = Depends(usuario_actual),
+    usuario: dict[str, Any] = Depends(requiere_permiso(PERMISO_CHAT)),
 ) -> RespuestaConversaciones:
     conversaciones = chat_model.listar(usuario["id"])
     registrar_evento(
@@ -126,7 +131,7 @@ def listar_conversaciones(
 def eliminar_conversaciones(
     datos: EliminarConversaciones,
     request: Request,
-    usuario: dict[str, Any] = Depends(usuario_actual),
+    usuario: dict[str, Any] = Depends(requiere_permiso(PERMISO_CHAT)),
 ) -> None:
     try:
         eliminadas = chat_model.eliminar_varias(usuario["id"], datos.ids)
@@ -153,7 +158,7 @@ def eliminar_conversaciones(
 def crear_conversacion(
     datos: CrearConversacion,
     request: Request,
-    usuario: dict[str, Any] = Depends(usuario_actual),
+    usuario: dict[str, Any] = Depends(requiere_permiso(PERMISO_CHAT)),
 ) -> Conversacion:
     try:
         creada = chat_model.crear(usuario["id"], datos.titulo)
@@ -172,7 +177,7 @@ def crear_conversacion(
 def obtener_conversacion(
     id_conversacion: int,
     request: Request,
-    usuario: dict[str, Any] = Depends(usuario_actual),
+    usuario: dict[str, Any] = Depends(requiere_permiso(PERMISO_CHAT)),
 ) -> DetalleConversacion:
     if id_conversacion < 1:
         raise HTTPException(status_code=400, detail="La conversacion no es valida")
@@ -212,7 +217,7 @@ def agregar_mensaje(
     id_conversacion: int,
     datos: CrearMensaje,
     request: Request,
-    usuario: dict[str, Any] = Depends(usuario_actual),
+    usuario: dict[str, Any] = Depends(requiere_permiso(PERMISO_CHAT)),
 ) -> Mensaje:
     if id_conversacion < 1:
         raise HTTPException(status_code=400, detail="La conversacion no es valida")
@@ -241,7 +246,7 @@ def eliminar_mensajes_seleccionados(
     id_conversacion: int,
     datos: EliminarMensajesSeleccionados,
     request: Request,
-    usuario: dict[str, Any] = Depends(usuario_actual),
+    usuario: dict[str, Any] = Depends(requiere_permiso(PERMISO_CHAT)),
 ) -> None:
     if id_conversacion < 1:
         raise HTTPException(status_code=400, detail="La conversacion no es valida")
@@ -272,7 +277,7 @@ def eliminar_mensaje(
     id_conversacion: int,
     id_mensaje: int,
     request: Request,
-    usuario: dict[str, Any] = Depends(usuario_actual),
+    usuario: dict[str, Any] = Depends(requiere_permiso(PERMISO_CHAT)),
 ) -> None:
     if id_conversacion < 1 or id_mensaje < 1:
         raise HTTPException(status_code=400, detail="El mensaje no es valido")
@@ -303,7 +308,7 @@ def eliminar_mensaje(
 def vaciar_mensajes_conversacion(
     id_conversacion: int,
     request: Request,
-    usuario: dict[str, Any] = Depends(usuario_actual),
+    usuario: dict[str, Any] = Depends(requiere_permiso(PERMISO_CHAT)),
 ) -> None:
     if id_conversacion < 1:
         raise HTTPException(status_code=400, detail="La conversacion no es valida")
@@ -329,7 +334,7 @@ def consultar_chat(
     id_conversacion: int,
     datos: ConsultaChat,
     request: Request,
-    usuario: dict[str, Any] = Depends(usuario_actual),
+    usuario: dict[str, Any] = Depends(requiere_permiso(PERMISO_CHAT)),
 ) -> RespuestaConsultaChat:
     if id_conversacion < 1:
         raise HTTPException(status_code=400, detail="La conversacion no es valida")
@@ -422,7 +427,7 @@ def consultar_chat(
 def eliminar_conversacion(
     id_conversacion: int,
     request: Request,
-    usuario: dict[str, Any] = Depends(usuario_actual),
+    usuario: dict[str, Any] = Depends(requiere_permiso(PERMISO_CHAT)),
 ) -> None:
     if id_conversacion < 1:
         raise HTTPException(status_code=400, detail="La conversacion no es valida")

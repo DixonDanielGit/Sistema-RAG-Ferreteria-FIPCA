@@ -890,7 +890,8 @@ INSERT INTO permiso (clave, nombre, descripcion, orden) VALUES
     ('configuracion:diagnostico', 'Consultar diagnostico', 'Consultar estado de bases de datos y limites tecnicos.', 40),
     ('bitacora:consultar', 'Consultar bitacora', 'Consultar el historial de auditoria del sistema.', 50),
     ('consultar_historial_busquedas_global', 'Consultar historial global de busquedas', 'Consultar las busquedas realizadas por cualquier cuenta del sistema.', 60),
-    ('estadisticas:ventas:consultar', 'Consultar estadisticas de ventas', 'Consultar totales, tendencias y rankings del historial de ventas.', 70)
+    ('estadisticas:ventas:consultar', 'Consultar estadisticas de ventas', 'Consultar totales, tendencias y rankings del historial de ventas.', 70),
+    ('chat:consultar', 'Consultar chatbot', 'Usar el asistente de chat comercial para consultar catalogo, ventas e inventario.', 80)
 ON CONFLICT (clave) DO UPDATE SET
     nombre = EXCLUDED.nombre,
     descripcion = EXCLUDED.descripcion,

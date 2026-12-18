@@ -27,9 +27,11 @@
     <a class="fipca-nav__enlace" href="/search"
        data-tour="nav-buscador"
        {% if activo == 'search' %}aria-current="page"{% endif %}>Buscador</a>
+    {% if usuario and 'chat:consultar' in usuario.permisos %}
     <a class="fipca-nav__enlace" href="/chat"
        data-tour="nav-chat"
        {% if activo == 'chat' %}aria-current="page"{% endif %}>Chatbot</a>
+    {% endif %}
     <a class="fipca-nav__enlace" href="/configuracion"
        data-tour="nav-configuracion"
        {% if activo == 'configuracion' %}aria-current="page"{% endif %}>Configuración</a>

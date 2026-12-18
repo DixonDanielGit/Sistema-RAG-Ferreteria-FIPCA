@@ -219,6 +219,8 @@ def chat(request: Request) -> HTMLResponse:
     cambio = _redirigir_por_cambio_obligatorio(usuario)
     if cambio is not None:
         return cambio
+    if "chat:consultar" not in usuario.get("permisos", []):
+        return _redirigir("/dashboard")
     contexto_chat: dict[str, Any] = {
         "dbisam_disponible": False,
         "chat_fuente": chat_dbisam.ETIQUETA_FUENTE,
