@@ -106,3 +106,13 @@ def test_sensa_color_en_dos_palabras_encuentra_plast_sensac():
     assert det is not None
     assert det.clave == "ultima_compra_producto"
     assert [p["codigo"] for p in det.productos] == ["PLSW-41"]
+
+
+def test_quien_nos_vende_no_incluye_nos_como_termino():
+    productos = _PRODUCTOS_PRUEBA + [
+        {"codigo": "CT-I", "nombre": "CEMENTO GRIS SACO 42,5KG", "categoria": "FERRETERIA", "marca": "", "stock": 10.0, "precio_usd": 8.0, "precio_bs": 8800.0},
+    ]
+    det = chat_intents.detectar("¿Quién nos vende Cemento gris?", productos)
+    assert det is not None
+    assert det.clave == "proveedor_producto"
+    assert [p["codigo"] for p in det.productos] == ["CT-I"]

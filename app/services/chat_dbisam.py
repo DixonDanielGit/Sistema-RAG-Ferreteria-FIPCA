@@ -3675,7 +3675,15 @@ def responder(
             deteccion.clave == "producto_segundo_mas_vendido"
             or (
                 deteccion.clave
-                in {"precio_producto", "stock_producto", "proveedor_producto"}
+                in {
+                    "precio_producto",
+                    "stock_producto",
+                    "proveedor_producto",
+                    "ultima_compra_producto",
+                    "ventas_producto_periodo",
+                    "ventas_producto_mes",
+                    "ventas_producto_hoy",
+                }
                 and deteccion.producto is None
                 and not deteccion.productos
                 and deteccion.filtro_producto is None

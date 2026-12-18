@@ -744,6 +744,8 @@ def _normalizar_con_tolerancia(
 _PALABRAS_RUIDO_BUSQUEDA = frozenset(
     {
         "a",
+        "nos",
+        "les",
         "sido",
         "cantidad",
         "compre",
@@ -1008,7 +1010,7 @@ _GRUPOS_SINONIMOS: tuple[frozenset[str], ...] = (
     frozenset({"martillo", "martillos", "mazo", "mazos"}),
     frozenset({"guante", "guantes"}),
     frozenset({"manguera", "mangueras"}),
-    frozenset({"llave", "llaves", "valvula", "valvulas"}),
+    frozenset({"llave", "llaves", "valvula", "valvulas", "grifo", "grifos", "chorro"}),
     frozenset({"brocha", "brochas", "pincel", "pinceles"}),
     frozenset({"escalera", "escaleras"}),
     frozenset({"disco", "discos"}),
@@ -1020,6 +1022,10 @@ _GRUPOS_SINONIMOS: tuple[frozenset[str], ...] = (
     frozenset({"tuerca", "tuercas"}),
     frozenset({"alambre", "alambres"}),
     frozenset({"lamina", "laminas"}),
+    frozenset({"teipe", "teipes", "cinta", "cintas"}),
+    frozenset({"silicon", "silicona"}),
+    frozenset({"esmeril", "esmeriles", "esmeriladora", "pulidora", "pulidoras"}),
+    frozenset({"cerradura", "cerraduras", "chapa", "chapas"}),
 )
 
 _MAPA_SINONIMOS: dict[str, frozenset[str]] = {
@@ -1112,6 +1118,7 @@ def _token_coincide_vocabulario(
 
 _FRASES_CATALOGO = (
     (re.compile(r"\bsensa\s+color\b"), "sensacolor"),
+    (re.compile(r"\bcinta\s+aislante\b"), "teipe"),
 )
 
 
@@ -1157,12 +1164,15 @@ def buscar_productos_confiables(
         )
 
     primarios, secundarios = extraer_terminos_producto(pregunta)
-    if not primarios and not secundarios:
-        return []
-    obligatorios = primarios if primarios else secundarios
-    variantes_obligatorias = [(t, _variantes_termino(t)) for t in obligatorios]
     medidas = _extraer_medidas_exactas(pregunta)
-    terminos_consulta = set(obligatorios) | set(secundarios)
+    medidas_set = set(medidas)
+    primarios_filtrados = tuple(t for t in primarios if t not in medidas_set)
+    secundarios_filtrados = tuple(t for t in secundarios if t not in medidas_set)
+    if not primarios_filtrados and not secundarios_filtrados and not medidas:
+        return []
+    obligatorios = primarios_filtrados if primarios_filtrados else secundarios_filtrados
+    variantes_obligatorias = [(t, _variantes_termino(t)) for t in obligatorios]
+    terminos_consulta = set(obligatorios) | set(secundarios_filtrados)
 
     coincidencias: list[dict[str, Any]] = []
     exactas_sin_edicion: list[dict[str, Any]] = []
@@ -1502,11 +1512,13 @@ def _buscar_productos_por_terminos(
     *,
     pregunta: str = "",
 ) -> tuple[dict[str, Any], ...]:
-    formas_terminos = [
-        (termino, _variantes_termino(termino)) for termino in terminos
-    ]
     medidas = _extraer_medidas_exactas(pregunta) if pregunta else ()
-    terminos_set = set(terminos)
+    medidas_set = set(medidas)
+    terminos_filtrados = tuple(t for t in terminos if t not in medidas_set)
+    formas_terminos = [
+        (termino, _variantes_termino(termino)) for termino in terminos_filtrados
+    ]
+    terminos_set = set(terminos_filtrados)
 
     coincidencias = []
     for producto in productos:
@@ -1842,7 +1854,9 @@ def detectar(
 
     if _coincide(
         consulta,
-        r"\b(cuanto.*compr\w*|ultima compra|compras? del?\b|compras? este|compras? mes|compras? ayer|compras? semana)\b",
+        r"\b(cuant[oa]s?.*compr\w*|ultima compra|compras? del?\b|compras? este|"
+        r"compras? mes|compras? ayer|compras? semana|que compras|que se compro|"
+        r"cuanto gastamos en compras?)\b",
     ):
         return DeteccionIntent(
             "compras_periodo", terminos_corregidos=corregidos
@@ -1858,7 +1872,8 @@ def detectar(
 
     if _coincide(
         consulta,
-        r"\b(proveedor|proveedores|a que proveedor|que productos compramos a)\b",
+        r"\b(proveedor|proveedores|a que proveedor|que productos compramos a|"
+        r"quien nos vende|que proveedor vende)\b",
     ):
         primarios, _ = extraer_terminos_producto(pregunta)
         coincidencias = buscar_productos_confiables(pregunta, productos)
@@ -1985,7 +2000,8 @@ def detectar(
     # Categorías y marcas explícitas.
     if _coincide(
         consulta,
-        r"\b(cuantas categorias|que categorias|lista las categorias|cuales categorias)\b",
+        r"\b(cuantas categorias|que categorias|lista las categorias|cuales categorias|"
+        r"cuantos departamentos|que departamentos|lista los departamentos|cuales departamentos)\b",
     ):
         return DeteccionIntent(
             "listar_categorias", terminos_corregidos=corregidos
