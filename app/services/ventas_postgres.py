@@ -17,6 +17,7 @@ from app.services.ventas_precios import (
 )
 
 TIPO_OPERACION_VENTA = 11
+TIPO_OPERACION_DEVOLUCION = 12
 TIPO_OPERACION_COMPRA = 6
 ESTADO_VIGENTE = 1
 FUENTE_POSTGRES = "PostgreSQL · espejo DBISAM"
@@ -96,7 +97,7 @@ def obtener_estadisticas(
         WITH ventas_vigentes AS (
             SELECT v.id_operacion, v.tipo, v.total_neto, v.fecha_operacion
               FROM dbisam_venta v
-             WHERE v.tipo = 11
+             WHERE v.tipo IN (11, 12)
                AND v.estado = 1
                AND v.visible
                AND v.presente_origen
@@ -114,7 +115,7 @@ def obtener_estadisticas(
                      FROM dbisam_anulacion a
                     WHERE a.documento = v.documento
                       AND a.documento <> ''
-                      AND a.tipo = 11
+                      AND a.tipo = v.tipo
                       AND a.fecha_emision = v.fecha_emision
                       AND a.presente_origen
                )
@@ -125,14 +126,14 @@ def obtener_estadisticas(
               JOIN ventas_vigentes v
                 ON v.id_operacion = l.id_operacion
                AND v.tipo = l.tipo_operacion
-             WHERE l.tipo_operacion = 11
+             WHERE l.tipo_operacion IN (11, 12)
                AND l.estado = 1
                AND l.presente_origen
              GROUP BY l.id_operacion, l.tipo_operacion
         )
-        SELECT COUNT(*) AS ventas_validas,
-               COALESCE(SUM(v.total_neto), 0) AS total_neto,
-               COALESCE(SUM(u.unidades), 0) AS unidades_netas
+        SELECT COUNT(*) FILTER (WHERE v.tipo = 11) AS ventas_validas,
+               COALESCE(SUM(CASE WHEN v.tipo = 12 THEN -v.total_neto ELSE v.total_neto END), 0) AS total_neto,
+               COALESCE(SUM(CASE WHEN v.tipo = 12 THEN -u.unidades ELSE u.unidades END), 0) AS unidades_netas
           FROM ventas_vigentes v
           LEFT JOIN unidades u
             ON u.id_operacion = v.id_operacion
@@ -152,7 +153,7 @@ def obtener_estadisticas(
         WITH ventas_vigentes AS (
             SELECT v.id_operacion, v.tipo, v.total_neto, v.fecha_operacion
               FROM dbisam_venta v
-             WHERE v.tipo = 11
+             WHERE v.tipo IN (11, 12)
                AND v.estado = 1
                AND v.visible
                AND v.presente_origen
@@ -168,24 +169,26 @@ def obtener_estadisticas(
                    SELECT 1 FROM dbisam_anulacion a
                     WHERE a.documento = v.documento
                       AND a.documento <> ''
-                      AND a.tipo = 11
+                      AND a.tipo = v.tipo
                       AND a.fecha_emision = v.fecha_emision
                       AND a.presente_origen
                )
         ),
         unidades_dia AS (
-            SELECT v.fecha_operacion, SUM(l.cantidad) AS unidades
+            SELECT v.fecha_operacion,
+                   SUM(CASE WHEN l.tipo_operacion = 12 THEN -l.cantidad ELSE l.cantidad END) AS unidades
               FROM dbisam_venta_linea l
               JOIN ventas_vigentes v
                 ON v.id_operacion = l.id_operacion
                AND v.tipo = l.tipo_operacion
-             WHERE l.tipo_operacion = 11
+             WHERE l.tipo_operacion IN (11, 12)
                AND l.estado = 1
                AND l.presente_origen
              GROUP BY v.fecha_operacion
         ),
         ventas_dia AS (
-            SELECT fecha_operacion, SUM(total_neto) AS total_neto
+            SELECT fecha_operacion,
+                   SUM(CASE WHEN tipo = 12 THEN -total_neto ELSE total_neto END) AS total_neto
               FROM ventas_vigentes
              GROUP BY fecha_operacion
         )
@@ -574,9 +577,9 @@ def obtener_resumen_ventas_avanzado(desde: date, hasta: date) -> dict[str, Any]:
 
     filas = consultar_todos(
         """
-        SELECT v.id_operacion, v.documento, v.total_neto, v.fecha_operacion
+        SELECT v.id_operacion, v.tipo, v.documento, v.total_neto, v.fecha_operacion
           FROM dbisam_venta v
-         WHERE v.tipo = 11
+         WHERE v.tipo IN (11, 12)
            AND v.estado = 1
            AND v.visible
            AND v.presente_origen
@@ -609,9 +612,17 @@ def obtener_resumen_ventas_avanzado(desde: date, hasta: date) -> dict[str, Any]:
             "total_neto": round(float(f["total_neto"] or 0), 2),
         }
         for f in filas
+        if int(f["tipo"]) == 11
     ]
+    total_devoluciones = sum(
+        float(f["total_neto"] or 0)
+        for f in filas
+        if int(f["tipo"]) == 12
+    )
     dias_con_ventas = {v["fecha"] for v in ventas_rango}
-    total_periodo = round(sum(v["total_neto"] for v in ventas_rango), 2)
+    total_periodo = round(
+        sum(v["total_neto"] for v in ventas_rango) - total_devoluciones, 2
+    )
     cantidad_ventas = len(ventas_rango)
     dias_rango = (hasta - desde).days + 1
     venta_mas_alta = (

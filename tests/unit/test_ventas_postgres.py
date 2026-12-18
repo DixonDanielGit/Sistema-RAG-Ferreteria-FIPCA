@@ -169,3 +169,44 @@ def test_upsert_operacion_lineas_soporta_compras(monkeypatch):
     assert escritas == 2
     assert any("INSERT INTO dbisam_compra_linea" in q for q in sqls)
     assert any("UPDATE dbisam_compra_linea" in q for q in sqls)
+
+
+def test_estadisticas_y_resumen_avanzado_restan_devoluciones_tipo_12(monkeypatch):
+    sqls: list[str] = []
+
+    def fake_uno(sql, *_args, **_kwargs):
+        sqls.append(sql)
+        if "ventas_validas" in sql:
+            return {
+                "ventas_validas": 139,
+                "total_neto": 2619067.66,
+                "unidades_netas": 1092.75,
+            }
+        if "dbisam_sync_estado" in sql:
+            return {"ultimo_resultado": "ok", "ultima_carga": None}
+        return {
+            "cantidad": 0,
+            "fecha_operacion": date(2026, 12, 17),
+            "documento": "F-1",
+            "total_neto": 100.0,
+        }
+
+    def fake_todos(sql, *_args, **_kwargs):
+        sqls.append(sql)
+        if "SELECT v.id_operacion, v.tipo, v.documento" in sql:
+            return [
+                {"id_operacion": 1, "tipo": 11, "documento": "F-1", "fecha_operacion": date(2026, 12, 17), "total_neto": 2961418.46},
+                {"id_operacion": 2, "tipo": 12, "documento": "NC-1", "fecha_operacion": date(2026, 12, 17), "total_neto": 342350.80},
+            ]
+        return []
+
+    monkeypatch.setattr(ventas_postgres, "consultar_uno", fake_uno)
+    monkeypatch.setattr(ventas_postgres, "consultar_todos", fake_todos)
+
+    est = ventas_postgres.obtener_estadisticas(date(2026, 12, 17), date(2026, 12, 17))
+    assert est["resumen"]["total_neto"] == 2619067.66
+    assert any("CASE WHEN v.tipo = 12 THEN -v.total_neto" in q for q in sqls)
+
+    avanzado = ventas_postgres.obtener_resumen_ventas_avanzado(date(2026, 12, 17), date(2026, 12, 17))
+    assert avanzado["total_neto"] == 2619067.66
+    assert avanzado["ventas_validas"] == 1
