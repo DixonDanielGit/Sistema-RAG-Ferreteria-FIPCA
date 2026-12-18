@@ -1055,7 +1055,7 @@ def _producto_cumple_medidas(producto: dict[str, Any], medidas: tuple[str, ...])
     limpio = "".join(c for c in sin_acentos if not unicodedata.combining(c)).lower()
     limpio = limpio.replace(",", ".")
     for medida in medidas:
-        patron = rf"(?<![a-z0-9-]){re.escape(medida)}(?![a-z0-9/])"
+        patron = rf"(?<![a-z0-9-]){re.escape(medida)}(?=$|[^a-z0-9/]|x\d)"
         if not re.search(patron, limpio):
             return False
     return True
@@ -1088,13 +1088,15 @@ def _token_coincide_vocabulario(
     palabras_producto: set[str],
     *,
     longitud_origen: int = 0,
+    permitir_edicion: bool = True,
 ) -> bool:
     for palabra in palabras_producto:
         formas_prod = _formas_termino_categoria(palabra)
         if variantes.intersection(formas_prod):
             return True
         if (
-            longitud_origen >= 5
+            permitir_edicion
+            and longitud_origen >= 5
             and len(palabra) >= 5
             and any(
                 len(forma) >= 5
@@ -1151,6 +1153,7 @@ def buscar_productos_confiables(
     terminos_consulta = set(obligatorios) | set(secundarios)
 
     coincidencias: list[dict[str, Any]] = []
+    exactas_sin_edicion: list[dict[str, Any]] = []
     for producto in productos:
         if not _producto_cumple_medidas(producto, medidas):
             continue
@@ -1161,11 +1164,23 @@ def buscar_productos_confiables(
         )
         if all(
             _token_coincide_vocabulario(
+                variantes,
+                palabras_prod,
+                longitud_origen=len(termino),
+                permitir_edicion=False,
+            )
+            for termino, variantes in variantes_obligatorias
+        ):
+            exactas_sin_edicion.append(producto)
+        elif all(
+            _token_coincide_vocabulario(
                 variantes, palabras_prod, longitud_origen=len(termino)
             )
             for termino, variantes in variantes_obligatorias
         ):
             coincidencias.append(producto)
+    if exactas_sin_edicion:
+        coincidencias = exactas_sin_edicion
 
     if primarios and secundarios and coincidencias:
         variantes_sec = [(t, _variantes_termino(t)) for t in secundarios]
@@ -1780,17 +1795,23 @@ def detectar(
         return multiple
 
     # Proveedores y compras.
-    if _coincide(
-        consulta,
-        r"\b(ultima|ultimo)\b.*\b(comprad[oa]|compra)\b",
-        r"\b(comprad[oa]|compre|compro|compramos)\b.*\b(ultima vez|ultima|ultimo)\b",
-        r"\bultima compra\b.*\bde\b",
+    if (
+        not _coincide(consulta, r"\bultima compra(?: registrada)?\b$")
+        and _coincide(
+            consulta,
+            r"\b(ultima|ultimo)\b.*\b(comprad[oa]|compra)\b",
+            r"\b(comprad[oa]|compre|compro|compramos)\b.*\b(ultima vez|ultima|ultimo)\b",
+            r"\bultima compra\b.*\bde\b",
+        )
     ):
         coincidencias_compra = buscar_productos_confiables(pregunta, productos)
         primarios_compra, secundarios_compra = extraer_terminos_producto(pregunta)
         terminos_compra = tuple(
             t for t in (primarios_compra + secundarios_compra)
-            if t not in {"compra", "compras", "comprado", "comprada", "compre", "compro", "compramos", "vez"}
+            if t not in {
+                "compra", "compras", "comprado", "comprada", "compre",
+                "compro", "compramos", "vez", "fue", "registrada", "registrado",
+            }
         )
         if not coincidencias_compra and terminos_compra:
             coincidencias_compra = list(
