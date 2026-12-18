@@ -96,3 +96,13 @@ def test_ultima_compra_producto_y_preguntas_sugeridas_compras(monkeypatch):
         "pasillos" in chat_dbisam.responder("¿Qué marcas de productos manejan?")["respuesta"].lower()
         for _ in [1]
     )
+
+
+def test_sensa_color_en_dos_palabras_encuentra_plast_sensac():
+    det = chat_intents.detectar(
+        "¿Cuál fue la última compra registrada de sensa color?",
+        _PRODUCTOS_PRUEBA,
+    )
+    assert det is not None
+    assert det.clave == "ultima_compra_producto"
+    assert [p["codigo"] for p in det.productos] == ["PLSW-41"]

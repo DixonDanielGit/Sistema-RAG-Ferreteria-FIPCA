@@ -2335,13 +2335,8 @@
   establecerModoAdministrativo(leerModoAdministrativoGuardado());
 
   async function iniciarChat() {
-    var conversaciones = await cargarConversaciones();
-    if (conversaciones && conversaciones.length) {
-      await cargarConversacion(conversaciones[0].id_conversacion, {
-        cerrarPanel: false,
-        enfocarEntrada: false,
-      });
-    }
+    conversacionActiva = null;
+    await cargarConversaciones();
   }
 
   inicializacionChat = iniciarChat();

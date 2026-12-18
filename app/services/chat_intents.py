@@ -1110,9 +1110,21 @@ def _token_coincide_vocabulario(
     return False
 
 
+_FRASES_CATALOGO = (
+    (re.compile(r"\bsensa\s+color\b"), "sensacolor"),
+)
+
+
+def _normalizar_frases_catalogo(texto: str) -> str:
+    resultado = texto
+    for patron, reemplazo in _FRASES_CATALOGO:
+        resultado = patron.sub(reemplazo, resultado)
+    return resultado
+
+
 def extraer_terminos_producto(pregunta: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """Separa sustantivos principales y modificadores de una consulta."""
-    consulta = normalizar(pregunta)
+    consulta = _normalizar_frases_catalogo(normalizar(pregunta))
     primarios: list[str] = []
     secundarios: list[str] = []
     for token in consulta.split():
@@ -1477,7 +1489,7 @@ _PALABRAS_IGNORADAS_VENTAS = frozenset(
 def _terminos_filtro_ventas(consulta: str) -> tuple[str, ...]:
     return tuple(
         palabra
-        for palabra in normalizar(consulta).split()
+        for palabra in _normalizar_frases_catalogo(normalizar(consulta)).split()
         if palabra not in _PALABRAS_IGNORADAS_VENTAS
         and not palabra.isdigit()
         and len(palabra) > 1
