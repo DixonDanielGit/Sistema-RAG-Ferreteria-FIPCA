@@ -32,3 +32,5 @@ skills-lock.json
 # Ignore all files innecesarios
 DESIGN.md
 PRODUCT.md
+
+Data/*

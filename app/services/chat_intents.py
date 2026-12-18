@@ -744,6 +744,14 @@ def _normalizar_con_tolerancia(
 _PALABRAS_RUIDO_BUSQUEDA = frozenset(
     {
         "a",
+        "sido",
+        "cantidad",
+        "compre",
+        "compro",
+        "comprado",
+        "comprada",
+        "compramos",
+        "vez",
         "actual",
         "actuales",
         "ahora",
@@ -992,7 +1000,11 @@ _GRUPOS_SINONIMOS: tuple[frozenset[str], ...] = (
     frozenset({"bombillo", "bombillos", "lampara", "lamparas", "foco", "focos"}),
     frozenset({"destornillador", "destornilladores", "desarmador", "desarmadores"}),
     frozenset({"tuberia", "tuberias", "tubo", "tubos"}),
-    frozenset({"pintura", "pinturas", "esmalte", "esmaltes"}),
+    frozenset({"pintura", "pinturas"}),
+    frozenset({"esmalte", "esmaltes"}),
+    frozenset({"plast", "plastica", "plasticas", "plastico", "plasticos"}),
+    frozenset({"sensac", "sensacolor"}),
+    frozenset({"pego", "pega", "pegamento", "pegamentos"}),
     frozenset({"martillo", "martillos", "mazo", "mazos"}),
     frozenset({"guante", "guantes"}),
     frozenset({"manguera", "mangueras"}),
@@ -1004,6 +1016,8 @@ _GRUPOS_SINONIMOS: tuple[frozenset[str], ...] = (
     frozenset({"cabilla", "cabillas"}),
     frozenset({"cable", "cables", "conductor", "conductores"}),
     frozenset({"tornillo", "tornillos"}),
+    frozenset({"arandela", "arandelas"}),
+    frozenset({"tuerca", "tuercas"}),
     frozenset({"alambre", "alambres"}),
     frozenset({"lamina", "laminas"}),
 )
@@ -1013,6 +1027,51 @@ _MAPA_SINONIMOS: dict[str, frozenset[str]] = {
     for grupo in _GRUPOS_SINONIMOS
     for termino in grupo
 }
+
+_PATRON_MEDIDA_EXACTA = re.compile(
+    r"(?<![a-z0-9-])(?:\d+-\d+/\d+|\d+/\d+|\d+(?:[.,]\d+)?(?:mm|cm|m|kg|gr|g|gl|gal|lt|l|ml|w|v|amp|a|pulg))(?![a-z0-9/])",
+    re.IGNORECASE,
+)
+_ACCESORIOS_PINTURA = frozenset(
+    {"brocha", "brochas", "espatula", "espatulas", "rodillo", "rodillos", "funda", "fundas", "bandeja", "bandejas", "mgo"}
+)
+
+
+def _extraer_medidas_exactas(texto: str) -> tuple[str, ...]:
+    """Extrae medidas fraccionarias (1/2, 1-1/2) y con unidad (7mm) exactas."""
+    sin_acentos = unicodedata.normalize("NFKD", texto or "")
+    limpio = "".join(c for c in sin_acentos if not unicodedata.combining(c)).lower()
+    # Ignora fechas dd/mm/yyyy o dd/mm/yy para no confundirlas con fracciones.
+    limpio = re.sub(r"\b\d{1,2}[/-]\d{1,2}[/-]\d{2,4}\b", " ", limpio)
+    limpio = limpio.replace(",", ".")
+    return tuple(dict.fromkeys(_PATRON_MEDIDA_EXACTA.findall(limpio)))
+
+
+def _producto_cumple_medidas(producto: dict[str, Any], medidas: tuple[str, ...]) -> bool:
+    if not medidas:
+        return True
+    nombre = producto.get("nombre", "")
+    sin_acentos = unicodedata.normalize("NFKD", nombre)
+    limpio = "".join(c for c in sin_acentos if not unicodedata.combining(c)).lower()
+    limpio = limpio.replace(",", ".")
+    for medida in medidas:
+        patron = rf"(?<![a-z0-9-]){re.escape(medida)}(?![a-z0-9/])"
+        if not re.search(patron, limpio):
+            return False
+    return True
+
+
+def _es_falso_positivo_pintura(
+    terminos_consulta: set[str],
+    producto: dict[str, Any],
+) -> bool:
+    """Evita colar brochas/espátulas con mango plástico al buscar pintura plástica."""
+    if not ({"pintura", "pinturas", "plast", "plastica", "plasticas"} & terminos_consulta):
+        return False
+    palabras_prod = set(normalizar(producto.get("nombre", "")).split())
+    if _ACCESORIOS_PINTURA & terminos_consulta:
+        return False
+    return bool(_ACCESORIOS_PINTURA & palabras_prod)
 
 
 def _variantes_termino(termino: str) -> set[str]:
@@ -1025,18 +1084,25 @@ def _variantes_termino(termino: str) -> set[str]:
 
 
 def _token_coincide_vocabulario(
-    variantes: set[str], palabras_producto: set[str]
+    variantes: set[str],
+    palabras_producto: set[str],
+    *,
+    longitud_origen: int = 0,
 ) -> bool:
     for palabra in palabras_producto:
         formas_prod = _formas_termino_categoria(palabra)
         if variantes.intersection(formas_prod):
             return True
-        if any(
-            len(forma) >= 5
-            and len(forma_prod) >= 5
-            and _una_edicion(forma, forma_prod)
-            for forma in variantes
-            for forma_prod in formas_prod
+        if (
+            longitud_origen >= 5
+            and len(palabra) >= 5
+            and any(
+                len(forma) >= 5
+                and len(forma_prod) >= 5
+                and _una_edicion(forma, forma_prod)
+                for forma in variantes
+                for forma_prod in formas_prod
+            )
         ):
             return True
     return False
@@ -1080,27 +1146,39 @@ def buscar_productos_confiables(
     if not primarios and not secundarios:
         return []
     obligatorios = primarios if primarios else secundarios
-    variantes_obligatorias = [_variantes_termino(t) for t in obligatorios]
+    variantes_obligatorias = [(t, _variantes_termino(t)) for t in obligatorios]
+    medidas = _extraer_medidas_exactas(pregunta)
+    terminos_consulta = set(obligatorios) | set(secundarios)
 
     coincidencias: list[dict[str, Any]] = []
     for producto in productos:
-        palabras_prod = set(normalizar(producto["nombre"]).split())
+        if not _producto_cumple_medidas(producto, medidas):
+            continue
+        if _es_falso_positivo_pintura(terminos_consulta, producto):
+            continue
+        palabras_prod = set(
+            normalizar(f"{producto['nombre']} {producto.get('categoria', '')}").split()
+        )
         if all(
-            _token_coincide_vocabulario(variantes, palabras_prod)
-            for variantes in variantes_obligatorias
+            _token_coincide_vocabulario(
+                variantes, palabras_prod, longitud_origen=len(termino)
+            )
+            for termino, variantes in variantes_obligatorias
         ):
             coincidencias.append(producto)
 
     if primarios and secundarios and coincidencias:
-        variantes_sec = [_variantes_termino(t) for t in secundarios]
+        variantes_sec = [(t, _variantes_termino(t)) for t in secundarios]
         exactas_sec = [
             producto
             for producto in coincidencias
             if all(
                 _token_coincide_vocabulario(
-                    variantes, set(normalizar(producto["nombre"]).split())
+                    variantes,
+                    set(normalizar(f"{producto['nombre']} {producto.get('categoria', '')}").split()),
+                    longitud_origen=len(termino),
                 )
-                for variantes in variantes_sec
+                for termino, variantes in variantes_sec
             )
         ]
         if exactas_sec:
@@ -1112,7 +1190,42 @@ def buscar_productos_confiables(
     )
 
 
+def _extraer_patron_codigo(pregunta: str) -> tuple[str, str] | None:
+    """Detecta consultas por prefijo o fragmento de código (p.ej. 'comience por 0t5')."""
+    consulta = normalizar(pregunta)
+    coincidencia_prefijo = re.search(
+        r"\bcodigos?\b(?:\s+(?:de|del|que))?\s+"
+        r"(?:comienc\w+|emp[ie]c\w+|inici\w+|arranqu\w+)\s+"
+        r"(?:por|con|en)\s+([a-z0-9_-]{2,})\b",
+        consulta,
+    )
+    if coincidencia_prefijo:
+        return ("prefijo", coincidencia_prefijo.group(1).upper())
+
+    coincidencia_contiene = re.search(
+        r"\bcodigos?\b(?:\s+(?:de|del|que))?\s+"
+        r"(?:conteng\w+|incluy\w+|teng\w+)\s+([a-z0-9_-]{2,})\b",
+        consulta,
+    )
+    if coincidencia_contiene:
+        return ("contiene", coincidencia_contiene.group(1).upper())
+    return None
+
+
+def _filtrar_productos_por_patron_codigo(
+    modo: str,
+    patron: str,
+    productos: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    patron_up = patron.upper()
+    if modo == "prefijo":
+        return [p for p in productos if p["codigo"].upper().startswith(patron_up)]
+    return [p for p in productos if patron_up in p["codigo"].upper()]
+
+
 def _extraer_codigos_explicitos(pregunta: str) -> tuple[str, ...]:
+    if _extraer_patron_codigo(pregunta) is not None:
+        return ()
     tokens_crudos = re.findall(r"\b[A-Za-z0-9]+(?:[-_/][A-Za-z0-9]+)+\b", pregunta)
     codigos: list[str] = []
     for token in tokens_crudos:
@@ -1128,7 +1241,9 @@ def _extraer_codigos_explicitos(pregunta: str) -> tuple[str, ...]:
         r"\bcodigo\s+([a-z0-9_-]{3,})\b", normalizar(pregunta)
     )
     if coincidencia_codigo and not codigos:
-        codigos.append(coincidencia_codigo.group(1).upper())
+        candidato = coincidencia_codigo.group(1).upper()
+        if candidato not in {"QUE", "COMIENCE", "EMPIECE", "INICIE", "CONTENGA", "POR", "CON"}:
+            codigos.append(candidato)
     return tuple(dict.fromkeys(codigos))
 
 
@@ -1321,6 +1436,23 @@ _PALABRAS_IGNORADAS_VENTAS = frozenset(
         "ingresos",
         "facturacion",
         "facturado",
+        "factura",
+        "facturas",
+        "departamento",
+        "departamentos",
+        "comience",
+        "empiece",
+        "inicie",
+        "contenga",
+        "cuyo",
+        "cuya",
+        "cuyos",
+        "cuyas",
+        "compre",
+        "compro",
+        "comprado",
+        "compramos",
+        "vez",
         "promedio",
         "media",
     }
@@ -1338,39 +1470,33 @@ def _terminos_filtro_ventas(consulta: str) -> tuple[str, ...]:
 
 
 def _buscar_productos_por_terminos(
-    terminos: tuple[str, ...], productos: list[dict[str, Any]]
+    terminos: tuple[str, ...],
+    productos: list[dict[str, Any]],
+    *,
+    pregunta: str = "",
 ) -> tuple[dict[str, Any], ...]:
     formas_terminos = [
-        _formas_termino_categoria(termino) for termino in terminos
+        (termino, _variantes_termino(termino)) for termino in terminos
     ]
-
-    def coincide_con_palabra(
-        formas_termino: set[str], palabra: str
-    ) -> bool:
-        formas_producto = _formas_termino_categoria(palabra)
-        if formas_termino.intersection(formas_producto):
-            return True
-        return any(
-            len(forma) >= 5
-            and len(forma_producto) >= 5
-            and _una_edicion(forma, forma_producto)
-            for forma in formas_termino
-            for forma_producto in formas_producto
-        )
+    medidas = _extraer_medidas_exactas(pregunta) if pregunta else ()
+    terminos_set = set(terminos)
 
     coincidencias = []
     for producto in productos:
+        if medidas and not _producto_cumple_medidas(producto, medidas):
+            continue
+        if _es_falso_positivo_pintura(terminos_set, producto):
+            continue
         palabras_producto = set(
             normalizar(
                 f"{producto['nombre']} {producto.get('categoria', '')}"
             ).split()
         )
         if all(
-            any(
-                coincide_con_palabra(formas_termino, palabra)
-                for palabra in palabras_producto
+            _token_coincide_vocabulario(
+                variantes, palabras_producto, longitud_origen=len(termino)
             )
-            for formas_termino in formas_terminos
+            for termino, variantes in formas_terminos
         ):
             coincidencias.append(producto)
     return tuple(coincidencias)
@@ -1656,7 +1782,34 @@ def detectar(
     # Proveedores y compras.
     if _coincide(
         consulta,
-        r"\b(cuanto.*compr\w*|ultima compra|compras? del?\b|compras? este|compras? mes|compras? ayer)\b",
+        r"\b(ultima|ultimo)\b.*\b(comprad[oa]|compra)\b",
+        r"\b(comprad[oa]|compre|compro|compramos)\b.*\b(ultima vez|ultima|ultimo)\b",
+        r"\bultima compra\b.*\bde\b",
+    ):
+        coincidencias_compra = buscar_productos_confiables(pregunta, productos)
+        primarios_compra, secundarios_compra = extraer_terminos_producto(pregunta)
+        terminos_compra = tuple(
+            t for t in (primarios_compra + secundarios_compra)
+            if t not in {"compra", "compras", "comprado", "comprada", "compre", "compro", "compramos", "vez"}
+        )
+        if not coincidencias_compra and terminos_compra:
+            coincidencias_compra = list(
+                _buscar_productos_por_terminos(
+                    terminos_compra, productos, pregunta=pregunta
+                )
+            )
+        if coincidencias_compra or terminos_compra:
+            return DeteccionIntent(
+                "ultima_compra_producto",
+                producto=coincidencias_compra[0] if len(coincidencias_compra) == 1 else None,
+                productos=tuple(coincidencias_compra),
+                terminos_corregidos=corregidos,
+                filtro_producto=" ".join(terminos_compra) or None,
+            )
+
+    if _coincide(
+        consulta,
+        r"\b(cuanto.*compr\w*|ultima compra|compras? del?\b|compras? este|compras? mes|compras? ayer|compras? semana)\b",
     ):
         return DeteccionIntent(
             "compras_periodo", terminos_corregidos=corregidos
@@ -1866,6 +2019,29 @@ def detectar(
             terminos_corregidos=corregidos,
         )
 
+    patron_codigo = _extraer_patron_codigo(pregunta)
+    if patron_codigo is not None:
+        modo_cod, valor_cod = patron_codigo
+        coincidencias_pref = tuple(
+            _filtrar_productos_por_patron_codigo(modo_cod, valor_cod, productos)
+        )
+        if _coincide(consulta, r"\b(vend\w*|ventas?|unidades|facturas?)\b"):
+            return DeteccionIntent(
+                "productos_vendidos_periodo",
+                productos=coincidencias_pref,
+                terminos_corregidos=corregidos,
+                codigo_buscado=f"{modo_cod}:{valor_cod}",
+                filtro_producto=f"codigo {modo_cod} {valor_cod}",
+            )
+        return DeteccionIntent(
+            "consultar_producto",
+            producto=coincidencias_pref[0] if len(coincidencias_pref) == 1 else None,
+            productos=coincidencias_pref,
+            terminos_corregidos=corregidos,
+            codigo_buscado=f"{modo_cod}:{valor_cod}",
+            filtro_producto=valor_cod,
+        )
+
     codigos_explicitos = _extraer_codigos_explicitos(pregunta)
     if (
         codigos_explicitos
@@ -1904,7 +2080,7 @@ def detectar(
             "productos_vendidos_periodo",
             terminos_corregidos=corregidos,
             productos=_buscar_productos_por_terminos(
-                terminos_filtro, productos
+                terminos_filtro, productos, pregunta=pregunta
             ),
             filtro_producto=" ".join(
                 _corregir_terminos_catalogo(terminos_filtro, productos)
@@ -2173,6 +2349,49 @@ def detectar(
                     corregidos,
                     limite=_extraer_limite(pregunta),
                 )
+            if intent.clave in {
+                "transacciones_periodo",
+                "transacciones_hoy",
+                "transacciones_mes",
+            }:
+                m_dep = re.search(
+                    r"\b(?:departamento|categoria)\s+(?:de\s+)?([a-z0-9\s]+)$",
+                    consulta,
+                )
+                categoria_filtro: str | None = None
+                prods_filtro: tuple[dict[str, Any], ...] = ()
+                filtro_texto: str | None = None
+                if m_dep:
+                    cat_cand = m_dep.group(1).strip()
+                    prods_cat = tuple(productos_por_categoria(cat_cand, productos))
+                    if prods_cat:
+                        categoria_filtro = cat_cand
+                        prods_filtro = prods_cat
+                        filtro_texto = cat_cand
+                if not prods_filtro:
+                    terminos_tx = _terminos_filtro_ventas(consulta)
+                    if terminos_tx:
+                        prods_cat = tuple(
+                            productos_por_categoria(" ".join(terminos_tx), productos)
+                        )
+                        if prods_cat:
+                            categoria_filtro = " ".join(terminos_tx)
+                            prods_filtro = prods_cat
+                        else:
+                            prods_filtro = _buscar_productos_por_terminos(
+                                terminos_tx, productos, pregunta=pregunta
+                            )
+                        filtro_texto = " ".join(terminos_tx)
+                if filtro_texto is not None:
+                    return DeteccionIntent(
+                        intent.clave,
+                        producto,
+                        marca,
+                        corregidos,
+                        categoria=categoria_filtro,
+                        productos=prods_filtro,
+                        filtro_producto=filtro_texto,
+                    )
             return DeteccionIntent(intent.clave, producto, marca, corregidos)
 
     # Un código de producto suelto («A-1», «código A-1») abre su ficha.

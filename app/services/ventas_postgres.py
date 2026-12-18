@@ -647,32 +647,152 @@ def obtener_resumen_ventas_avanzado(desde: date, hasta: date) -> dict[str, Any]:
     }
 
 
+def contar_facturas_filtradas(
+    desde: date,
+    hasta: date,
+    codigos: tuple[str, ...],
+) -> dict[str, Any]:
+    """Cuenta facturas vigentes en el rango que incluyen alguno de los códigos."""
+    from app.services.estadisticas_ventas import validar_rango
+
+    validar_rango(desde, hasta)
+    if not codigos:
+        return {"facturas": 0, "unidades_netas": 0.0}
+    fila = consultar_uno(
+        """
+        WITH ventas_vigentes AS (
+            SELECT v.id_operacion, v.tipo
+              FROM dbisam_venta v
+             WHERE v.tipo = 11
+               AND v.estado = 1
+               AND v.visible
+               AND v.presente_origen
+               AND v.fecha_operacion BETWEEN %s AND %s
+               AND NOT EXISTS (
+                   SELECT 1 FROM dbisam_anulacion a
+                    WHERE a.documento = v.documento
+                      AND a.documento <> ''
+                      AND a.tipo = 11
+                      AND a.fecha_emision = v.fecha_emision
+                      AND a.presente_origen
+               )
+        )
+        SELECT COUNT(DISTINCT l.id_operacion) AS facturas,
+               COALESCE(SUM(l.cantidad), 0) AS unidades_netas
+          FROM dbisam_venta_linea l
+          JOIN ventas_vigentes v
+            ON v.id_operacion = l.id_operacion
+           AND v.tipo = l.tipo_operacion
+         WHERE l.tipo_operacion = 11
+           AND l.estado = 1
+           AND l.presente_origen
+           AND l.codigo = ANY(%s)
+        """,
+        (desde, hasta, list(codigos)),
+        rag=True,
+    )
+    return {
+        "facturas": int(fila["facturas"]) if fila else 0,
+        "unidades_netas": round(float(fila["unidades_netas"] or 0), 2) if fila else 0.0,
+    }
+
+
+def obtener_ultima_compra_producto(codigos: tuple[str, ...]) -> dict[str, Any]:
+    """Busca la última compra registrada en PostgreSQL para los códigos dados."""
+    if not codigos:
+        return {"registro": None, "lineas_totales": 0, "cabeceras_compra": 0}
+    fila = consultar_uno(
+        """
+        SELECT c.id_operacion,
+               c.documento,
+               COALESCE(c.fecha_operacion, v.fecha_emision) AS fecha,
+               c.codigo,
+               COALESCE(NULLIF(p.descripcion, ''), c.codigo) AS descripcion,
+               c.cantidad,
+               c.costo_actual_ext,
+               c.precio_con_descuento,
+               COALESCE(
+                   (SELECT string_agg(DISTINCT pr.descripcion, ', ' ORDER BY pr.descripcion)
+                      FROM dbisam_producto_proveedor pp
+                      JOIN dbisam_proveedor pr
+                        ON pr.codigo = pp.codigo_proveedor
+                       AND pr.presente_origen
+                     WHERE pp.codigo_producto = c.codigo
+                       AND pp.presente_origen),
+                   ''
+               ) AS proveedor
+          FROM dbisam_compra_linea c
+          LEFT JOIN dbisam_venta v
+            ON v.id_operacion = c.id_operacion
+           AND v.tipo = c.tipo_operacion
+          LEFT JOIN dbisam_producto p
+            ON p.codigo = c.codigo
+           AND p.presente_origen
+         WHERE c.presente_origen
+           AND (c.estado IS NULL OR c.estado = 1)
+           AND c.codigo = ANY(%s)
+         ORDER BY COALESCE(c.fecha_operacion, v.fecha_emision) DESC NULLS LAST,
+                  c.id_operacion DESC,
+                  c.id_linea DESC
+         LIMIT 1
+        """,
+        (list(codigos),),
+        rag=True,
+    )
+    if fila is not None:
+        return {
+            "registro": {
+                "codigo": fila["codigo"],
+                "descripcion": fila["descripcion"],
+                "documento": (fila["documento"] or "").strip(),
+                "fecha": fila["fecha"],
+                "cantidad": round(float(fila["cantidad"] or 0), 2),
+                "costo_ext": float(fila["costo_actual_ext"])
+                if fila["costo_actual_ext"] is not None
+                else None,
+                "precio_con_descuento": float(fila["precio_con_descuento"])
+                if fila["precio_con_descuento"] is not None
+                else None,
+                "proveedor": (fila["proveedor"] or "").strip() or None,
+            },
+            "lineas_totales": 1,
+            "cabeceras_compra": 1,
+        }
+    estado = consultar_uno(
+        """
+        SELECT (SELECT COUNT(*) FROM dbisam_compra_linea WHERE presente_origen) AS lineas,
+               (SELECT COUNT(*) FROM dbisam_venta WHERE tipo = 6 AND presente_origen) AS cabeceras
+        """,
+        rag=True,
+    )
+    return {
+        "registro": None,
+        "lineas_totales": int(estado["lineas"]) if estado else 0,
+        "cabeceras_compra": int(estado["cabeceras"]) if estado else 0,
+    }
+
+
 def obtener_estadisticas_compras(desde: date, hasta: date) -> dict[str, Any]:
     from app.services.estadisticas_ventas import validar_rango
 
     validar_rango(desde, hasta)
     ultima_fila = consultar_uno(
         """
-        SELECT v.id_operacion, v.documento, v.total_neto, v.fecha_operacion
+        SELECT v.id_operacion, v.documento, v.total_neto,
+               COALESCE(v.fecha_operacion, v.fecha_emision) AS fecha_compra
           FROM dbisam_venta v
          WHERE v.tipo = 6
            AND v.estado = 1
            AND v.visible
            AND v.presente_origen
-           AND v.fecha_operacion IS NOT NULL
-           AND EXISTS (
-               SELECT 1 FROM dbisam_venta_linea l
-                WHERE l.id_operacion = v.id_operacion
-                  AND l.tipo_operacion = v.tipo
-                  AND l.estado = 1
-                  AND l.presente_origen
-           )
-         ORDER BY v.fecha_operacion DESC, v.id_operacion DESC
+           AND COALESCE(v.fecha_operacion, v.fecha_emision) IS NOT NULL
+         ORDER BY COALESCE(v.fecha_operacion, v.fecha_emision) DESC,
+                  v.id_operacion DESC
          LIMIT 1
         """,
         rag=True,
     )
-    ultima_fecha_compra = ultima_fila["fecha_operacion"] if ultima_fila else None
+    ultima_fecha_compra = ultima_fila["fecha_compra"] if ultima_fila else None
     ultima_compra = (
         {
             "documento": (ultima_fila["documento"] or "").strip(),
@@ -692,23 +812,15 @@ def obtener_estadisticas_compras(desde: date, hasta: date) -> dict[str, Any]:
                AND v.estado = 1
                AND v.visible
                AND v.presente_origen
-               AND v.fecha_operacion BETWEEN %s AND %s
-               AND EXISTS (
-                   SELECT 1 FROM dbisam_venta_linea l
-                    WHERE l.id_operacion = v.id_operacion
-                      AND l.tipo_operacion = v.tipo
-                      AND l.estado = 1
-                      AND l.presente_origen
-               )
+               AND COALESCE(v.fecha_operacion, v.fecha_emision) BETWEEN %s AND %s
         ),
         unidades AS (
             SELECT l.id_operacion, l.tipo_operacion, SUM(l.cantidad) AS unidades
-              FROM dbisam_venta_linea l
+              FROM dbisam_compra_linea l
               JOIN compras_vigentes c
                 ON c.id_operacion = l.id_operacion
                AND c.tipo = l.tipo_operacion
-             WHERE l.tipo_operacion = 6
-               AND l.estado = 1
+             WHERE l.estado = 1
                AND l.presente_origen
              GROUP BY l.id_operacion, l.tipo_operacion
         )

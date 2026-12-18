@@ -819,6 +819,25 @@ def obtener_resumen_ventas_avanzado(
     }
 
 
+def contar_facturas_filtradas(
+    desde: date,
+    hasta: date,
+    codigos: tuple[str, ...],
+) -> dict[str, Any]:
+    """Cuenta facturas vigentes en el rango que incluyen alguno de los códigos."""
+    validar_rango(desde, hasta)
+    from app.services import ventas_postgres
+
+    return ventas_postgres.contar_facturas_filtradas(desde, hasta, codigos)
+
+
+def obtener_ultima_compra_producto(codigos: tuple[str, ...]) -> dict[str, Any]:
+    """Consulta la última compra registrada para un conjunto de códigos en PostgreSQL."""
+    from app.services import ventas_postgres
+
+    return ventas_postgres.obtener_ultima_compra_producto(codigos)
+
+
 def obtener_estadisticas_compras(
     desde: date,
     hasta: date,

@@ -1,0 +1,98 @@
+from __future__ import annotations
+
+from datetime import date
+
+from app.services import chat_dbisam, chat_intents
+
+
+_PRODUCTOS_PRUEBA = [
+    {"codigo": "20A-080", "nombre": "ARANDELA PLANA 1/2 (95-105 PZS)", "categoria": "TORNILLOS", "marca": "PASILLO 1A", "stock": 15.0, "precio_usd": 0.5, "precio_bs": 550.0},
+    {"codigo": "20A-100", "nombre": "ARANDELA PLANA 1(16-33 PZS)", "categoria": "TORNILLOS", "marca": "PASILLO 1A", "stock": 45.0, "precio_usd": 0.65, "precio_bs": 715.0},
+    {"codigo": "20A-108", "nombre": "ARANDELA PLANA 1-1/2 (5-6 PZS)", "categoria": "TORNILLOS", "marca": "PASILLO 1A", "stock": 10.0, "precio_usd": 1.03, "precio_bs": 1133.0},
+    {"codigo": "0T5-0810", "nombre": "TOR C/HEX G5-UNC 1/2-13x1", "categoria": "TORNILLOS", "marca": "PASILLO 1B", "stock": 20.0, "precio_usd": 0.2, "precio_bs": 220.0},
+    {"codigo": "PLSW-41", "nombre": "PLAST SENSAC VIGOR A BLANCO CUÑETE 4GL", "categoria": "PINTURAS", "marca": "PASILLO 2A", "stock": 5.0, "precio_usd": 35.0, "precio_bs": 38500.0},
+    {"codigo": "PLSW-31", "nombre": "PLASTICA LA RENDIDORA BLANCO GL", "categoria": "PINTURAS", "marca": "PASILLO 2A", "stock": 8.0, "precio_usd": 10.0, "precio_bs": 11000.0},
+    {"codigo": "BRPLCB-121", "nombre": "BROCHA MGO PLASTICO 1200 1 CEBRA", "categoria": "PINTURAS", "marca": "PASILLO 2B", "stock": 12.0, "precio_usd": 1.5, "precio_bs": 1650.0},
+    {"codigo": "PG-09", "nombre": "PEGO MAPLEX MX30 GRIS 15KG", "categoria": "FERRETERIA", "marca": "PASILLO 4", "stock": 14.0, "precio_usd": 6.0, "precio_bs": 6600.0},
+    {"codigo": "FDARD-9", "nombre": 'FUNDA RODILLO PELO CORTO 9"', "categoria": "PINTURAS", "marca": "PASILLO 2B", "stock": 9.0, "precio_usd": 2.0, "precio_bs": 2200.0},
+    {"codigo": "ES-71", "nombre": "ESMALTE EL PRO ALUMINIO 1/4 GL", "categoria": "PINTURAS", "marca": "PASILLO 2A", "stock": 4.0, "precio_usd": 8.0, "precio_bs": 8800.0},
+    {"codigo": "CBEST-126", "nombre": "CABILLA ESTRIADA 12MMx6M", "categoria": "FERRETERIA", "marca": "PASILLO 4", "stock": 30.0, "precio_usd": 7.0, "precio_bs": 7700.0},
+]
+
+
+def test_fraccion_exacta_1_2_excluye_1_y_1_1_2():
+    coincidencias = chat_intents.buscar_productos_confiables(
+        "cuantas arandelas planas de 1/2 quedan en stock",
+        _PRODUCTOS_PRUEBA,
+    )
+    codigos = [p["codigo"] for p in coincidencias]
+    assert codigos == ["20A-080"]
+
+
+def test_pintura_plastica_incluye_plast_sensac_y_excluye_brochas():
+    det = chat_intents.detectar(
+        "cuantas ventas hubo la semana pasada de pintura plastica",
+        _PRODUCTOS_PRUEBA,
+    )
+    assert det is not None
+    assert det.clave == "productos_vendidos_periodo"
+    codigos = {p["codigo"] for p in det.productos}
+    assert "PLSW-41" in codigos
+    assert "PLSW-31" in codigos
+    assert "BRPLCB-121" not in codigos
+
+
+def test_pego_excluye_funda_rodillo_pelo():
+    det = chat_intents.detectar(
+        "cuantas ventas hubo la semana pasada de pego",
+        _PRODUCTOS_PRUEBA,
+    )
+    assert det is not None
+    codigos = {p["codigo"] for p in det.productos}
+    assert "PG-09" in codigos
+    assert "FDARD-9" not in codigos
+
+
+def test_prefijo_codigo_0t5_no_toma_comience():
+    det = chat_intents.detectar(
+        "cuantas ventas hubo de productos cuyo codigo comience por 0t5",
+        _PRODUCTOS_PRUEBA,
+    )
+    assert det is not None
+    assert det.clave == "productos_vendidos_periodo"
+    assert det.codigo_buscado == "prefijo:0T5"
+    assert [p["codigo"] for p in det.productos] == ["0T5-0810"]
+
+
+def test_facturas_filtradas_por_departamento_pinturas():
+    det = chat_intents.detectar(
+        "cuantas facturas hubo la semana pasada del departamento de pinturas",
+        _PRODUCTOS_PRUEBA,
+    )
+    assert det is not None
+    assert det.clave == "transacciones_periodo"
+    assert det.categoria == "pinturas"
+    assert all(p["categoria"] == "PINTURAS" for p in det.productos)
+
+
+def test_ultima_compra_producto_y_preguntas_sugeridas_compras(monkeypatch):
+    det = chat_intents.detectar(
+        "cual ha sido la ultima cabilla que se ha comprado",
+        _PRODUCTOS_PRUEBA,
+    )
+    assert det is not None
+    assert det.clave == "ultima_compra_producto"
+    assert [p["codigo"] for p in det.productos] == ["CBEST-126"]
+
+    monkeypatch.setattr(
+        chat_dbisam,
+        "_cargar_datos",
+        lambda: {"productos": _PRODUCTOS_PRUEBA, "deposito": 1, "resumen": {}},
+    )
+    categorias = chat_dbisam.preguntas_sugeridas()
+    nombres = [c["nombre"] for c in categorias]
+    assert "Compras" in nombres
+    assert any(
+        "pasillos" in chat_dbisam.responder("¿Qué marcas de productos manejan?")["respuesta"].lower()
+        for _ in [1]
+    )

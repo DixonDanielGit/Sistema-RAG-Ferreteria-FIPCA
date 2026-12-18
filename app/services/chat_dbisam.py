@@ -1999,6 +1999,33 @@ def _responder_ventas(
         "transacciones_mes",
         "transacciones_periodo",
     }:
+        if (
+            deteccion.filtro_producto is not None
+            or deteccion.categoria is not None
+            or deteccion.productos
+        ):
+            from app.services import estadisticas_ventas
+
+            codigos_filtro = tuple(
+                p["codigo"] for p in deteccion.productos
+            )
+            conteo_filtrado = estadisticas_ventas.contar_facturas_filtradas(
+                desde, hasta, codigos_filtro
+            )
+            etiqueta_filtro = (
+                f"departamento de {deteccion.categoria}"
+                if deteccion.categoria
+                else (deteccion.filtro_producto or "los productos indicados")
+            )
+            texto = (
+                f"Durante {periodo} se registraron "
+                f"{_ventas_validas_texto(conteo_filtrado['facturas'])} "
+                f"con productos de “{etiqueta_filtro}” "
+                f"({_unidades_netas_texto(conteo_filtrado['unidades_netas'])})."
+            )
+            if nota_corte:
+                texto += nota_corte
+            return texto, corte, conteo_filtrado["facturas"] > 0
         texto = (
             f"Durante {periodo} se registraron "
             f"{_ventas_validas_texto(resumen['ventas_validas'])} con detalle."
@@ -2296,9 +2323,23 @@ def _responder_intent(
         )
         if not marcas:
             return "No hay marcas registradas en la copia DBISAM."
+        patron_ubicacion = re.compile(
+            r"\b(pasill[oa]|estante|anaquel|rack|ubicacion|fondo|lado)\b",
+            re.IGNORECASE,
+        )
+        ubicaciones = [m for m in marcas if patron_ubicacion.search(m)]
+        if len(ubicaciones) == len(marcas):
+            return (
+                "No hay marcas comerciales registradas en el espejo PostgreSQL: "
+                "el campo de marca del catálogo (FI_MARCA en a2 / dbisam_producto.marca) "
+                "se utiliza para ubicaciones físicas de estantes y pasillos "
+                f"({len(ubicaciones)} ubicaciones registradas, por ejemplo: "
+                f"{', '.join(ubicaciones[:5])})."
+            )
+        marcas_reales = [m for m in marcas if not patron_ubicacion.search(m)]
         return (
-            f"Hay {len(marcas)} marcas registradas en el inventario "
-            f"DBISAM: {', '.join(marcas)}."
+            f"Hay {len(marcas_reales)} marcas registradas en el inventario "
+            f"DBISAM: {', '.join(marcas_reales)}."
         )
 
     if clave == "categoria_producto":
@@ -3133,6 +3174,54 @@ def _responder_proveedores(
     return "Indique el producto o proveedor que desea consultar.", False
 
 
+def _responder_ultima_compra_producto(
+    deteccion: DeteccionIntent,
+    datos_catalogo: dict[str, Any],
+) -> tuple[str, bool]:
+    from app.services import estadisticas_ventas
+
+    codigos = tuple(p["codigo"] for p in deteccion.productos)
+    if not codigos:
+        termino = deteccion.filtro_producto or "ese producto"
+        return (
+            f"No encontré productos en el catálogo que coincidan con “{termino}”.",
+            False,
+        )
+    resultado = estadisticas_ventas.obtener_ultima_compra_producto(codigos)
+    reg = resultado.get("registro")
+    if reg is None:
+        termino = deteccion.filtro_producto or codigos[0]
+        if resultado.get("lineas_totales", 0) == 0:
+            cabeceras = resultado.get("cabeceras_compra", 0)
+            return (
+                f"Encontré {len(codigos)} referencia(s) para “{termino}” en el catálogo, "
+                f"pero el espejo PostgreSQL no tiene renglones de detalle de compras "
+                f"cargados en dbisam_compra_linea (hay {cabeceras} cabeceras de compra "
+                "sin detalle de productos sincronizado).",
+                False,
+            )
+        return (
+            f"No hay compras registradas en el espejo PostgreSQL para “{termino}”.",
+            False,
+        )
+
+    partes = [
+        f"La última compra registrada de {reg['descripcion']} ({reg['codigo']}) "
+        f"fue el {reg['fecha'].isoformat() if reg['fecha'] else 'sin fecha'} "
+        f"(documento {reg['documento'] or 'N/D'}): "
+        f"{_unidades_texto(reg['cantidad'])}"
+    ]
+    if reg.get("proveedor"):
+        partes.append(f"proveedor {reg['proveedor']}")
+    if reg.get("costo_ext") is not None and reg["costo_ext"] > 0:
+        partes.append(f"costo unitario USD {reg['costo_ext']:,.2f}")
+    elif reg.get("precio_con_descuento") is not None and reg["precio_con_descuento"] > 0:
+        partes.append(f"precio {_formatear_monto(reg['precio_con_descuento'])}")
+    texto = ", ".join(partes) + "."
+    nota = _nota_corte_datos(datos_catalogo)
+    return texto + nota, True
+
+
 def _responder_compras_periodo(
     deteccion: DeteccionIntent, pregunta: str, datos_catalogo: dict[str, Any]
 ) -> tuple[str, bool]:
@@ -3522,8 +3611,8 @@ def _datos_consultados(intencion: str) -> str:
         return "lista de precios P01 e IVA vigentes en la copia DBISAM"
     if intencion in {"proveedores_lista", "proveedor_producto"}:
         return "proveedores del catálogo cargado y registros DBISAM"
-    if intencion == "compras_periodo":
-        return "compras vigentes del período consultado"
+    if intencion in {"compras_periodo", "ultima_compra_producto"}:
+        return "compras vigentes del espejo PostgreSQL"
     if intencion in {
         "comparacion_ventas_periodos",
         "productos_sin_ventas_periodo",
@@ -3629,6 +3718,10 @@ def responder(
             intencion_exportacion_excel(consulta_efectiva) is not None
             and bool(deteccion.producto or deteccion.productos)
         )
+    elif deteccion.clave == "ultima_compra_producto":
+        intencion = deteccion.clave
+        texto, _hay_datos = _responder_ultima_compra_producto(deteccion, datos)
+        exportacion_disponible = False
     elif deteccion.clave == "compras_periodo":
         intencion = deteccion.clave
         try:
@@ -3959,6 +4052,16 @@ def preguntas_sugeridas(
                 "¿Qué productos no se han vendido en 90 días?",
                 "¿Cuánto compramos este mes?",
                 "¿Cuál fue la última venta registrada?",
+            ],
+        },
+        {
+            "nombre": "Compras",
+            "preguntas": [
+                "¿Cuál ha sido la última cabilla que se ha comprado?",
+                "¿Qué cantidad de cabilla de 7mm compré la última vez?",
+                "¿Cuánto compramos esta semana?",
+                "¿Cuánto compramos este mes?",
+                "¿Cuál fue la última compra registrada?",
             ],
         },
         {
