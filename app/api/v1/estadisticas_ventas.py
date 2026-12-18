@@ -88,7 +88,7 @@ def consultar_estadisticas_ventas(
 
     # Las tasas nunca interrumpen la consulta: si falta alguna, se informa
     # en su propio campo y el resto de las estadísticas se entrega igual.
-    resultado["tasas"] = tasas_cambio.obtener_tasas()
+    resultado["tasas"] = tasas_cambio.obtener_tasas(desde=desde, hasta=hasta)
     totales = tasas_cambio.totales_en_usd(
         resultado["resumen"]["total_neto"], resultado["tasas"]
     )

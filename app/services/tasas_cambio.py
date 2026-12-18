@@ -17,7 +17,7 @@ import logging
 import math
 import threading
 import time
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 from app.config import get_settings
@@ -39,6 +39,12 @@ _cache_bcv: dict[str, Any] = {
     "intento": None,  # time.monotonic() del último intento
     "motivo": None,  # motivo del último intento fallido
 }
+_cache_bcv_historico: dict[str, Any] = {
+    "tabla": None,  # list[tuple[date, Decimal]] ordenada ascendente
+    "momento": None,
+    "intento": None,
+    "motivo": None,
+}
 
 
 def _respuesta(
@@ -56,6 +62,8 @@ def _respuesta(
 
 
 def _formato_fecha(iso: str) -> str:
+    if len(iso) == 10:
+        return date.fromisoformat(iso).strftime("%d/%m/%Y")
     momento = datetime.fromisoformat(iso)
     return momento.strftime("%d/%m/%Y %H:%M")
 
@@ -138,6 +146,78 @@ def _tasa_bcv() -> dict[str, Any]:
         return _respuesta_bcv_cache(valor_cache, motivo)
 
 
+def _buscar_tasa_en_historico(
+    tabla: list[tuple[date, Any]],
+    fecha_objetivo: date,
+) -> tuple[date, Any] | None:
+    """Devuelve la tasa publicada en ``fecha_objetivo`` o la más reciente anterior."""
+    elegida: tuple[date, Any] | None = None
+    for fecha_item, tasa in tabla:
+        if fecha_item > fecha_objetivo:
+            break
+        elegida = (fecha_item, tasa)
+    return elegida
+
+
+def _tasa_bcv_por_fecha(fecha_objetivo: date) -> dict[str, Any]:
+    """Tasa BCV para una fecha puntual desde el histórico de DolarAPI."""
+    with _bloqueo:
+        ahora = time.monotonic()
+        tabla_cache = _cache_bcv_historico["tabla"]
+        momento_cache = _cache_bcv_historico["momento"]
+        ultimo_intento = _cache_bcv_historico["intento"]
+
+        vigente = (
+            tabla_cache is not None
+            and momento_cache is not None
+            and ahora - momento_cache < TTL_BCV_SEGUNDOS
+        )
+        if not vigente:
+            puede_reintentar = (
+                ultimo_intento is None
+                or ahora - ultimo_intento >= INTERVALO_REINTENTO_SEGUNDOS
+            )
+            if puede_reintentar:
+                _cache_bcv_historico["intento"] = ahora
+                try:
+                    tabla_nueva = auditoria_cambiaria.obtener_tasa_bcv_historico()
+                except auditoria_cambiaria.TasaCambioNoDisponible as exc:
+                    logger.info("Histórico BCV no disponible: %s", exc)
+                    _cache_bcv_historico["motivo"] = str(exc)
+                except Exception:
+                    logger.exception("No se pudo consultar el histórico BCV")
+                    _cache_bcv_historico["motivo"] = (
+                        "No se pudo consultar la tasa BCV en DolarAPI."
+                    )
+                else:
+                    tabla_cache = tabla_nueva
+                    _cache_bcv_historico["tabla"] = tabla_nueva
+                    _cache_bcv_historico["momento"] = ahora
+                    _cache_bcv_historico["motivo"] = None
+
+        if tabla_cache is not None:
+            encontrada = _buscar_tasa_en_historico(tabla_cache, fecha_objetivo)
+            if encontrada is not None:
+                fecha_pub, valor = encontrada
+                motivo = (
+                    None
+                    if vigente or _cache_bcv_historico["motivo"] is None
+                    else f"{_cache_bcv_historico['motivo']} Se muestra el último valor consultado."
+                )
+                return _respuesta(valor, FUENTE_BCV, fecha_pub.isoformat(), motivo)
+            return _respuesta(
+                None,
+                FUENTE_BCV,
+                None,
+                f"No hay tasa BCV registrada para {fecha_objetivo.strftime('%d/%m/%Y')}.",
+            )
+
+        motivo = _cache_bcv_historico["motivo"] or (
+            "No se pudo consultar la tasa BCV en DolarAPI."
+        )
+        return _respuesta(None, FUENTE_BCV, None, motivo)
+
+
 def _tasa_interna() -> dict[str, Any]:
     """Tasa interna desde la base de datos; si no hay datos, no falla."""
     try:
@@ -208,6 +288,19 @@ def promedios_en_usd(
     return _convertir_a_usd(promedio_bs, tasas)
 
 
-def obtener_tasas() -> dict[str, Any]:
-    """Tasas BCV (API) e interna (base de datos) del módulo de estadísticas."""
-    return {"bcv": _tasa_bcv(), "interna": _tasa_interna()}
+def obtener_tasas(
+    desde: date | None = None,
+    hasta: date | None = None,
+) -> dict[str, Any]:
+    """Tasas BCV (API) e interna (base de datos) del módulo de estadísticas.
+
+    Usa la tasa BCV vigente para la fecha final ``hasta`` del filtro (si es
+    un rango de varios días, toma la del último día del rango; si ``hasta`` es
+    hoy o posterior, o no se indica fecha, toma la última tasa publicada).
+    """
+    fecha_objetivo = hasta if hasta is not None else desde
+    if fecha_objetivo is not None and fecha_objetivo < date.today():
+        bcv = _tasa_bcv_por_fecha(fecha_objetivo)
+    else:
+        bcv = _tasa_bcv()
+    return {"bcv": bcv, "interna": _tasa_interna()}

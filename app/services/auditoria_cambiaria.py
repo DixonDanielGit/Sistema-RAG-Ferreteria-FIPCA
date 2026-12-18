@@ -7,6 +7,7 @@ import math
 import re
 import unicodedata
 from dataclasses import dataclass
+from datetime import date
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, Literal
@@ -17,10 +18,12 @@ from app.config import get_settings
 from app.services.dbisam_snapshot import leer_tabla_dbisam
 
 URL_TASA_BCV = "https://ve.dolarapi.com/v1/dolares/oficial"
+URL_TASA_BCV_HISTORICO = "https://ve.dolarapi.com/v1/historicos/dolares/oficial"
 INTENT_AUDITORIA_CAMBIARIA = "auditoria_cambiaria_administrativa"
 UMBRAL_DESCUENTO_PORCENTAJE = Decimal("20")
 TIMEOUT_API_SEGUNDOS = 8
 MAXIMO_RESPUESTA_API_BYTES = 16_384
+MAXIMO_RESPUESTA_HISTORICO_BYTES = 1_048_576
 COLUMNAS_AUDITORIA = (
     "Monto Sistema ($)",
     "Tasa BCV",
@@ -397,10 +400,10 @@ def obtener_tasa_paralelo(ruta_dbisam: Path) -> Decimal:
     return tasa
 
 
-def obtener_tasa_bcv() -> Decimal:
-    """Obtiene el promedio oficial USD publicado por DolarAPI."""
+def _solicitar_json_dolarapi(url: str, max_bytes: int) -> Any:
+    """Ejecuta una consulta GET a DolarAPI y valida el cuerpo JSON."""
     solicitud = Request(
-        URL_TASA_BCV,
+        url,
         headers={
             "Accept": "application/json",
             "User-Agent": "Sistema-RAG-Ferreteria-FIPCA/1.0",
@@ -413,7 +416,7 @@ def obtener_tasa_bcv() -> Decimal:
                 raise TasaCambioNoDisponible(
                     "DolarAPI no devolvió una respuesta exitosa para la tasa BCV."
                 )
-            contenido = respuesta.read(MAXIMO_RESPUESTA_API_BYTES + 1)
+            contenido = respuesta.read(max_bytes + 1)
     except TasaCambioNoDisponible:
         raise
     except (OSError, TimeoutError, URLError) as exc:
@@ -421,25 +424,20 @@ def obtener_tasa_bcv() -> Decimal:
             "No se pudo consultar la tasa BCV en DolarAPI."
         ) from exc
 
-    if len(contenido) > MAXIMO_RESPUESTA_API_BYTES:
+    if len(contenido) > max_bytes:
         raise TasaCambioNoDisponible(
             "La respuesta de DolarAPI excede el tamaño permitido."
         )
     try:
-        datos = json.loads(contenido.decode("utf-8"))
+        return json.loads(contenido.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise TasaCambioNoDisponible(
             "DolarAPI devolvió un JSON inválido para la tasa BCV."
         ) from exc
-    if (
-        not isinstance(datos, dict)
-        or str(datos.get("moneda", "")).upper() != "USD"
-        or str(datos.get("fuente", "")).casefold() != "oficial"
-    ):
-        raise TasaCambioNoDisponible(
-            "La respuesta de DolarAPI no corresponde a la tasa oficial USD."
-        )
-    valor = datos.get("promedio")
+
+
+def _validar_promedio_bcv(valor: Any) -> Decimal:
+    """Valida que el campo promedio de DolarAPI sea un Decimal positivo finito."""
     if isinstance(valor, bool) or not isinstance(valor, (int, float)):
         raise TasaCambioNoDisponible(
             "DolarAPI no entregó un promedio numérico para la tasa BCV."
@@ -459,6 +457,55 @@ def obtener_tasa_bcv() -> Decimal:
             "El promedio BCV de DolarAPI debe ser mayor que cero."
         )
     return tasa
+
+
+def obtener_tasa_bcv() -> Decimal:
+    """Obtiene el promedio oficial USD publicado por DolarAPI."""
+    datos = _solicitar_json_dolarapi(URL_TASA_BCV, MAXIMO_RESPUESTA_API_BYTES)
+    if (
+        not isinstance(datos, dict)
+        or str(datos.get("moneda", "")).upper() != "USD"
+        or str(datos.get("fuente", "")).casefold() != "oficial"
+    ):
+        raise TasaCambioNoDisponible(
+            "La respuesta de DolarAPI no corresponde a la tasa oficial USD."
+        )
+    return _validar_promedio_bcv(datos.get("promedio"))
+
+
+def obtener_tasa_bcv_historico() -> list[tuple[date, Decimal]]:
+    """Obtiene el histórico diario oficial BCV ordenado por fecha ascendente."""
+    datos = _solicitar_json_dolarapi(
+        URL_TASA_BCV_HISTORICO, MAXIMO_RESPUESTA_HISTORICO_BYTES
+    )
+    if not isinstance(datos, list):
+        raise TasaCambioNoDisponible(
+            "DolarAPI devolvió un histórico inválido para la tasa BCV."
+        )
+    por_fecha: dict[date, Decimal] = {}
+    for item in datos:
+        if (
+            not isinstance(item, dict)
+            or str(item.get("fuente", "")).casefold() != "oficial"
+        ):
+            continue
+        fecha_raw = item.get("fecha")
+        if not isinstance(fecha_raw, str):
+            continue
+        try:
+            fecha_item = date.fromisoformat(fecha_raw.strip()[:10])
+        except ValueError:
+            continue
+        try:
+            tasa = _validar_promedio_bcv(item.get("promedio"))
+        except TasaCambioNoDisponible:
+            continue
+        por_fecha[fecha_item] = tasa
+    if not por_fecha:
+        raise TasaCambioNoDisponible(
+            "DolarAPI no entregó registros históricos válidos para la tasa BCV."
+        )
+    return sorted(por_fecha.items(), key=lambda par: par[0])
 
 
 def calcular(

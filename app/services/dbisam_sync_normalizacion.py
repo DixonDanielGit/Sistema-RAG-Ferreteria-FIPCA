@@ -190,7 +190,14 @@ def normalizar_anulacion(fila: dict[str, Any]) -> tuple[dict[str, Any] | None, l
     tipo = _entero(fila.get("FTI_TIPO"))
     if id_op is None or tipo is None:
         return None, [_incidencia("dbisam_anulacion", None, "clave_invalida")]
-    return {"id_operacion": id_op, "tipo": tipo}, []
+    documento = _texto(fila.get("FTI_DOCUMENTO"), 40)
+    fecha_emision = _fecha(fila.get("FTI_FECHAEMISION"))
+    return {
+        "id_operacion": id_op,
+        "tipo": tipo,
+        "documento": documento or None,
+        "fecha_emision": fecha_emision,
+    }, []
 
 
 def normalizar_producto(fila: dict[str, Any]) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:

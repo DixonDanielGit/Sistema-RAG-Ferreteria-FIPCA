@@ -259,19 +259,26 @@ def _registrar_incidencias(
 def _upsert_anulaciones(cur, filas: list[dict[str, Any]], reconciliar: bool, page_size: int) -> int:
     escritas = 0
     if filas:
-        tuplas = [(f["id_operacion"], f["tipo"]) for f in filas]
+        tuplas = [
+            (f["id_operacion"], f["tipo"], f.get("documento"), f.get("fecha_emision"))
+            for f in filas
+        ]
         escritas += _ejecutar_lotes(
             cur,
             """
-            INSERT INTO dbisam_anulacion (id_operacion, tipo, presente_origen, actualizado_en)
+            INSERT INTO dbisam_anulacion (id_operacion, tipo, documento, fecha_emision, presente_origen, actualizado_en)
             VALUES %s
             ON CONFLICT (id_operacion, tipo) DO UPDATE SET
+                documento = EXCLUDED.documento,
+                fecha_emision = EXCLUDED.fecha_emision,
                 presente_origen = TRUE,
                 actualizado_en = CURRENT_TIMESTAMP
             WHERE dbisam_anulacion.presente_origen IS DISTINCT FROM TRUE
+               OR dbisam_anulacion.documento IS DISTINCT FROM EXCLUDED.documento
+               OR dbisam_anulacion.fecha_emision IS DISTINCT FROM EXCLUDED.fecha_emision
             """,
             tuplas,
-            "(%s, %s, TRUE, CURRENT_TIMESTAMP)",
+            "(%s, %s, %s, %s, TRUE, CURRENT_TIMESTAMP)",
             page_size,
         )
 
@@ -1100,7 +1107,7 @@ def sincronizar(
                 )
                 estado_arch, crudas = (
                     _leer_tabla_estable(
-                        ruta_anul, ("FTI_AUTOINCREMENT", "FTI_TIPO"), opcional=True
+                        ruta_anul, ("FTI_AUTOINCREMENT", "FTI_TIPO", "FTI_DOCUMENTO", "FTI_FECHAEMISION"), opcional=True
                     )
                     if leer_anul
                     else ("ok", [])

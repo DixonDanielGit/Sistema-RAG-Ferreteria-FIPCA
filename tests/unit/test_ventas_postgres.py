@@ -64,3 +64,65 @@ def test_detalle_postgres_calcula_porcentajes_con_datos_historicos(
     assert ventas[0]["costo_historico"] == (
         None if costo == 0 else costo
     )
+
+
+def test_normalizar_anulacion_extrae_documento():
+    import datetime as dt
+    from app.services.dbisam_sync_normalizacion import normalizar_anulacion
+
+    reg, inc = normalizar_anulacion(
+        {
+            "FTI_AUTOINCREMENT": 2386,
+            "FTI_TIPO": 11,
+            "FTI_DOCUMENTO": " 00063264 ",
+            "FTI_FECHAEMISION": dt.datetime(2026, 12, 17, 0, 0),
+        }
+    )
+    assert inc == []
+    assert reg == {
+        "id_operacion": 2386,
+        "tipo": 11,
+        "documento": "00063264",
+        "fecha_emision": dt.date(2026, 12, 17),
+    }
+
+    reg_sin_doc, inc_sin_doc = normalizar_anulacion(
+        {"FTI_AUTOINCREMENT": 1, "FTI_TIPO": 11}
+    )
+    assert inc_sin_doc == []
+    assert reg_sin_doc == {
+        "id_operacion": 1,
+        "tipo": 11,
+        "documento": None,
+        "fecha_emision": None,
+    }
+
+
+def test_obtener_estadisticas_cruza_anulaciones_por_documento(monkeypatch):
+    consultas: list[str] = []
+
+    def fake_uno(sql, *_args, **_kwargs):
+        consultas.append(sql)
+        if "ventas_validas" in sql:
+            return {"ventas_validas": 1, "total_neto": 100.0, "unidades_netas": 2.0}
+        if "dbisam_sync_estado" in sql:
+            return {"ultimo_resultado": "ok", "ultima_carga": None}
+        return {"cantidad": 0}
+
+    def fake_todos(sql, *_args, **_kwargs):
+        consultas.append(sql)
+        return []
+
+    monkeypatch.setattr(ventas_postgres, "consultar_uno", fake_uno)
+    monkeypatch.setattr(ventas_postgres, "consultar_todos", fake_todos)
+
+    res = ventas_postgres.obtener_estadisticas(
+        date(2026, 12, 16),
+        date(2026, 12, 16),
+    )
+    assert res["resumen"]["total_neto"] == 100.0
+    sql_anulaciones = [q for q in consultas if "dbisam_anulacion" in q]
+    assert sql_anulaciones
+    for q in sql_anulaciones:
+        assert "a.documento = v.documento" in q
+        assert "a.id_operacion = v.id_operacion" not in q

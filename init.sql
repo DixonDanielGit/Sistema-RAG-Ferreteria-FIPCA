@@ -591,6 +591,8 @@ COMMENT ON COLUMN dbisam_venta_linea.id_linea IS
 CREATE TABLE IF NOT EXISTS dbisam_anulacion (
     id_operacion     INTEGER NOT NULL,
     tipo             SMALLINT NOT NULL,
+    documento        VARCHAR(40),
+    fecha_emision    DATE,
     presente_origen  BOOLEAN NOT NULL DEFAULT TRUE,
     actualizado_en   TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT pk_dbisam_anulacion PRIMARY KEY (id_operacion, tipo)
@@ -795,6 +797,9 @@ CREATE INDEX IF NOT EXISTS idx_dbisam_venta_linea_codigo
     ON dbisam_venta_linea (codigo);
 CREATE INDEX IF NOT EXISTS idx_dbisam_anulacion_tipo
     ON dbisam_anulacion (tipo);
+CREATE INDEX IF NOT EXISTS idx_dbisam_anulacion_tipo_documento
+    ON dbisam_anulacion (tipo, documento, fecha_emision)
+    WHERE documento IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_dbisam_existencia_codigo
     ON dbisam_existencia (codigo);
 CREATE INDEX IF NOT EXISTS idx_dbisam_producto_categoria

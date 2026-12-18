@@ -19,6 +19,16 @@ def cache_limpio(monkeypatch):
     """Reinicia la caché de la tasa BCV entre pruebas."""
     monkeypatch.setattr(
         tasas_cambio,
+        "_cache_bcv_historico",
+        {
+            "tabla": None,
+            "momento": None,
+            "intento": None,
+            "motivo": None,
+        },
+    )
+    monkeypatch.setattr(
+        tasas_cambio,
         "_cache_bcv",
         {
             "valor": None,
@@ -311,3 +321,52 @@ def test_promedios_en_usd_sin_tasa_interna_no_inventan_el_promedio():
 
     assert promedios["bcv"] == pytest.approx(0.32)
     assert promedios["interna"] is None
+
+
+def test_obtener_tasas_usa_tasa_bcv_de_fecha_hasta(monkeypatch, cache_limpio):
+    from datetime import date
+
+    monkeypatch.setattr(
+        auditoria_cambiaria,
+        "obtener_tasa_bcv_historico",
+        lambda: [
+            (date(2026, 1, 30), Decimal("58.1200")),
+            (date(2026, 12, 11), Decimal("939.3233")),
+            (date(2026, 12, 16), Decimal("939.7554")),
+            (date(2026, 12, 18), Decimal("940.7704")),
+        ],
+    )
+    monkeypatch.setattr(
+        auditoria_cambiaria,
+        "obtener_tasa_bcv",
+        lambda: Decimal("940.7704"),
+    )
+    monkeypatch.setattr(
+        auditoria_cambiaria,
+        "obtener_tasa_paralelo",
+        lambda *_a, **_kw: Decimal("1100.0"),
+    )
+
+    # Un solo día pasado: usa la tasa exacta de ese día.
+    un_dia = tasas_cambio.obtener_tasas(
+        desde=date(2026, 12, 16),
+        hasta=date(2026, 12, 16),
+    )["bcv"]
+    assert un_dia["valor"] == pytest.approx(939.7554)
+    assert un_dia["actualizada"] == "2026-12-16"
+
+    # Rango pasado (ej. 4 al 31 de enero): usa la tasa de hasta (31, o 30 si 31 fue fin de semana).
+    rango_enero = tasas_cambio.obtener_tasas(
+        desde=date(2026, 1, 4),
+        hasta=date(2026, 1, 31),
+    )["bcv"]
+    assert rango_enero["valor"] == pytest.approx(58.1200)
+    assert rango_enero["actualizada"] == "2026-01-30"
+
+    # Rango hasta hoy: usa la última tasa BCV disponible.
+    hoy = date.today()
+    hasta_hoy = tasas_cambio.obtener_tasas(
+        desde=date(2026, 12, 1),
+        hasta=hoy,
+    )["bcv"]
+    assert hasta_hoy["valor"] == pytest.approx(940.7704)

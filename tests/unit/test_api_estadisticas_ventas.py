@@ -240,7 +240,7 @@ def test_estadisticas_ventas_devuelven_datos_del_servicio(monkeypatch):
     monkeypatch.setattr(
         api_estadisticas_ventas.tasas_cambio,
         "obtener_tasas",
-        lambda: tasas,
+        lambda *_args, **_kwargs: tasas,
     )
 
     respuesta = _cliente(permisos=[PERMISO]).get(

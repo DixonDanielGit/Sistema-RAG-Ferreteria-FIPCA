@@ -402,7 +402,7 @@ def generar_excel_estadisticas(
 
     if seccion == "resumen":
         resumen = datos["resumen"]
-        tasas = tasas_cambio.obtener_tasas()
+        tasas = tasas_cambio.obtener_tasas(desde=desde, hasta=hasta)
         totales = tasas_cambio.totales_en_usd(resumen["total_neto"], tasas)
         promedios = tasas_cambio.promedios_en_usd(
             resumen["promedio_neto"], tasas

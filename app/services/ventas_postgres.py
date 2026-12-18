@@ -112,8 +112,10 @@ def obtener_estadisticas(
                AND NOT EXISTS (
                    SELECT 1
                      FROM dbisam_anulacion a
-                    WHERE a.id_operacion = v.id_operacion
+                    WHERE a.documento = v.documento
+                      AND a.documento <> ''
                       AND a.tipo = 11
+                      AND a.fecha_emision = v.fecha_emision
                       AND a.presente_origen
                )
         ),
@@ -164,8 +166,10 @@ def obtener_estadisticas(
                )
                AND NOT EXISTS (
                    SELECT 1 FROM dbisam_anulacion a
-                    WHERE a.id_operacion = v.id_operacion
+                    WHERE a.documento = v.documento
+                      AND a.documento <> ''
                       AND a.tipo = 11
+                      AND a.fecha_emision = v.fecha_emision
                       AND a.presente_origen
                )
         ),
@@ -233,8 +237,10 @@ def obtener_estadisticas(
                AND v.fecha_operacion BETWEEN %s AND %s
                AND NOT EXISTS (
                    SELECT 1 FROM dbisam_anulacion a
-                    WHERE a.id_operacion = v.id_operacion
+                    WHERE a.documento = v.documento
+                      AND a.documento <> ''
                       AND a.tipo = 11
+                      AND a.fecha_emision = v.fecha_emision
                       AND a.presente_origen
                )
              GROUP BY l.codigo
@@ -291,8 +297,10 @@ def obtener_estadisticas(
                    AND v.fecha_operacion BETWEEN %s AND %s
                    AND NOT EXISTS (
                        SELECT 1 FROM dbisam_anulacion a
-                        WHERE a.id_operacion = v.id_operacion
+                        WHERE a.documento = v.documento
+                          AND a.documento <> ''
                           AND a.tipo = 11
+                          AND a.fecha_emision = v.fecha_emision
                           AND a.presente_origen
                    )
            ), 0) <= 0
@@ -403,8 +411,10 @@ def obtener_ventas_detalladas_periodo(
            AND v.fecha_operacion BETWEEN %s AND %s
            AND NOT EXISTS (
                SELECT 1 FROM dbisam_anulacion a
-                WHERE a.id_operacion = v.id_operacion
+                WHERE a.documento = v.documento
+                  AND a.documento <> ''
                   AND a.tipo = 11
+                  AND a.fecha_emision = v.fecha_emision
                   AND a.presente_origen
            )
            AND l.cantidad > 0
@@ -540,8 +550,10 @@ def obtener_resumen_ventas_avanzado(desde: date, hasta: date) -> dict[str, Any]:
            )
            AND NOT EXISTS (
                SELECT 1 FROM dbisam_anulacion a
-                WHERE a.id_operacion = v.id_operacion
+                WHERE a.documento = v.documento
+                  AND a.documento <> ''
                   AND a.tipo = v.tipo
+                  AND a.fecha_emision = v.fecha_emision
                   AND a.presente_origen
            )
          ORDER BY v.fecha_operacion DESC, v.id_operacion DESC
@@ -578,8 +590,10 @@ def obtener_resumen_ventas_avanzado(desde: date, hasta: date) -> dict[str, Any]:
            )
            AND NOT EXISTS (
                SELECT 1 FROM dbisam_anulacion a
-                WHERE a.id_operacion = v.id_operacion
+                WHERE a.documento = v.documento
+                  AND a.documento <> ''
                   AND a.tipo = v.tipo
+                  AND a.fecha_emision = v.fecha_emision
                   AND a.presente_origen
            )
         """,

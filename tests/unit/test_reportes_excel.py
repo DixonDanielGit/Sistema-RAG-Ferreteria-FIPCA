@@ -397,7 +397,7 @@ def _preparar_ventas(monkeypatch):
     monkeypatch.setattr(
         reportes_excel.tasas_cambio,
         "obtener_tasas",
-        lambda: {
+        lambda *_args, **_kwargs: {
             "bcv": {
                 "valor": 52.5,
                 "fuente": "DolarAPI (oficial BCV)",
