@@ -209,6 +209,24 @@ def _preparar_ventas(monkeypatch):
         "obtener_ventas_detalladas_periodo",
         lambda _desde, _hasta: [],
     )
+    monkeypatch.setattr(
+        reportes_excel.tasas_cambio,
+        "obtener_tasas",
+        lambda: {
+            "bcv": {
+                "valor": 52.5,
+                "fuente": "DolarAPI (oficial BCV)",
+                "actualizada": "2026-11-30T10:35:00-04:00",
+                "motivo": None,
+            },
+            "interna": {
+                "valor": None,
+                "fuente": "Base de datos (dbisam_tasa)",
+                "actualizada": None,
+                "motivo": "Sin datos de tasa interna en la base de datos.",
+            },
+        },
+    )
 
 
 def test_reporte_ventas_exporta_el_resumen_del_periodo(monkeypatch):
@@ -223,7 +241,7 @@ def test_reporte_ventas_exporta_el_resumen_del_periodo(monkeypatch):
     )
     hoja = _abrir(archivo)
 
-    assert archivo.filas == 10
+    assert archivo.filas == 16
     assert list(hoja.values)[4] == (
         "Desde",
         datetime(2026, 11, 1),
@@ -233,6 +251,36 @@ def test_reporte_ventas_exporta_el_resumen_del_periodo(monkeypatch):
         "Total neto registrado",
         125.0,
         "No equivale a dinero cobrado",
+    )
+    assert list(hoja.values)[12] == (
+        "Tasa BCV (Bs/USD)",
+        52.5,
+        "DolarAPI (oficial BCV) · actualizada el 30/11/2026 10:35",
+    )
+    assert list(hoja.values)[13] == (
+        "Total neto en USD (tasa BCV)",
+        2.38,
+        "Total neto registrado ÷ tasa BCV",
+    )
+    assert list(hoja.values)[14] == (
+        "Tasa interna (Bs/USD)",
+        "Sin datos",
+        "Sin datos de tasa interna en la base de datos.",
+    )
+    assert list(hoja.values)[15] == (
+        "Total neto en USD (tasa interna)",
+        "Sin datos",
+        "Total neto registrado ÷ tasa interna",
+    )
+    assert list(hoja.values)[16] == (
+        "Promedio neto por venta en USD (tasa BCV)",
+        1.19,
+        "Promedio neto por venta ÷ tasa BCV",
+    )
+    assert list(hoja.values)[17] == (
+        "Promedio neto por venta en USD (tasa interna)",
+        "Sin datos",
+        "Promedio neto por venta ÷ tasa interna",
     )
 
 

@@ -90,6 +90,14 @@ def test_modulo_muestra_filtros_y_navegacion_con_permiso(monkeypatch):
     assert 'id="ventas-menos-leyenda"' in html
     assert "ventas__tabla" not in html
     assert "El total neto es el importe facturado" in html
+    assert 'id="ventas-tasa-bcv"' in html
+    assert 'id="ventas-tasa-interna"' in html
+    assert 'id="ventas-total-usd-bcv"' in html
+    assert 'id="ventas-total-usd-interna"' in html
+    assert 'id="ventas-promedio-usd"' in html
+    assert 'id="ventas-promedio-usd-bcv"' in html
+    assert 'id="ventas-promedio-usd-interna"' in html
+    assert 'id="ventas-tasas-nota"' in html
 
 
 def test_tour_estadisticas_ancla_periodo_inicial_a_la_izquierda():

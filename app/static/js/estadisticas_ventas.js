@@ -66,6 +66,15 @@ import { inicializarValidacionFormulario } from "/static/js/expresionesRegulares
     currency: "VES",
     maximumFractionDigits: 2,
   });
+  var tasa = new Intl.NumberFormat("es-VE", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 4,
+  });
+  var dolares = new Intl.NumberFormat("es-VE", {
+    style: "currency",
+    currency: "USD",
+    maximumFractionDigits: 2,
+  });
 
   function claveFecha(fecha) {
     return [
@@ -434,6 +443,139 @@ import { inicializarValidacionFormulario } from "/static/js/expresionesRegulares
     contenedorGrafica.hidden = false;
   }
 
+  function textoTasa(registro) {
+    if (!registro || registro.valor === null || registro.valor === undefined) {
+      return "Sin datos";
+    }
+    var valor = Number(registro.valor);
+    return Number.isFinite(valor) ? tasa.format(valor) : "Sin datos";
+  }
+
+  function detalleTasa(registro) {
+    if (!registro) return "Sin datos disponibles.";
+    if (registro.valor === null || registro.valor === undefined) {
+      return registro.motivo || "Sin datos disponibles.";
+    }
+    var partes = [registro.fuente || ""];
+    if (registro.actualizada) {
+      var fecha = new Date(registro.actualizada);
+      if (!Number.isNaN(fecha.getTime())) {
+        partes.push(
+          "actualizada el " +
+            new Intl.DateTimeFormat("es-VE", {
+              dateStyle: "short",
+              timeStyle: "short",
+            }).format(fecha)
+        );
+      }
+    }
+    if (registro.motivo) partes.push(registro.motivo);
+    return partes.filter(Boolean).join(" · ");
+  }
+
+  function textoUsd(valorMonto) {
+    if (valorMonto === null || valorMonto === undefined) return "Sin datos";
+    var valor = Number(valorMonto);
+    return Number.isFinite(valor) ? dolares.format(valor) : "Sin datos";
+  }
+
+  function detalleUsd(concepto, nombreTasa, valorMonto, registroTasa) {
+    if (valorMonto === null || valorMonto === undefined) {
+      return (registroTasa && registroTasa.motivo) || "Sin datos disponibles.";
+    }
+    var valorTasa = registroTasa ? Number(registroTasa.valor) : NaN;
+    if (!Number.isFinite(valorTasa)) return "Sin datos disponibles.";
+    return (
+      concepto +
+      " ÷ " +
+      nombreTasa +
+      " (" +
+      tasa.format(valorTasa) +
+      " Bs/USD)"
+    );
+  }
+
+  function mostrarTasas(datos) {
+    var elementoBcv = document.getElementById("ventas-tasa-bcv");
+    var elementoInterna = document.getElementById("ventas-tasa-interna");
+    var totalBcv = document.getElementById("ventas-total-usd-bcv");
+    var totalInterna = document.getElementById("ventas-total-usd-interna");
+    var promedioUsd = document.getElementById("ventas-promedio-usd");
+    var promedioBcv = document.getElementById("ventas-promedio-usd-bcv");
+    var promedioInterna = document.getElementById(
+      "ventas-promedio-usd-interna"
+    );
+    var nota = document.getElementById("ventas-tasas-nota");
+    if (
+      !elementoBcv ||
+      !elementoInterna ||
+      !totalBcv ||
+      !totalInterna ||
+      !promedioUsd ||
+      !promedioBcv ||
+      !promedioInterna ||
+      !nota
+    ) {
+      return;
+    }
+
+    var tasas = datos.tasas || {};
+    var resumen = datos.resumen || {};
+    var bcv = tasas.bcv || null;
+    var interna = tasas.interna || null;
+    var totalMontoBcv = resumen.total_neto_usd_bcv;
+    var totalMontoInterna = resumen.total_neto_usd_interna;
+    var promedioMontoBcv = resumen.promedio_neto_usd_bcv;
+    var promedioMontoInterna = resumen.promedio_neto_usd_interna;
+    var sinPuntoFinal = function (texto) {
+      return texto.replace(/\.\s*$/, "");
+    };
+
+    elementoBcv.textContent = textoTasa(bcv);
+    elementoBcv.title = detalleTasa(bcv);
+    elementoInterna.textContent = textoTasa(interna);
+    elementoInterna.title = detalleTasa(interna);
+    totalBcv.textContent = textoUsd(totalMontoBcv);
+    totalBcv.title = detalleUsd(
+      "Total neto registrado",
+      "la tasa BCV",
+      totalMontoBcv,
+      bcv
+    );
+    totalInterna.textContent = textoUsd(totalMontoInterna);
+    totalInterna.title = detalleUsd(
+      "Total neto registrado",
+      "la tasa interna",
+      totalMontoInterna,
+      interna
+    );
+    promedioBcv.textContent = "BCV: " + textoUsd(promedioMontoBcv);
+    promedioInterna.textContent = "Interna: " + textoUsd(promedioMontoInterna);
+    promedioUsd.title =
+      "BCV: " +
+      detalleUsd(
+        "Promedio neto por venta",
+        "la tasa BCV",
+        promedioMontoBcv,
+        bcv
+      ) +
+      " · Interna: " +
+      detalleUsd(
+        "Promedio neto por venta",
+        "la tasa interna",
+        promedioMontoInterna,
+        interna
+      );
+    nota.textContent =
+      "Valores vigentes al consultar, no del período seleccionado. " +
+      "Tasa BCV: " +
+      sinPuntoFinal(detalleTasa(bcv)) +
+      ". Tasa interna: " +
+      sinPuntoFinal(detalleTasa(interna)) +
+      ". Los totales y el promedio en USD dividen su importe en bolívares " +
+      "entre cada tasa.";
+  }
+
   function mostrar(datos) {
     var resumen = datos.resumen;
     limpiarRankings();
@@ -451,6 +593,7 @@ import { inicializarValidacionFormulario } from "/static/js/expresionesRegulares
       "Del " + etiquetaPeriodo(datos.desde, "dia") + " al " +
       etiquetaPeriodo(datos.hasta, "dia") + ".";
     document.getElementById("ventas-fuente").textContent = datos.fuente;
+    mostrarTasas(datos);
     graficaMasVendidos = mostrarRankingPastel(
       "ventas-mas-grafica",
       "ventas-mas-leyenda",

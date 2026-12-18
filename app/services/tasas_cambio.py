@@ -1,0 +1,213 @@
+"""Tasas de cambio del módulo de estadísticas de ventas.
+
+Reúne las dos tasas que muestra el resumen del módulo:
+
+* **BCV**: se consulta en la API oficial de DolarAPI y se guarda en caché
+  durante ``TTL_BCV_SEGUNDOS`` para no depender de la red en cada carga;
+* **interna**: se lee de la tabla ``dbisam_tasa`` de la base de datos con la
+  misma extracción que usa el chat («tasa Paralelo»).
+
+Ninguna falla tira abajo las estadísticas: si una tasa no está disponible se
+devuelve ``valor: None`` y el motivo queda en ``motivo`` para mostrarlo.
+"""
+
+from __future__ import annotations
+
+import logging
+import math
+import threading
+import time
+from datetime import datetime
+from typing import Any
+
+from app.config import get_settings
+from app.services import auditoria_cambiaria
+
+logger = logging.getLogger("ferreteria.tasas")
+
+# Vigencia de la tasa BCV consultada y pausa mínima entre intentos fallidos.
+TTL_BCV_SEGUNDOS = 900
+INTERVALO_REINTENTO_SEGUNDOS = 60
+FUENTE_BCV = "DolarAPI (oficial BCV)"
+FUENTE_INTERNA = "Base de datos (dbisam_tasa)"
+
+_bloqueo = threading.Lock()
+_cache_bcv: dict[str, Any] = {
+    "valor": None,  # último valor consultado con éxito
+    "momento": None,  # time.monotonic() de esa consulta
+    "fecha": None,  # fecha local ISO de esa consulta
+    "intento": None,  # time.monotonic() del último intento
+    "motivo": None,  # motivo del último intento fallido
+}
+
+
+def _respuesta(
+    valor: Any,
+    fuente: str,
+    fecha: str | None,
+    motivo: str | None,
+) -> dict[str, Any]:
+    return {
+        "valor": float(valor) if valor is not None else None,
+        "fuente": fuente,
+        "actualizada": fecha,
+        "motivo": motivo,
+    }
+
+
+def _formato_fecha(iso: str) -> str:
+    momento = datetime.fromisoformat(iso)
+    return momento.strftime("%d/%m/%Y %H:%M")
+
+
+def describir(registro: dict[str, Any]) -> str:
+    """Descripción en español de una tasa para reportes y notas."""
+    if registro.get("valor") is None:
+        return registro.get("motivo") or "Sin datos disponibles."
+    partes = [registro.get("fuente") or ""]
+    fecha = registro.get("actualizada")
+    if fecha:
+        partes.append(f"actualizada el {_formato_fecha(fecha)}")
+    if registro.get("motivo"):
+        partes.append(str(registro["motivo"]))
+    return " · ".join(parte for parte in partes if parte)
+
+
+def _respuesta_bcv_cache(valor: Any, motivo: str) -> dict[str, Any]:
+    """Devuelve el último valor guardado o el motivo por el que falta."""
+    if valor is not None:
+        return _respuesta(
+            valor,
+            FUENTE_BCV,
+            _cache_bcv["fecha"],
+            f"{motivo} Se muestra el último valor consultado.",
+        )
+    return _respuesta(None, FUENTE_BCV, None, motivo)
+
+
+def _tasa_bcv() -> dict[str, Any]:
+    """Tasa BCV desde DolarAPI con caché de 15 minutos y reintento acotado."""
+    with _bloqueo:
+        ahora = time.monotonic()
+        valor_cache = _cache_bcv["valor"]
+        momento_cache = _cache_bcv["momento"]
+        ultimo_intento = _cache_bcv["intento"]
+
+        vigente = (
+            valor_cache is not None
+            and momento_cache is not None
+            and ahora - momento_cache < TTL_BCV_SEGUNDOS
+        )
+        if vigente:
+            return _respuesta(
+                valor_cache, FUENTE_BCV, _cache_bcv["fecha"], None
+            )
+
+        puede_reintentar = (
+            ultimo_intento is None
+            or ahora - ultimo_intento >= INTERVALO_REINTENTO_SEGUNDOS
+        )
+        if puede_reintentar:
+            _cache_bcv["intento"] = ahora
+            try:
+                valor = auditoria_cambiaria.obtener_tasa_bcv()
+            except auditoria_cambiaria.TasaCambioNoDisponible as exc:
+                logger.info("Tasa BCV no disponible: %s", exc)
+                _cache_bcv["motivo"] = str(exc)
+                return _respuesta_bcv_cache(valor_cache, str(exc))
+            except Exception:
+                logger.exception("No se pudo consultar la tasa BCV")
+                _cache_bcv["motivo"] = (
+                    "No se pudo consultar la tasa BCV en DolarAPI."
+                )
+                return _respuesta_bcv_cache(
+                    valor_cache, _cache_bcv["motivo"]
+                )
+            _cache_bcv["valor"] = valor
+            _cache_bcv["momento"] = ahora
+            _cache_bcv["fecha"] = datetime.now().astimezone().isoformat(
+                timespec="seconds"
+            )
+            _cache_bcv["motivo"] = None
+            return _respuesta(valor, FUENTE_BCV, _cache_bcv["fecha"], None)
+
+        # Hubo un intento fallido hace poco: no se vuelve a golpear la API.
+        motivo = _cache_bcv["motivo"] or (
+            "No se pudo consultar la tasa BCV en DolarAPI."
+        )
+        return _respuesta_bcv_cache(valor_cache, motivo)
+
+
+def _tasa_interna() -> dict[str, Any]:
+    """Tasa interna desde la base de datos; si no hay datos, no falla."""
+    try:
+        valor = auditoria_cambiaria.obtener_tasa_paralelo(
+            get_settings().dbisam_data_path
+        )
+    except auditoria_cambiaria.TasaCambioNoDisponible as exc:
+        logger.info("Tasa interna no disponible: %s", exc)
+        return _respuesta(
+            None,
+            FUENTE_INTERNA,
+            None,
+            "Sin datos de tasa interna en la base de datos.",
+        )
+    except Exception:
+        logger.exception("No se pudo leer la tasa interna")
+        return _respuesta(
+            None, FUENTE_INTERNA, None, "No se pudo leer la tasa interna."
+        )
+    return _respuesta(valor, FUENTE_INTERNA, None, None)
+
+
+def _convertir_a_usd(
+    monto_bs: Any,
+    tasas: dict[str, Any],
+) -> dict[str, float | None]:
+    """Divide un monto en Bs entre cada tasa.
+
+    Devuelve ``None`` cuando la tasa no está disponible o no es utilizable;
+    así el monto no se inventa con una tasa que no existe.
+    """
+
+    def convertir(registro: dict[str, Any] | None) -> float | None:
+        valor_tasa = registro.get("valor") if registro else None
+        if (
+            isinstance(valor_tasa, bool)
+            or not isinstance(valor_tasa, (int, float))
+            or not valor_tasa > 0
+        ):
+            return None
+        try:
+            monto = float(monto_bs)
+        except (TypeError, ValueError):
+            return None
+        if not math.isfinite(monto):
+            return None
+        return round(monto / float(valor_tasa), 2)
+
+    return {
+        "interna": convertir(tasas.get("interna")),
+        "bcv": convertir(tasas.get("bcv")),
+    }
+
+
+def totales_en_usd(
+    total_bs: Any,
+    tasas: dict[str, Any],
+) -> dict[str, float | None]:
+    """Convierte el total neto en Bs con cada tasa."""
+    return _convertir_a_usd(total_bs, tasas)
+
+
+def promedios_en_usd(
+    promedio_bs: Any,
+    tasas: dict[str, Any],
+) -> dict[str, float | None]:
+    """Convierte el promedio neto por venta en Bs con cada tasa."""
+    return _convertir_a_usd(promedio_bs, tasas)
+
+
+def obtener_tasas() -> dict[str, Any]:
+    """Tasas BCV (API) e interna (base de datos) del módulo de estadísticas."""
+    return {"bcv": _tasa_bcv(), "interna": _tasa_interna()}

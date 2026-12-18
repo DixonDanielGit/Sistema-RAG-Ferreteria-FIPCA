@@ -218,10 +218,29 @@ def test_estadisticas_ventas_devuelven_datos_del_servicio(monkeypatch):
         },
         "nota": "Total neto, no cobrado.",
     }
+    tasas = {
+        "bcv": {
+            "valor": 52.5,
+            "fuente": "DolarAPI (oficial BCV)",
+            "actualizada": "2026-04-30T12:00:00-04:00",
+            "motivo": None,
+        },
+        "interna": {
+            "valor": None,
+            "fuente": "Base de datos (dbisam_tasa)",
+            "actualizada": None,
+            "motivo": "Sin datos de tasa interna en la base de datos.",
+        },
+    }
     monkeypatch.setattr(
         api_estadisticas_ventas.estadisticas_ventas,
         "obtener_estadisticas",
         lambda desde, hasta: esperado,
+    )
+    monkeypatch.setattr(
+        api_estadisticas_ventas.tasas_cambio,
+        "obtener_tasas",
+        lambda: tasas,
     )
 
     respuesta = _cliente(permisos=[PERMISO]).get(
@@ -232,6 +251,12 @@ def test_estadisticas_ventas_devuelven_datos_del_servicio(monkeypatch):
     assert respuesta.status_code == 200
     assert respuesta.json()["resumen"]["ventas_validas"] == 1
     assert respuesta.json()["mas_vendidos"][0]["codigo"] == "A-1"
+    assert respuesta.json()["tasas"] == tasas
+    # 100 Bs ÷ 52.5 Bs/USD = 1.90 USD; sin tasa interna no se convierte.
+    assert respuesta.json()["resumen"]["total_neto_usd_bcv"] == 1.9
+    assert respuesta.json()["resumen"]["total_neto_usd_interna"] is None
+    assert respuesta.json()["resumen"]["promedio_neto_usd_bcv"] == 1.9
+    assert respuesta.json()["resumen"]["promedio_neto_usd_interna"] is None
 
 
 def test_estadisticas_ventas_muestran_error_de_fuente(monkeypatch):

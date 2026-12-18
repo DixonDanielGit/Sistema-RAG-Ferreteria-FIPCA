@@ -19,7 +19,12 @@ from app.core.logging import registrar_evento
 from app.models import preferencia_estadisticas_ventas
 from app.schemas.estadisticas_ventas_schema import RespuestaEstadisticasVentas
 from app.schemas.preferencias_ventas_schema import PreferenciaPeriodoVentas
-from app.services import chat_dbisam, estadisticas_ventas, reportes_excel
+from app.services import (
+    chat_dbisam,
+    estadisticas_ventas,
+    reportes_excel,
+    tasas_cambio,
+)
 
 router = APIRouter(tags=["Estadísticas de ventas"])
 PERMISO_ESTADISTICAS_VENTAS = "estadisticas:ventas:consultar"
@@ -75,11 +80,26 @@ def consultar_estadisticas_ventas(
     _: dict[str, Any] = Depends(requiere_permiso(PERMISO_ESTADISTICAS_VENTAS)),
 ) -> dict[str, Any]:
     try:
-        return estadisticas_ventas.obtener_estadisticas(desde, hasta)
+        resultado = estadisticas_ventas.obtener_estadisticas(desde, hasta)
     except chat_dbisam.FuenteDBISAMNoDisponible as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    # Las tasas nunca interrumpen la consulta: si falta alguna, se informa
+    # en su propio campo y el resto de las estadísticas se entrega igual.
+    resultado["tasas"] = tasas_cambio.obtener_tasas()
+    totales = tasas_cambio.totales_en_usd(
+        resultado["resumen"]["total_neto"], resultado["tasas"]
+    )
+    promedios = tasas_cambio.promedios_en_usd(
+        resultado["resumen"]["promedio_neto"], resultado["tasas"]
+    )
+    resultado["resumen"]["total_neto_usd_interna"] = totales["interna"]
+    resultado["resumen"]["total_neto_usd_bcv"] = totales["bcv"]
+    resultado["resumen"]["promedio_neto_usd_interna"] = promedios["interna"]
+    resultado["resumen"]["promedio_neto_usd_bcv"] = promedios["bcv"]
+    return resultado
 
 
 @router.get(

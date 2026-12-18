@@ -146,6 +146,32 @@
         <dt>Productos sin ventas</dt>
         <dd id="ventas-sin-ventas">—</dd>
       </div>
+      <div class="ventas__indicador">
+        <dt>Tasa BCV (Bs/USD)</dt>
+        <dd id="ventas-tasa-bcv" title="Consultando la tasa BCV…">—</dd>
+      </div>
+      <div class="ventas__indicador">
+        <dt>Total neto en USD (tasa BCV)</dt>
+        <dd id="ventas-total-usd-bcv"
+            title="Total neto registrado ÷ tasa BCV">—</dd>
+      </div>
+      <div class="ventas__indicador">
+        <dt>Tasa interna (Bs/USD)</dt>
+        <dd id="ventas-tasa-interna" title="Consultando la tasa interna…">—</dd>
+      </div>
+      <div class="ventas__indicador">
+        <dt>Total neto en USD (tasa interna)</dt>
+        <dd id="ventas-total-usd-interna"
+            title="Total neto registrado ÷ tasa interna">—</dd>
+      </div>
+      <div class="ventas__indicador">
+        <dt>Promedio neto por venta en USD</dt>
+        <dd id="ventas-promedio-usd"
+            title="Promedio neto por venta ÷ cada tasa">
+          <span id="ventas-promedio-usd-bcv">—</span>
+          <span id="ventas-promedio-usd-interna">—</span>
+        </dd>
+      </div>
     </dl>
     <p class="ventas__interpretacion">
       El total neto es el importe facturado, no el dinero cobrado. Las ventas
@@ -153,6 +179,11 @@
       las cantidades de sus líneas y el promedio divide el total neto entre
       esas operaciones. “Productos sin ventas” cuenta referencias con cero o
       menos unidades netas en el período.
+    </p>
+    <p class="ventas__interpretacion" id="ventas-tasas-nota">
+      La tasa BCV se consulta en DolarAPI cada 15 minutos y la tasa interna
+      se lee de la base de datos (dbisam_tasa); el valor mostrado es el
+      vigente al consultar, no el del período.
     </p>
     <div class="reporte-descarga">
       <button class="btn-fipca btn-fipca--fantasma"

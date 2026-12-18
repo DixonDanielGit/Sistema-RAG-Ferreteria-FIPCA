@@ -16,6 +16,16 @@ class ResumenVentas(BaseModel):
     unidades_netas: float = Field(allow_inf_nan=False)
     promedio_neto: float = Field(allow_inf_nan=False)
     productos_sin_ventas: int = Field(ge=0)
+    total_neto_usd_interna: float | None = Field(
+        default=None, allow_inf_nan=False
+    )
+    total_neto_usd_bcv: float | None = Field(default=None, allow_inf_nan=False)
+    promedio_neto_usd_interna: float | None = Field(
+        default=None, allow_inf_nan=False
+    )
+    promedio_neto_usd_bcv: float | None = Field(
+        default=None, allow_inf_nan=False
+    )
 
 
 class PuntoTendenciaVentas(BaseModel):
@@ -32,6 +42,22 @@ class ProductoRankingVentas(BaseModel):
     codigo: str
     nombre: str
     unidades_netas: float = Field(gt=0, allow_inf_nan=False)
+
+
+class TasaCambioEstadistica(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    valor: float | None = Field(default=None, allow_inf_nan=False)
+    fuente: str
+    actualizada: str | None = None
+    motivo: str | None = None
+
+
+class TasasCambioEstadistica(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    bcv: TasaCambioEstadistica
+    interna: TasaCambioEstadistica
 
 
 class EstadoSnapshotDBISAM(BaseModel):
@@ -52,6 +78,7 @@ class RespuestaEstadisticasVentas(BaseModel):
     tendencia: list[PuntoTendenciaVentas]
     mas_vendidos: list[ProductoRankingVentas]
     menos_vendidos: list[ProductoRankingVentas]
+    tasas: TasasCambioEstadistica
     fuente: str
     snapshot: EstadoSnapshotDBISAM
     nota: str

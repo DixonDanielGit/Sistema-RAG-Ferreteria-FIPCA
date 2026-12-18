@@ -193,7 +193,7 @@
         element: '[data-tour="estadisticas-ventas-resumen"]',
         popover: {
           title: "Resumen",
-          description: "El total neto es facturado, no cobrado; ventas válidas son operaciones vigentes con detalle. El promedio divide el total neto entre esas operaciones y productos sin ventas incluye referencias sin unidades netas positivas.",
+          description: "El total neto es facturado, no cobrado; ventas válidas son operaciones vigentes con detalle. El promedio divide el total neto entre esas operaciones y productos sin ventas incluye referencias sin unidades netas positivas. Al final del resumen aparecen la tasa BCV y la tasa interna vigentes al consultar, con el total neto y el promedio por venta convertidos a dólares con cada una.",
         },
       },
       {

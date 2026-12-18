@@ -11,7 +11,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 
 from app.models import inventario as inventario_model
-from app.services import chat_dbisam, estadisticas_ventas
+from app.services import chat_dbisam, estadisticas_ventas, tasas_cambio
 
 TIPO_XLSX = (
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -318,6 +318,11 @@ def generar_excel_estadisticas(
 
     if seccion == "resumen":
         resumen = datos["resumen"]
+        tasas = tasas_cambio.obtener_tasas()
+        totales = tasas_cambio.totales_en_usd(resumen["total_neto"], tasas)
+        promedios = tasas_cambio.promedios_en_usd(
+            resumen["promedio_neto"], tasas
+        )
         filas = [
             ["Desde", datos["desde"], "Período consultado"],
             ["Hasta", datos["hasta"], "Período consultado"],
@@ -330,6 +335,60 @@ def generar_excel_estadisticas(
                 "Productos sin unidades netas positivas",
                 resumen["productos_sin_ventas"],
                 "Incluye referencias con cero o menos unidades",
+            ],
+            [
+                "Tasa BCV (Bs/USD)",
+                (
+                    tasas["bcv"]["valor"]
+                    if tasas["bcv"]["valor"] is not None
+                    else "Sin datos"
+                ),
+                tasas_cambio.describir(tasas["bcv"]),
+            ],
+            [
+                "Total neto en USD (tasa BCV)",
+                (
+                    totales["bcv"]
+                    if totales["bcv"] is not None
+                    else "Sin datos"
+                ),
+                "Total neto registrado ÷ tasa BCV",
+            ],
+            [
+                "Tasa interna (Bs/USD)",
+                (
+                    tasas["interna"]["valor"]
+                    if tasas["interna"]["valor"] is not None
+                    else "Sin datos"
+                ),
+                tasas_cambio.describir(tasas["interna"]),
+            ],
+            [
+                "Total neto en USD (tasa interna)",
+                (
+                    totales["interna"]
+                    if totales["interna"] is not None
+                    else "Sin datos"
+                ),
+                "Total neto registrado ÷ tasa interna",
+            ],
+            [
+                "Promedio neto por venta en USD (tasa BCV)",
+                (
+                    promedios["bcv"]
+                    if promedios["bcv"] is not None
+                    else "Sin datos"
+                ),
+                "Promedio neto por venta ÷ tasa BCV",
+            ],
+            [
+                "Promedio neto por venta en USD (tasa interna)",
+                (
+                    promedios["interna"]
+                    if promedios["interna"] is not None
+                    else "Sin datos"
+                ),
+                "Promedio neto por venta ÷ tasa interna",
             ],
             ["Fuente", datos["fuente"], "Copia de solo lectura"],
             ["Nota", datos["nota"], "Alcance de los datos"],

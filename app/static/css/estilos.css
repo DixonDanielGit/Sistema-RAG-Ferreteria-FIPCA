@@ -9161,6 +9161,13 @@ div.datatable-contenedor .dt-paging .dt-paging-button.disabled:active {
   border-inline-start: 1px solid var(--borde);
 }
 
+/* Con las tasas y sus conversiones el resumen tiene diez indicadores: el
+   sexto abre la segunda fila de la rejilla de cinco columnas y no lleva
+   separador. */
+.ventas__indicador:nth-child(6) {
+  border-inline-start: 0;
+}
+
 .ventas__indicador dt {
   color: var(--texto-suave);
   font-size: 0.9rem;
@@ -9174,6 +9181,11 @@ div.datatable-contenedor .dt-paging .dt-paging-button.disabled:active {
   font-variant-numeric: tabular-nums;
   font-weight: 700;
   overflow-wrap: anywhere;
+}
+
+/* El promedio en USD apila sus dos conversiones (BCV e interna). */
+.ventas__indicador dd span {
+  display: block;
 }
 
 .ventas__interpretacion {
@@ -9319,6 +9331,21 @@ div.datatable-contenedor .dt-paging .dt-paging-button.disabled:active {
   .ventas__indicador:nth-child(4) {
     border-inline-start: 0;
   }
+
+  /* En tres columnas el sexto indicador vuelve a ser separador y el séptimo
+     abre la tercera fila. */
+  .ventas__indicador:nth-child(6) {
+    border-inline-start: 1px solid var(--borde);
+  }
+
+  .ventas__indicador:nth-child(7) {
+    border-inline-start: 0;
+  }
+
+  /* En tres columnas el décimo indicador abre la última fila sola. */
+  .ventas__indicador:nth-child(10) {
+    border-inline-start: 0;
+  }
 }
 
 @media (max-width: 640px) {
@@ -9351,6 +9378,11 @@ div.datatable-contenedor .dt-paging .dt-paging-button.disabled:active {
   }
 
   .ventas__indicador:nth-child(4) {
+    border-inline-start: 1px solid var(--borde);
+  }
+
+  /* En dos columnas el décimo indicador es la segunda celda de su fila. */
+  .ventas__indicador:nth-child(10) {
     border-inline-start: 1px solid var(--borde);
   }
 
