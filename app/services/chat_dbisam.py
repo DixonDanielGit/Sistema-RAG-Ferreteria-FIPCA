@@ -3214,9 +3214,9 @@ def _responder_ultima_compra_producto(
     if reg.get("proveedor"):
         partes.append(f"proveedor {reg['proveedor']}")
     if reg.get("costo_ext") is not None and reg["costo_ext"] > 0:
-        partes.append(f"costo unitario USD {reg['costo_ext']:,.2f}")
+        partes.append(f"costo unitario {_formatear_usd(reg['costo_ext'])}")
     elif reg.get("precio_con_descuento") is not None and reg["precio_con_descuento"] > 0:
-        partes.append(f"precio {_formatear_monto(reg['precio_con_descuento'])}")
+        partes.append(f"costo unitario {_formatear_usd(reg['precio_con_descuento'])}")
     texto = ", ".join(partes) + "."
     nota = _nota_corte_datos(datos_catalogo)
     return texto + nota, True
@@ -3240,13 +3240,13 @@ def _responder_compras_periodo(
         return (
             f"La última compra registrada fue el {ultima['fecha'].isoformat()} "
             f"(documento {ultima['documento']}) por un total neto de "
-            f"{_formatear_monto(ultima['total_neto'])}.",
+            f"{_formatear_usd(ultima['total_neto'])}.",
             True,
         )
     texto = (
         f"Durante {periodo} se registraron {resumen['compras_validas']} "
         f"compras válidas por un total neto de "
-        f"{_formatear_monto(resumen['total_neto'])} y "
+        f"{_formatear_usd(resumen['total_neto'])} y "
         f"{_unidades_texto(resumen['unidades'])}."
     )
     nota = _nota_corte_datos(

@@ -126,3 +126,46 @@ def test_obtener_estadisticas_cruza_anulaciones_por_documento(monkeypatch):
     for q in sql_anulaciones:
         assert "a.documento = v.documento" in q
         assert "a.id_operacion = v.id_operacion" not in q
+
+
+def test_upsert_operacion_lineas_soporta_compras(monkeypatch):
+    from app.services import dbisam_sync
+
+    sqls: list[str] = []
+
+    class FakeCursor:
+        rowcount = 1
+
+        def execute(self, sql, *_args):
+            sqls.append(sql)
+
+    monkeypatch.setattr(
+        dbisam_sync,
+        "_ejecutar_lotes",
+        lambda _cur, sql, _tuplas, _tpl, _ps: sqls.append(sql) or 1,
+    )
+    linea = {
+        "id_linea": 6650,
+        "id_operacion": 51975,
+        "linea": 9,
+        "documento": "09122026",
+        "tipo_operacion": 6,
+        "estado": 1,
+        "visible": True,
+        "codigo": "SPAC-2",
+        "cantidad": 4.0,
+        "fecha_operacion": date(2026, 12, 9),
+        "precio_con_descuento": 13.13,
+        "precio_sin_descuento": 13.13,
+        "costo_actual_ext": None,
+    }
+    escritas = dbisam_sync._upsert_operacion_lineas(
+        FakeCursor(),
+        "dbisam_compra_linea",
+        [linea],
+        reconciliar=True,
+        page_size=100,
+    )
+    assert escritas == 2
+    assert any("INSERT INTO dbisam_compra_linea" in q for q in sqls)
+    assert any("UPDATE dbisam_compra_linea" in q for q in sqls)

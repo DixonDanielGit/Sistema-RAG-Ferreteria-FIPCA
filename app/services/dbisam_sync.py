@@ -671,6 +671,115 @@ def _upsert_tasas(cur, filas: list[dict[str, Any]], reconciliar: bool, page_size
     return escritas
 
 
+def _reconciliar_ausencias_lineas(
+    cur,
+    tabla: Literal["dbisam_venta_linea", "dbisam_compra_linea"],
+    lineas: list[dict[str, Any]],
+) -> int:
+    if lineas:
+        cur.execute(
+            f"""
+            UPDATE {tabla} l
+               SET presente_origen = FALSE, actualizado_en = CURRENT_TIMESTAMP
+             WHERE l.presente_origen
+               AND NOT (l.id_linea = ANY(%s::bigint[]))
+            """,
+            ([l["id_linea"] for l in lineas],),
+        )
+    else:
+        cur.execute(
+            f"""
+            UPDATE {tabla}
+               SET presente_origen = FALSE, actualizado_en = CURRENT_TIMESTAMP
+             WHERE presente_origen
+            """
+        )
+    return max(cur.rowcount, 0)
+
+
+def _upsert_operacion_lineas(
+    cur,
+    tabla: Literal["dbisam_venta_linea", "dbisam_compra_linea"],
+    lineas: list[dict[str, Any]],
+    *,
+    reconciliar: bool,
+    page_size: int,
+) -> int:
+    """Inserta o actualiza renglones de venta o compra y reconcilia ausencias."""
+    if tabla not in {"dbisam_venta_linea", "dbisam_compra_linea"}:
+        raise ValueError(f"Tabla de renglones no soportada: {tabla}")
+    escritas = 0
+    if lineas:
+        tuplas_lin = [
+            (
+                l["id_linea"],
+                l["id_operacion"],
+                l["linea"],
+                l["documento"],
+                l["tipo_operacion"],
+                l["estado"],
+                l["visible"],
+                l["codigo"],
+                l["cantidad"],
+                l["fecha_operacion"],
+                l["precio_con_descuento"],
+                l["precio_sin_descuento"],
+                l["costo_actual_ext"],
+            )
+            for l in lineas
+        ]
+        escritas += _ejecutar_lotes(
+            cur,
+            f"""
+            INSERT INTO {tabla} (
+                id_linea, id_operacion, linea, documento, tipo_operacion,
+                estado, visible, codigo, cantidad, fecha_operacion,
+                precio_con_descuento, precio_sin_descuento, costo_actual_ext,
+                presente_origen, actualizado_en
+            )
+            VALUES %s
+            ON CONFLICT (id_linea) DO UPDATE SET
+                id_operacion = EXCLUDED.id_operacion,
+                linea = EXCLUDED.linea,
+                documento = EXCLUDED.documento,
+                tipo_operacion = EXCLUDED.tipo_operacion,
+                estado = EXCLUDED.estado,
+                visible = EXCLUDED.visible,
+                codigo = EXCLUDED.codigo,
+                cantidad = EXCLUDED.cantidad,
+                fecha_operacion = EXCLUDED.fecha_operacion,
+                precio_con_descuento = EXCLUDED.precio_con_descuento,
+                precio_sin_descuento = EXCLUDED.precio_sin_descuento,
+                costo_actual_ext = EXCLUDED.costo_actual_ext,
+                presente_origen = TRUE,
+                actualizado_en = CURRENT_TIMESTAMP
+            WHERE (
+                {tabla}.id_operacion, {tabla}.linea,
+                {tabla}.documento, {tabla}.tipo_operacion,
+                {tabla}.estado, {tabla}.visible,
+                {tabla}.codigo, {tabla}.cantidad,
+                {tabla}.fecha_operacion, {tabla}.precio_con_descuento,
+                {tabla}.precio_sin_descuento, {tabla}.costo_actual_ext,
+                {tabla}.presente_origen
+            ) IS DISTINCT FROM (
+                EXCLUDED.id_operacion, EXCLUDED.linea,
+                EXCLUDED.documento, EXCLUDED.tipo_operacion,
+                EXCLUDED.estado, EXCLUDED.visible,
+                EXCLUDED.codigo, EXCLUDED.cantidad,
+                EXCLUDED.fecha_operacion, EXCLUDED.precio_con_descuento,
+                EXCLUDED.precio_sin_descuento, EXCLUDED.costo_actual_ext, TRUE
+            )
+            """,
+            tuplas_lin,
+            "(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, TRUE, CURRENT_TIMESTAMP)",
+            page_size,
+        )
+
+    if reconciliar:
+        escritas += _reconciliar_ausencias_lineas(cur, tabla, lineas)
+    return escritas
+
+
 def _upsert_ventas(
     cur,
     cabeceras: list[dict[str, Any]],
@@ -740,71 +849,13 @@ def _upsert_ventas(
             page_size,
         )
 
-    if lineas:
-        tuplas_lin = [
-            (
-                l["id_linea"],
-                l["id_operacion"],
-                l["linea"],
-                l["documento"],
-                l["tipo_operacion"],
-                l["estado"],
-                l["visible"],
-                l["codigo"],
-                l["cantidad"],
-                l["fecha_operacion"],
-                l["precio_con_descuento"],
-                l["precio_sin_descuento"],
-                l["costo_actual_ext"],
-            )
-            for l in lineas
-        ]
-        escritas += _ejecutar_lotes(
-            cur,
-            """
-            INSERT INTO dbisam_venta_linea (
-                id_linea, id_operacion, linea, documento, tipo_operacion,
-                estado, visible, codigo, cantidad, fecha_operacion,
-                precio_con_descuento, precio_sin_descuento, costo_actual_ext,
-                presente_origen, actualizado_en
-            )
-            VALUES %s
-            ON CONFLICT (id_linea) DO UPDATE SET
-                id_operacion = EXCLUDED.id_operacion,
-                linea = EXCLUDED.linea,
-                documento = EXCLUDED.documento,
-                tipo_operacion = EXCLUDED.tipo_operacion,
-                estado = EXCLUDED.estado,
-                visible = EXCLUDED.visible,
-                codigo = EXCLUDED.codigo,
-                cantidad = EXCLUDED.cantidad,
-                fecha_operacion = EXCLUDED.fecha_operacion,
-                precio_con_descuento = EXCLUDED.precio_con_descuento,
-                precio_sin_descuento = EXCLUDED.precio_sin_descuento,
-                costo_actual_ext = EXCLUDED.costo_actual_ext,
-                presente_origen = TRUE,
-                actualizado_en = CURRENT_TIMESTAMP
-            WHERE (
-                dbisam_venta_linea.id_operacion, dbisam_venta_linea.linea,
-                dbisam_venta_linea.documento, dbisam_venta_linea.tipo_operacion,
-                dbisam_venta_linea.estado, dbisam_venta_linea.visible,
-                dbisam_venta_linea.codigo, dbisam_venta_linea.cantidad,
-                dbisam_venta_linea.fecha_operacion, dbisam_venta_linea.precio_con_descuento,
-                dbisam_venta_linea.precio_sin_descuento, dbisam_venta_linea.costo_actual_ext,
-                dbisam_venta_linea.presente_origen
-            ) IS DISTINCT FROM (
-                EXCLUDED.id_operacion, EXCLUDED.linea,
-                EXCLUDED.documento, EXCLUDED.tipo_operacion,
-                EXCLUDED.estado, EXCLUDED.visible,
-                EXCLUDED.codigo, EXCLUDED.cantidad,
-                EXCLUDED.fecha_operacion, EXCLUDED.precio_con_descuento,
-                EXCLUDED.precio_sin_descuento, EXCLUDED.costo_actual_ext, TRUE
-            )
-            """,
-            tuplas_lin,
-            "(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, TRUE, CURRENT_TIMESTAMP)",
-            page_size,
-        )
+    escritas += _upsert_operacion_lineas(
+        cur,
+        "dbisam_venta_linea",
+        lineas,
+        reconciliar=False,
+        page_size=page_size,
+    )
 
     if reconciliar:
         if cabeceras:
@@ -830,25 +881,7 @@ def _upsert_ventas(
             )
         escritas += max(cur.rowcount, 0)
 
-        if lineas:
-            cur.execute(
-                """
-                UPDATE dbisam_venta_linea l
-                   SET presente_origen = FALSE, actualizado_en = CURRENT_TIMESTAMP
-                 WHERE l.presente_origen
-                   AND NOT (l.id_linea = ANY(%s::bigint[]))
-                """,
-                ([l["id_linea"] for l in lineas],),
-            )
-        else:
-            cur.execute(
-                """
-                UPDATE dbisam_venta_linea
-                   SET presente_origen = FALSE, actualizado_en = CURRENT_TIMESTAMP
-                 WHERE presente_origen
-                """
-            )
-        escritas += max(cur.rowcount, 0)
+        escritas += _reconciliar_ausencias_lineas(cur, "dbisam_venta_linea", lineas)
 
     afectadas = {(c["id_operacion"], c["tipo"]) for c in cabeceras} | {
         (l["id_operacion"], l["tipo_operacion"]) for l in lineas
@@ -1577,6 +1610,7 @@ def sincronizar(
 
                 ruta_cab = _resolver_archivo(carpeta, "SOperacionInv.dat")
                 ruta_lin = _resolver_archivo(carpeta, "SDetalleVenta.dat")
+                ruta_comp = _resolver_archivo(carpeta, "SDetalleCompra.dat")
 
                 es_reconciliacion = modo == "reconciliacion"
                 if modo in {"auto", "ventas"} and not destino_vacio and marca_actual is not None:
@@ -1597,9 +1631,28 @@ def sincronizar(
                     es_completa
                     or not _fuente_sin_cambios(ruta_cab, "SOperacionInv.dat", marcas_vn)
                     or not _fuente_sin_cambios(ruta_lin, "SDetalleVenta.dat", marcas_vn)
+                    or (
+                        ruta_comp.is_file()
+                        and not _fuente_sin_cambios(ruta_comp, "SDetalleCompra.dat", marcas_vn)
+                    )
                 )
 
                 if leer_ventas:
+                    campos_detalle = (
+                        "FDI_AUTOINCREMENT",
+                        "FDI_OPERACION_AUTOINCREMENT",
+                        "FDI_LINEA",
+                        "FDI_DOCUMENTO",
+                        "FDI_TIPOOPERACION",
+                        "FDI_STATUS",
+                        "FDI_VISIBLE",
+                        "FDI_CODIGO",
+                        "FDI_CANTIDAD",
+                        "FDI_FECHAOPERACION",
+                        "FDI_PRECIOCONDESCUENTO",
+                        "FDI_PRECIOSINDESCUENTO",
+                        "FDI_COSTOACTUALEXT",
+                    )
                     est_cab, cr_cab = _leer_tabla_estable(
                         ruta_cab,
                         (
@@ -1616,27 +1669,14 @@ def sincronizar(
                             "FTI_DEPOSITOSOURCE",
                         ),
                     )
-                    est_lin, cr_lin = _leer_tabla_estable(
-                        ruta_lin,
-                        (
-                            "FDI_AUTOINCREMENT",
-                            "FDI_OPERACION_AUTOINCREMENT",
-                            "FDI_LINEA",
-                            "FDI_DOCUMENTO",
-                            "FDI_TIPOOPERACION",
-                            "FDI_STATUS",
-                            "FDI_VISIBLE",
-                            "FDI_CODIGO",
-                            "FDI_CANTIDAD",
-                            "FDI_FECHAOPERACION",
-                            "FDI_PRECIOCONDESCUENTO",
-                            "FDI_PRECIOSINDESCUENTO",
-                            "FDI_COSTOACTUALEXT",
-                        ),
+                    est_lin, cr_lin = _leer_tabla_estable(ruta_lin, campos_detalle)
+                    est_comp, cr_comp = _leer_tabla_estable(
+                        ruta_comp, campos_detalle, opcional=True
                     )
                 else:
                     est_cab, cr_cab = "ok", []
                     est_lin, cr_lin = "ok", []
+                    est_comp, cr_comp = "ok", []
 
                 cabs_norm: list[dict[str, Any]] = []
                 for f in cr_cab:
@@ -1654,10 +1694,19 @@ def sincronizar(
                         lins_norm.append(r)
                 lins_norm = _deduplicar(lins_norm, lambda r: r["id_linea"], "dbisam_venta_linea", inc_vn)
 
-                lectura_estable = est_cab == "ok" and est_lin == "ok"
+                comp_norm: list[dict[str, Any]] = []
+                for f in cr_comp:
+                    r, incs = normalizar_venta_linea(f, tabla="dbisam_compra_linea")
+                    inc_vn.extend(incs)
+                    if r is not None:
+                        comp_norm.append(r)
+                comp_norm = _deduplicar(comp_norm, lambda r: r["id_linea"], "dbisam_compra_linea", inc_vn)
+
+                lectura_estable = est_cab == "ok" and est_lin == "ok" and est_comp in {"ok", "no_disponible"}
 
                 if es_completa and desde is None and hasta is None:
                     cabs_sel, lins_sel = cabs_norm, lins_norm
+                    comp_sel = comp_norm
                 else:
                     win_desde, win_hasta = calcular_ventana(
                         marca_actual,
@@ -1672,6 +1721,9 @@ def sincronizar(
                         win_hasta = dt.datetime.combine(hasta, dt.time.max)
                     cabs_sel, lins_sel = seleccionar_operaciones_ventana(
                         cabs_norm, lins_norm, win_desde, win_hasta
+                    )
+                    _, comp_sel = seleccionar_operaciones_ventana(
+                        cabs_norm, comp_norm, win_desde, win_hasta
                     )
 
                 # Incidencias cruzadas sobre el subconjunto seleccionado
@@ -1719,12 +1771,20 @@ def sincronizar(
                             page_size=page_size,
                             incidencias=inc_vn,
                         )
+                        if est_comp == "ok":
+                            escritas += _upsert_operacion_lineas(
+                                cur,
+                                "dbisam_compra_linea",
+                                comp_sel,
+                                reconciliar=marcar_ausencias,
+                                page_size=page_size,
+                            )
                         _registrar_incidencias(cur, id_ejecucion, inc_vn, page_size)
 
                 conj = ResultadoConjunto(
                     "ventas",
                     "ok" if lectura_estable else "parcial",
-                    len(cr_cab) + len(cr_lin),
+                    len(cr_cab) + len(cr_lin) + len(cr_comp),
                     escritas,
                     len(inc_vn),
                     int((time.monotonic() - t0) * 1000),
@@ -1736,6 +1796,7 @@ def sincronizar(
                             for ruta, clave in (
                                 (ruta_cab, "SOperacionInv.dat"),
                                 (ruta_lin, "SDetalleVenta.dat"),
+                                (ruta_comp, "SDetalleCompra.dat"),
                             ):
                                 marca = _marca_fuente(ruta)
                                 if marca is not None:
