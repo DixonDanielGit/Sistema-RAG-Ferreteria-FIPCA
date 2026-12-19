@@ -182,6 +182,8 @@ def normalizar_venta_linea(
         "precio_sin_descuento": _numero(fila.get("FDI_PRECIOSINDESCUENTO")),
         "costo_actual_ext": _numero(fila.get("FDI_COSTOACTUALEXT")),
     }
+    if tabla == "dbisam_compra_linea":
+        registro["codigo_proveedor"] = _texto(fila.get("FDI_CLIENTEPROVEEDOR"), 64)
     return registro, incidencias
 
 

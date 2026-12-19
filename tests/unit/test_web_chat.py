@@ -258,7 +258,7 @@ def test_chat_incluye_categoria_administrativa_solo_con_permiso(
     )
     assert "Dame una lista de productos que se vendieron el año pasado" in html
     assert "8 ejemplos" in html
-    assert html.count('class="chat__sugerencias-categoria"') == 4
+    assert html.count('class="chat__sugerencias-categoria"') == 5
     assert re.search(
         r'data-modo-preguntas="administrativo"[^>]*hidden',
         html,

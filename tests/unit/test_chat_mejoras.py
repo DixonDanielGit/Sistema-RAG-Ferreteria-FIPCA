@@ -116,3 +116,64 @@ def test_quien_nos_vende_no_incluye_nos_como_termino():
     assert det is not None
     assert det.clave == "proveedor_producto"
     assert [p["codigo"] for p in det.productos] == ["CT-I"]
+
+
+def test_stock_historico_por_fecha_cemento(monkeypatch):
+    from app.services import estadisticas_ventas
+
+    productos = _PRODUCTOS_PRUEBA + [
+        {"codigo": "CT-I", "nombre": "CEMENTO GRIS SACO 42,5KG", "categoria": "FERRETERIA", "marca": "", "stock": 675.0, "precio_usd": 8.0, "precio_bs": 8800.0},
+    ]
+    det = chat_intents.detectar("cuanto cemento quedaba el 17/12/26", productos)
+    assert det is not None
+    assert det.clave == "stock_producto_fecha"
+    assert [p["codigo"] for p in det.productos] == ["CT-I"]
+
+    monkeypatch.setattr(
+        chat_dbisam,
+        "_cargar_datos",
+        lambda: {"productos": productos, "deposito": 1, "resumen": {}},
+    )
+    monkeypatch.setattr(
+        estadisticas_ventas,
+        "obtener_stock_historico_productos",
+        lambda fecha, codigos: {
+            "CT-I": {
+                "stock_actual": 675.0,
+                "vendido_posterior": 97.0,
+                "comprado_posterior": 0.0,
+                "stock_fecha": 772.0,
+            }
+        },
+    )
+    resp = chat_dbisam.responder("cuanto cemento quedaba el 17/12/26")
+    assert resp["intencion"] == "stock_producto_fecha"
+    assert "772 unidades estimadas al cierre del 2026-12-17" in resp["respuesta"]
+    assert resp["exportacion_disponible"] is True
+
+    from app.services import chat_exportaciones
+    archivo = chat_exportaciones.generar_excel("cuanto cemento quedaba el 17/12/26")
+    assert archivo.intencion == "stock_producto_fecha"
+    assert archivo.filas == 1
+    assert archivo.nombre == "stock-historico-2026-12-17.xlsx"
+
+    det_sin_verbo = chat_intents.detectar("cuantas arandelas planas de 1/2 el 17/12/26", productos)
+    assert det_sin_verbo is not None
+    assert det_sin_verbo.clave == "stock_producto_fecha"
+    assert [p["codigo"] for p in det_sin_verbo.productos] == ["20A-080"]
+
+    for variante in (
+        "cuanto cemento quedo el 7/1/26",
+        "cuanto cemento hubo el 7/1/26",
+        "cuanto cemento sobro el 7/1/26",
+        "cuanto cemento quedo el mes pasado",
+        "cuanto cemento quedo el año pasado",
+        "cuanto cemento quedo la semana pasada",
+        "cuanto cemento quedo los ultimos 2 meses",
+        "cuanto cemento quedo hoy",
+        "cuanto cemento quedo ayer",
+    ):
+        det_var = chat_intents.detectar(variante, productos)
+        assert det_var is not None
+        assert det_var.clave == "stock_producto_fecha"
+        assert [p["codigo"] for p in det_var.productos] == ["CT-I"]

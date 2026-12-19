@@ -658,6 +658,94 @@ def obtener_resumen_ventas_avanzado(desde: date, hasta: date) -> dict[str, Any]:
     }
 
 
+def obtener_stock_historico_productos(
+    fecha_objetivo: date,
+    codigos: tuple[str, ...],
+) -> dict[str, dict[str, float]]:
+    """Estima el stock al cierre de ``fecha_objetivo`` revirtiendo movimientos posteriores."""
+    if not codigos:
+        return {}
+    filas = consultar_todos(
+        """
+        WITH prods AS (
+            SELECT unnest(%s::varchar[]) AS codigo
+        ),
+        stock_actual AS (
+            SELECT e.codigo,
+                   COALESCE(SUM(e.existencia), 0) AS existencia
+              FROM dbisam_existencia e
+              JOIN prods p ON p.codigo = e.codigo
+             WHERE e.presente_origen
+             GROUP BY e.codigo
+        ),
+        mov_ventas AS (
+            SELECT l.codigo,
+                   COALESCE(SUM(CASE WHEN l.tipo_operacion = 12 THEN -l.cantidad ELSE l.cantidad END), 0) AS neto_vendido
+              FROM dbisam_venta_linea l
+              JOIN dbisam_venta v
+                ON v.id_operacion = l.id_operacion
+               AND v.tipo = l.tipo_operacion
+              JOIN prods p ON p.codigo = l.codigo
+             WHERE l.tipo_operacion IN (11, 12)
+               AND l.estado = 1
+               AND l.presente_origen
+               AND v.tipo IN (11, 12)
+               AND v.estado = 1
+               AND v.visible
+               AND v.presente_origen
+               AND v.fecha_operacion > %s
+               AND NOT EXISTS (
+                   SELECT 1 FROM dbisam_anulacion a
+                    WHERE a.documento = v.documento
+                      AND a.documento <> ''
+                      AND a.tipo = v.tipo
+                      AND a.fecha_emision = v.fecha_emision
+                      AND a.presente_origen
+               )
+             GROUP BY l.codigo
+        ),
+        mov_compras AS (
+            SELECT c.codigo,
+                   COALESCE(SUM(c.cantidad), 0) AS comprado
+              FROM dbisam_compra_linea c
+              LEFT JOIN dbisam_venta v
+                ON v.id_operacion = c.id_operacion
+               AND v.tipo = c.tipo_operacion
+              JOIN prods p ON p.codigo = c.codigo
+             WHERE c.presente_origen
+               AND (c.estado IS NULL OR c.estado = 1)
+               AND COALESCE(c.fecha_operacion, v.fecha_emision) > %s
+             GROUP BY c.codigo
+        )
+        SELECT p.codigo,
+               sa.existencia AS stock_actual,
+               COALESCE(mv.neto_vendido, 0) AS vendido_posterior,
+               COALESCE(mc.comprado, 0) AS comprado_posterior
+          FROM prods p
+          LEFT JOIN stock_actual sa ON sa.codigo = p.codigo
+          LEFT JOIN mov_ventas mv ON mv.codigo = p.codigo
+          LEFT JOIN mov_compras mc ON mc.codigo = p.codigo
+        """,
+        (list(codigos), fecha_objetivo, fecha_objetivo),
+        rag=True,
+    )
+    resultado: dict[str, dict[str, float]] = {}
+    for f in filas:
+        if f["stock_actual"] is None:
+            continue
+        actual = float(f["stock_actual"])
+        vendido = float(f["vendido_posterior"] or 0)
+        comprado = float(f["comprado_posterior"] or 0)
+        estimado = actual + vendido - comprado
+        resultado[f["codigo"]] = {
+            "stock_actual": round(actual, 2),
+            "vendido_posterior": round(vendido, 2),
+            "comprado_posterior": round(comprado, 2),
+            "stock_fecha": round(estimado, 2),
+        }
+    return resultado
+
+
 def contar_facturas_filtradas(
     desde: date,
     hasta: date,
@@ -723,6 +811,8 @@ def obtener_ultima_compra_producto(codigos: tuple[str, ...]) -> dict[str, Any]:
                c.costo_actual_ext,
                c.precio_con_descuento,
                COALESCE(
+                   NULLIF(pr_exacto.descripcion, ''),
+                   NULLIF(c.codigo_proveedor, ''),
                    (SELECT string_agg(DISTINCT pr.descripcion, ', ' ORDER BY pr.descripcion)
                       FROM dbisam_producto_proveedor pp
                       JOIN dbisam_proveedor pr
@@ -739,6 +829,9 @@ def obtener_ultima_compra_producto(codigos: tuple[str, ...]) -> dict[str, Any]:
           LEFT JOIN dbisam_producto p
             ON p.codigo = c.codigo
            AND p.presente_origen
+          LEFT JOIN dbisam_proveedor pr_exacto
+            ON pr_exacto.codigo = c.codigo_proveedor
+           AND pr_exacto.presente_origen
          WHERE c.presente_origen
            AND (c.estado IS NULL OR c.estado = 1)
            AND c.codigo = ANY(%s)

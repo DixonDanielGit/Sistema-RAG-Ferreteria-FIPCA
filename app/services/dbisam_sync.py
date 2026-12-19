@@ -710,6 +710,7 @@ def _upsert_operacion_lineas(
         raise ValueError(f"Tabla de renglones no soportada: {tabla}")
     escritas = 0
     if lineas:
+        con_proveedor = tabla == "dbisam_compra_linea"
         tuplas_lin = [
             (
                 l["id_linea"],
@@ -725,16 +726,30 @@ def _upsert_operacion_lineas(
                 l["precio_con_descuento"],
                 l["precio_sin_descuento"],
                 l["costo_actual_ext"],
+                *(
+                    (l.get("codigo_proveedor") or "",)
+                    if con_proveedor
+                    else ()
+                ),
             )
             for l in lineas
         ]
+        col_prov = ", codigo_proveedor" if con_proveedor else ""
+        upd_prov = (
+            ",\n                codigo_proveedor = EXCLUDED.codigo_proveedor"
+            if con_proveedor
+            else ""
+        )
+        cmp_prov_a = f", {tabla}.codigo_proveedor" if con_proveedor else ""
+        cmp_prov_b = ", EXCLUDED.codigo_proveedor" if con_proveedor else ""
+        tpl_prov = ", %s" if con_proveedor else ""
         escritas += _ejecutar_lotes(
             cur,
             f"""
             INSERT INTO {tabla} (
                 id_linea, id_operacion, linea, documento, tipo_operacion,
                 estado, visible, codigo, cantidad, fecha_operacion,
-                precio_con_descuento, precio_sin_descuento, costo_actual_ext,
+                precio_con_descuento, precio_sin_descuento, costo_actual_ext{col_prov},
                 presente_origen, actualizado_en
             )
             VALUES %s
@@ -750,7 +765,7 @@ def _upsert_operacion_lineas(
                 fecha_operacion = EXCLUDED.fecha_operacion,
                 precio_con_descuento = EXCLUDED.precio_con_descuento,
                 precio_sin_descuento = EXCLUDED.precio_sin_descuento,
-                costo_actual_ext = EXCLUDED.costo_actual_ext,
+                costo_actual_ext = EXCLUDED.costo_actual_ext{upd_prov},
                 presente_origen = TRUE,
                 actualizado_en = CURRENT_TIMESTAMP
             WHERE (
@@ -759,7 +774,7 @@ def _upsert_operacion_lineas(
                 {tabla}.estado, {tabla}.visible,
                 {tabla}.codigo, {tabla}.cantidad,
                 {tabla}.fecha_operacion, {tabla}.precio_con_descuento,
-                {tabla}.precio_sin_descuento, {tabla}.costo_actual_ext,
+                {tabla}.precio_sin_descuento, {tabla}.costo_actual_ext{cmp_prov_a},
                 {tabla}.presente_origen
             ) IS DISTINCT FROM (
                 EXCLUDED.id_operacion, EXCLUDED.linea,
@@ -767,11 +782,11 @@ def _upsert_operacion_lineas(
                 EXCLUDED.estado, EXCLUDED.visible,
                 EXCLUDED.codigo, EXCLUDED.cantidad,
                 EXCLUDED.fecha_operacion, EXCLUDED.precio_con_descuento,
-                EXCLUDED.precio_sin_descuento, EXCLUDED.costo_actual_ext, TRUE
+                EXCLUDED.precio_sin_descuento, EXCLUDED.costo_actual_ext{cmp_prov_b}, TRUE
             )
             """,
             tuplas_lin,
-            "(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, TRUE, CURRENT_TIMESTAMP)",
+            f"(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s{tpl_prov}, TRUE, CURRENT_TIMESTAMP)",
             page_size,
         )
 
@@ -1671,7 +1686,9 @@ def sincronizar(
                     )
                     est_lin, cr_lin = _leer_tabla_estable(ruta_lin, campos_detalle)
                     est_comp, cr_comp = _leer_tabla_estable(
-                        ruta_comp, campos_detalle, opcional=True
+                        ruta_comp,
+                        (*campos_detalle, "FDI_CLIENTEPROVEEDOR"),
+                        opcional=True,
                     )
                 else:
                     est_cab, cr_cab = "ok", []

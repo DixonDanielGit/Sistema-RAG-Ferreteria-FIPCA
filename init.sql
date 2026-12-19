@@ -721,6 +721,7 @@ CREATE TABLE IF NOT EXISTS dbisam_compra_linea (
     precio_con_descuento NUMERIC(18, 6),
     precio_sin_descuento NUMERIC(18, 6),
     costo_actual_ext     NUMERIC(18, 6),
+    codigo_proveedor     VARCHAR(64) NOT NULL DEFAULT '',
     presente_origen      BOOLEAN NOT NULL DEFAULT TRUE,
     cargado_en           TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     actualizado_en       TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP

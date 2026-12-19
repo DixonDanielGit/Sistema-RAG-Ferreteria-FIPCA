@@ -819,6 +819,16 @@ def obtener_resumen_ventas_avanzado(
     }
 
 
+def obtener_stock_historico_productos(
+    fecha_objetivo: date,
+    codigos: tuple[str, ...],
+) -> dict[str, dict[str, float]]:
+    """Estima el stock de los códigos indicados al cierre de ``fecha_objetivo``."""
+    from app.services import ventas_postgres
+
+    return ventas_postgres.obtener_stock_historico_productos(fecha_objetivo, codigos)
+
+
 def contar_facturas_filtradas(
     desde: date,
     hasta: date,

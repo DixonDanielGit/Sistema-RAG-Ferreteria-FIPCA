@@ -665,9 +665,10 @@ def _extraer_rango_stock(pregunta: str) -> tuple[float | None, float | None]:
 def _menciona_periodo(consulta: str) -> bool:
     return _coincide(
         consulta,
-        r"\b(hoy|ayer|anteayer|semana|mes|ultimos|ultimo|dias)\b",
+        r"\b(hoy|ayer|anteayer|semana|semanas|mes|meses|ultimos|ultimo|ultima|ultimas|dias|trimestre|semestre|hace)\b",
         r"\b(esta manana|hoy en la manana)\b",
-        r"\b(este ano|ano actual|ano en curso)\b",
+        r"\b(este ano|ano actual|ano en curso|ano pasado|ano anterior|ano previo|pasado ano|ultimo ano)\b",
+        r"\b(?:19|20)\d{2}\b",
         r"\b(dia anterior|dia previo)\b",
         r"\b\d{1,2}\s+\d{1,2}\s+(?:\d{2}|\d{4})\b",
         r"\b\d{4}\s+\d{1,2}\s+\d{1,2}\b",
@@ -754,6 +755,29 @@ _PALABRAS_RUIDO_BUSQUEDA = frozenset(
         "comprada",
         "compramos",
         "vez",
+        "quedaba",
+        "quedaban",
+        "quedo",
+        "quedaron",
+        "habia",
+        "hubo",
+        "existia",
+        "existian",
+        "existio",
+        "existieron",
+        "tenia",
+        "tenian",
+        "teniamos",
+        "tuvo",
+        "tuvieron",
+        "tuvimos",
+        "sobro",
+        "sobraron",
+        "sobraba",
+        "sobraban",
+        "restaba",
+        "restaban",
+        "resto",
         "actual",
         "actuales",
         "ahora",
@@ -2326,16 +2350,56 @@ def detectar(
                 marca,
                 corregidos,
             )
+        if _menciona_periodo(consulta) and _coincide(
+            consulta,
+            r"\b(stock|existencias?|disponibles?|qued[ao][n]?|quedaba[n]?|quedaron|habia|hubo|"
+            r"exist[ia][n]?|existio|existieron|tenia[n]?|teniamos|tuvo|tuvieron|tuvimos|"
+            r"sobr[oa][n]?|sobraba[n]?|sobraron|restaba[n]?|resto|hay|unidades)\b",
+        ):
+            return DeteccionIntent(
+                "stock_producto_fecha",
+                producto=producto,
+                productos=(producto,),
+                marca=marca,
+                terminos_corregidos=corregidos,
+            )
         if _coincide(
             consulta,
             r"\b(stock|existencias?|disponibles?|quedan|queda|hay|unidades|tienen|tienes|venden|busco)\b",
         ):
             return DeteccionIntent("stock_producto", producto, marca, corregidos)
 
+    # Stock histórico por fecha puntual para producto o familia.
+    if (
+        _menciona_periodo(consulta)
+        and not _coincide(
+            consulta,
+            r"\b(vend\w*|ventas?|factur\w*|compr\w*|cost\w*|cuest\w*|preci\w*|valor\w*)\b",
+        )
+        and _coincide(
+            consulta,
+            r"\b(quedaba[n]?|quedo|quedaron|habia|hubo|existia[n]?|existio|existieron|"
+            r"tenia[n]?|teniamos|tuvo|tuvieron|tuvimos|sobro|sobraron|sobraba[n]?|"
+            r"restaba[n]?|resto)\b",
+            r"\b(stock|existencias?|disponibles?|quedan|queda)\b",
+            r"^(?:cuant[oa]s?|que cantidad)\b",
+        )
+    ):
+        primarios, secundarios = extraer_terminos_producto(pregunta)
+        termino = " ".join(primarios or secundarios)
+        if termino or coincidencias_prod:
+            return DeteccionIntent(
+                "stock_producto_fecha",
+                producto=coincidencias_prod[0] if len(coincidencias_prod) == 1 else None,
+                productos=tuple(coincidencias_prod),
+                terminos_corregidos=corregidos,
+                filtro_producto=termino or None,
+            )
+
     # Búsqueda natural de productos (plurales, sinónimos, disponibilidad, código).
     if _coincide(
         consulta,
-        r"\b(tienen|tienes|venden|busco|busca|hay|stock|existencias?|disponibles?|queda|quedan|unidades)\b",
+        r"\b(tienen|tienes|venden|busco|busca|hay|stock|existencias?|disponibles?|queda|quedan|quedaba|quedaban|unidades)\b",
         r"\bquiero saber sobre\b",
         r"\bcual es el codigo\b",
     ):

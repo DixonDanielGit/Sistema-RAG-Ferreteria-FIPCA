@@ -1064,6 +1064,64 @@ def _generar_excel_informe(informe: dict[str, Any]) -> ArchivoExcelChat:
     )
 
 
+def _generar_excel_stock_producto_fecha(pregunta: str) -> ArchivoExcelChat:
+    from app.services import estadisticas_ventas
+
+    datos = chat_dbisam._cargar_datos()
+    deteccion = chat_dbisam.detectar(pregunta, datos["productos"])
+    if deteccion is None or deteccion.clave != "stock_producto_fecha":
+        raise ValueError("La consulta no corresponde a stock histórico por fecha.")
+    desde, hasta, _ = chat_dbisam.obtener_rango_periodo_ventas(deteccion, pregunta)
+    productos = list(deteccion.productos)
+    if not productos and deteccion.producto is not None:
+        productos = [deteccion.producto]
+    if not productos:
+        raise ValueError("No hay productos coincidentes para exportar.")
+
+    codigos = tuple(p["codigo"] for p in productos)
+    estimaciones = estadisticas_ventas.obtener_stock_historico_productos(hasta, codigos)
+    encontrados = [p for p in productos if p["codigo"] in estimaciones]
+    if not encontrados:
+        raise ValueError("No hay registros de existencia para exportar.")
+    encontrados.sort(
+        key=lambda p: (
+            -abs(estimaciones[p["codigo"]]["vendido_posterior"]),
+            -estimaciones[p["codigo"]]["stock_fecha"],
+            p["nombre"].casefold(),
+            p["codigo"],
+        )
+    )
+
+    libro = Workbook()
+    hoja = libro.active
+    hoja.title = "Stock histórico"
+    hoja.append(["Consulta", pregunta])
+    hoja.append(["Fecha consultada", hasta.isoformat()])
+    hoja.append(["Fuente", chat_dbisam.ETIQUETA_FUENTE])
+    hoja.append([])
+    hoja.append(["Código", "Producto", f"Stock estimado ({hasta.isoformat()})"])
+    fila_encabezado = hoja.max_row
+    for prod in encontrados:
+        est = estimaciones[prod["codigo"]]
+        hoja.append([prod["codigo"], prod["nombre"], est["stock_fecha"]])
+
+    _estilizar_encabezado(hoja, fila_encabezado)
+    hoja.freeze_panes = f"A{fila_encabezado + 1}"
+    hoja.auto_filter.ref = f"A{fila_encabezado}:C{max(fila_encabezado, hoja.max_row)}"
+    hoja.column_dimensions["A"].width = 20
+    hoja.column_dimensions["B"].width = 52
+    hoja.column_dimensions["C"].width = 26
+    for fila in range(fila_encabezado + 1, hoja.max_row + 1):
+        hoja.cell(fila, 3).number_format = "0.##"
+
+    return _guardar_libro(
+        libro,
+        f"stock-historico-{hasta.isoformat()}.xlsx",
+        filas=len(encontrados),
+        intencion="stock_producto_fecha",
+    )
+
+
 def _generar_excel_resultado_chat(
     pregunta: str, intencion: str
 ) -> ArchivoExcelChat:
@@ -1129,6 +1187,8 @@ def generar_excel(
         return _generar_excel_ranking_existencias(pregunta, intencion)
     if intencion in chat_dbisam.INTENTS_EXPORTACION_VENTAS_LISTA:
         return _generar_excel_productos_vendidos_periodo(pregunta)
+    if intencion == "stock_producto_fecha":
+        return _generar_excel_stock_producto_fecha(pregunta)
     if intencion in chat_dbisam.INTENTS_EXPORTACION_RESPUESTA:
         return _generar_excel_resultado_chat(pregunta, intencion)
     informe = chat_estadisticas.generar_estadisticas(pregunta)

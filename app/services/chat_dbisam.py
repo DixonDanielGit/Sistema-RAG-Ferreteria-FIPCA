@@ -970,6 +970,7 @@ def intencion_exportacion_excel(pregunta: str) -> str | None:
             "consultar_producto",
             "consulta_multiple_producto",
             "precio_producto",
+            "stock_producto_fecha",
         } and not (deteccion.producto or deteccion.productos):
             return None
         if deteccion.clave == "proveedor_producto" and not (
@@ -3174,6 +3175,68 @@ def _responder_proveedores(
     return "Indique el producto o proveedor que desea consultar.", False
 
 
+def _responder_stock_producto_fecha(
+    deteccion: DeteccionIntent,
+    pregunta: str,
+    datos_catalogo: dict[str, Any],
+) -> tuple[str, bool]:
+    from app.services import estadisticas_ventas
+
+    desde, hasta, etiqueta_periodo = obtener_rango_periodo_ventas(
+        deteccion, pregunta
+    )
+    productos = list(deteccion.productos)
+    if not productos and deteccion.producto is not None:
+        productos = [deteccion.producto]
+    if not productos:
+        termino = deteccion.filtro_producto or "esa consulta"
+        return (
+            f"No encontré productos que coincidan con “{termino}” en el espejo PostgreSQL.",
+            False,
+        )
+
+    codigos = tuple(p["codigo"] for p in productos)
+    estimaciones = estadisticas_ventas.obtener_stock_historico_productos(
+        hasta, codigos
+    )
+    encontrados = [p for p in productos if p["codigo"] in estimaciones]
+    if not encontrados:
+        termino = deteccion.filtro_producto or codigos[0]
+        return (
+            f"Los productos de “{termino}” no tienen registro de existencia en dbisam_existencia.",
+            False,
+        )
+
+    encontrados.sort(
+        key=lambda p: (
+            -abs(estimaciones[p["codigo"]]["vendido_posterior"]),
+            -estimaciones[p["codigo"]]["stock_fecha"],
+            p["nombre"].casefold(),
+            p["codigo"],
+        )
+    )
+
+    def _formatear_linea(prod: dict[str, Any]) -> str:
+        est = estimaciones[prod["codigo"]]
+        return f"{prod['nombre']} ({prod['codigo']}): {_cantidad(est['stock_fecha'])} unidades estimadas al cierre del {hasta.isoformat()}"
+
+    if len(encontrados) == 1:
+        texto = _formatear_linea(encontrados[0]) + "."
+    else:
+        lineas = [
+            f"{i}. {_formatear_linea(prod)}"
+            for i, prod in enumerate(encontrados[:5], start=1)
+        ]
+        texto = (
+            f"Stock estimado al cierre del {hasta.isoformat()} ({etiqueta_periodo}):\n"
+            + "\n".join(lineas)
+        )
+        if len(encontrados) > 5:
+            texto += f"\nSe muestran 5 de {len(encontrados)} referencias."
+
+    return texto, True
+
+
 def _responder_ultima_compra_producto(
     deteccion: DeteccionIntent,
     datos_catalogo: dict[str, Any],
@@ -3611,6 +3674,8 @@ def _datos_consultados(intencion: str) -> str:
         return "lista de precios P01 e IVA vigentes en la copia DBISAM"
     if intencion in {"proveedores_lista", "proveedor_producto"}:
         return "proveedores del catálogo cargado y registros DBISAM"
+    if intencion == "stock_producto_fecha":
+        return "existencia actual y movimientos posteriores del espejo PostgreSQL"
     if intencion in {"compras_periodo", "ultima_compra_producto"}:
         return "compras vigentes del espejo PostgreSQL"
     if intencion in {
@@ -3654,6 +3719,7 @@ INTENTS_EXPORTACION_RESPUESTA = frozenset(
         "productos_rango_precio",
         "proveedores_lista",
         "proveedor_producto",
+        "stock_producto_fecha",
     }
 )
 
@@ -3680,6 +3746,7 @@ def responder(
                     "stock_producto",
                     "proveedor_producto",
                     "ultima_compra_producto",
+                    "stock_producto_fecha",
                     "ventas_producto_periodo",
                     "ventas_producto_mes",
                     "ventas_producto_hoy",
@@ -3725,6 +3792,19 @@ def responder(
         exportacion_disponible = (
             intencion_exportacion_excel(consulta_efectiva) is not None
             and bool(deteccion.producto or deteccion.productos)
+        )
+    elif deteccion.clave == "stock_producto_fecha":
+        intencion = deteccion.clave
+        hay_datos = False
+        try:
+            texto, hay_datos = _responder_stock_producto_fecha(
+                deteccion, consulta_efectiva, datos
+            )
+        except ConsultaPeriodoInvalida as exc:
+            texto = str(exc)
+        exportacion_disponible = (
+            intencion_exportacion_excel(consulta_efectiva) is not None
+            and hay_datos
         )
     elif deteccion.clave == "ultima_compra_producto":
         intencion = deteccion.clave
@@ -4005,6 +4085,7 @@ def responder(
         "stock_bajo",
         "corte_datos",
         "repetir_respuesta",
+        "stock_producto_fecha",
     } and "Corte de la copia DBISAM:" not in texto:
         texto += _nota_corte_datos(datos)
 
@@ -4067,9 +4148,13 @@ def preguntas_sugeridas(
             "preguntas": [
                 "¿Cuál ha sido la última cabilla que se ha comprado?",
                 "¿Qué cantidad de cabilla de 7mm compré la última vez?",
+                "¿Qué cantidad de cabilla de 10mm compré la última vez?",
+                "¿Cuál fue la última compra registrada de sensa color?",
                 "¿Cuánto compramos esta semana?",
                 "¿Cuánto compramos este mes?",
+                "¿Cuántas compras hubo este mes?",
                 "¿Cuál fue la última compra registrada?",
+                "¿Quién nos vende Cemento gris?",
             ],
         },
         {
