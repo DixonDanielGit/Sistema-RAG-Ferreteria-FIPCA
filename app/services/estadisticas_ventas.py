@@ -848,6 +848,13 @@ def obtener_ultima_compra_producto(codigos: tuple[str, ...]) -> dict[str, Any]:
     return ventas_postgres.obtener_ultima_compra_producto(codigos)
 
 
+def obtener_ultima_compra_proveedor(nombre_proveedor: str) -> dict[str, Any]:
+    """Resuelve un proveedor y consulta su última compra en PostgreSQL."""
+    from app.services import ventas_postgres
+
+    return ventas_postgres.obtener_ultima_compra_proveedor(nombre_proveedor)
+
+
 def obtener_estadisticas_compras(
     desde: date,
     hasta: date,

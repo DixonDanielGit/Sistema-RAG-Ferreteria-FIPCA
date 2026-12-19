@@ -1122,6 +1122,101 @@ def _generar_excel_stock_producto_fecha(pregunta: str) -> ArchivoExcelChat:
     )
 
 
+def _generar_excel_ultima_compra_proveedor(
+    pregunta: str,
+) -> ArchivoExcelChat:
+    datos = chat_dbisam._cargar_datos()
+    deteccion = chat_dbisam.detectar(pregunta, datos["productos"])
+    if deteccion is None or deteccion.clave != "ultima_compra_proveedor":
+        raise ValueError(
+            "La consulta no corresponde a la última compra de un proveedor."
+        )
+    if not deteccion.proveedor_buscado:
+        raise ValueError(
+            "No se indicó un proveedor para consultar su última compra."
+        )
+    resultado = estadisticas_ventas.obtener_ultima_compra_proveedor(
+        deteccion.proveedor_buscado
+    )
+    if resultado.get("estado") != "encontrado":
+        raise ValueError("No hay un proveedor coincidente para exportar.")
+    proveedor = resultado["proveedor"]
+    compra = resultado.get("compra")
+    lineas = list(resultado.get("lineas") or [])
+    if not compra or not lineas:
+        raise ValueError(
+            "No hay compras registradas del proveedor para exportar."
+        )
+    fecha = compra.get("fecha")
+    fecha_texto = (
+        fecha.isoformat()
+        if hasattr(fecha, "isoformat")
+        else (str(fecha) if fecha else "")
+    )
+    documento = compra.get("documento") or ""
+
+    libro = Workbook()
+    hoja = libro.active
+    hoja.title = "Última compra"
+    hoja.append(["Proveedor", proveedor["descripcion"]])
+    hoja.append(["Código de proveedor", proveedor["codigo"]])
+    hoja.append(["Documento", documento])
+    hoja.append(["Fecha", fecha_texto])
+    hoja.append(["Total neto (USD)", compra.get("total_neto")])
+    hoja.append(["Consulta", pregunta])
+    hoja.append(["Fuente", chat_dbisam.ETIQUETA_FUENTE])
+    hoja.append([])
+    hoja.append(
+        [
+            "Código",
+            "Producto",
+            "Cantidad",
+            "Costo unitario (USD)",
+            "Documento",
+            "Fecha",
+            "Proveedor",
+        ]
+    )
+    fila_encabezado = hoja.max_row
+    for linea in lineas:
+        hoja.append(
+            [
+                linea["codigo"],
+                linea["descripcion"],
+                linea["cantidad"],
+                linea.get("costo_unitario"),
+                documento,
+                fecha_texto,
+                proveedor["descripcion"],
+            ]
+        )
+    _estilizar_encabezado(hoja, fila_encabezado)
+    hoja.freeze_panes = f"A{fila_encabezado + 1}"
+    hoja.auto_filter.ref = (
+        f"A{fila_encabezado}:G{max(fila_encabezado, hoja.max_row)}"
+    )
+    for columna, ancho in (
+        ("A", 20),
+        ("B", 52),
+        ("C", 12),
+        ("D", 22),
+        ("E", 16),
+        ("F", 14),
+        ("G", 38),
+    ):
+        hoja.column_dimensions[columna].width = ancho
+    for fila in range(fila_encabezado + 1, hoja.max_row + 1):
+        hoja.cell(fila, 3).number_format = "0.##"
+        hoja.cell(fila, 4).number_format = "#,##0.00"
+
+    return _guardar_libro(
+        libro,
+        f"ultima-compra-proveedor-{fecha_texto or 'sin-fecha'}.xlsx",
+        filas=len(lineas),
+        intencion="ultima_compra_proveedor",
+    )
+
+
 def _generar_excel_resultado_chat(
     pregunta: str, intencion: str
 ) -> ArchivoExcelChat:
@@ -1189,6 +1284,8 @@ def generar_excel(
         return _generar_excel_productos_vendidos_periodo(pregunta)
     if intencion == "stock_producto_fecha":
         return _generar_excel_stock_producto_fecha(pregunta)
+    if intencion == "ultima_compra_proveedor":
+        return _generar_excel_ultima_compra_proveedor(pregunta)
     if intencion in chat_dbisam.INTENTS_EXPORTACION_RESPUESTA:
         return _generar_excel_resultado_chat(pregunta, intencion)
     informe = chat_estadisticas.generar_estadisticas(pregunta)

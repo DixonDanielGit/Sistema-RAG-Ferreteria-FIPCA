@@ -9,6 +9,7 @@ from typing import Any
 
 from app.db.session import consultar_todos, consultar_uno
 from app.services import chat_dbisam
+from app.services.chat_intents import normalizar
 from app.services.ventas_precios import (
     normalizar_precios_usd,
     numero,
@@ -873,6 +874,295 @@ def obtener_ultima_compra_producto(codigos: tuple[str, ...]) -> dict[str, Any]:
         "registro": None,
         "lineas_totales": int(estado["lineas"]) if estado else 0,
         "cabeceras_compra": int(estado["cabeceras"]) if estado else 0,
+    }
+
+
+_PALABRAS_IGNORADAS_PROVEEDOR = frozenset(
+    {
+        "a",
+        "al",
+        "c",
+        "ca",
+        "cia",
+        "compania",
+        "de",
+        "del",
+        "e",
+        "el",
+        "empresa",
+        "en",
+        "la",
+        "las",
+        "los",
+        "para",
+        "por",
+        "proveedor",
+        "proveedores",
+        "rl",
+        "s",
+        "sa",
+        "senor",
+        "senora",
+        "un",
+        "una",
+        "y",
+    }
+)
+_UMBRAL_PROVEEDOR = 0.82
+_MARGEN_PROVEEDOR = 0.05
+_MAX_SUGERENCIAS_PROVEEDOR = 3
+
+
+def _tokens_proveedor(texto: str) -> list[str]:
+    return [
+        token
+        for token in normalizar(texto).split()
+        if len(token) > 1 and token not in _PALABRAS_IGNORADAS_PROVEEDOR
+    ]
+
+
+def _distancia_edicion(a: str, b: str) -> int:
+    if a == b:
+        return 0
+    if len(a) < len(b):
+        a, b = b, a
+    anterior = list(range(len(b) + 1))
+    for indice, caracter_a in enumerate(a, 1):
+        actual = [indice]
+        for posicion, caracter_b in enumerate(b, 1):
+            actual.append(
+                min(
+                    anterior[posicion] + 1,
+                    actual[posicion - 1] + 1,
+                    anterior[posicion - 1] + (caracter_a != caracter_b),
+                )
+            )
+        anterior = actual
+    return anterior[-1]
+
+
+def _similitud_texto(a: str, b: str) -> float:
+    if a == b:
+        return 1.0
+    if not a or not b:
+        return 0.0
+    return 1.0 - _distancia_edicion(a, b) / max(len(a), len(b))
+
+
+def puntaje_proveedor(consulta: str, nombre: str) -> float:
+    """Similitud simple por tokens y edición, tolerante a errores de escritura."""
+    consulta_norm = normalizar(consulta)
+    nombre_norm = normalizar(nombre)
+    if not consulta_norm or not nombre_norm:
+        return 0.0
+    if consulta_norm == nombre_norm:
+        return 1.0
+    tokens_consulta = _tokens_proveedor(consulta)
+    tokens_nombre = _tokens_proveedor(nombre)
+    puntaje_tokens = 0.0
+    if tokens_consulta and tokens_nombre:
+        total = sum(len(token) for token in tokens_consulta)
+        coincidencia = 0.0
+        for token in tokens_consulta:
+            mejor = max(
+                _similitud_texto(token, candidato)
+                for candidato in tokens_nombre
+            )
+            coincidencia += len(token) * mejor
+        puntaje_tokens = coincidencia / total
+    compacta_consulta = "".join(consulta_norm.split())
+    compacta_nombre = "".join(nombre_norm.split())
+    return max(
+        puntaje_tokens,
+        _similitud_texto(compacta_consulta, compacta_nombre),
+    )
+
+
+def _sugerencias_proveedor(
+    ordenados: list[tuple[float, bool, str, str]],
+) -> list[str]:
+    sugerencias: list[str] = []
+    for _puntaje, _compras, nombre, _codigo in ordenados:
+        if nombre and nombre not in sugerencias:
+            sugerencias.append(nombre)
+        if len(sugerencias) >= _MAX_SUGERENCIAS_PROVEEDOR:
+            break
+    return sugerencias
+
+
+def resolver_proveedor(
+    consulta: str, proveedores: list[dict[str, Any]]
+) -> dict[str, Any]:
+    """Resuelve un nombre de proveedor o devuelve sugerencias si es dudoso."""
+    ordenados: list[tuple[float, bool, str, str]] = []
+    for fila in proveedores:
+        codigo = str(fila.get("codigo") or "").strip()
+        nombre = str(fila.get("descripcion") or "").strip()
+        puntaje = puntaje_proveedor(consulta, nombre)
+        if puntaje > 0:
+            ordenados.append(
+                (
+                    puntaje,
+                    bool(fila.get("tiene_compras", True)),
+                    nombre,
+                    codigo,
+                )
+            )
+    ordenados.sort(
+        key=lambda item: (
+            -item[0],
+            not item[1],
+            item[2].casefold(),
+            item[3],
+        )
+    )
+    if not ordenados or ordenados[0][0] < _UMBRAL_PROVEEDOR:
+        return {
+            "estado": "no_encontrado",
+            "proveedor": None,
+            "sugerencias": _sugerencias_proveedor(ordenados),
+        }
+    segundo = ordenados[1][0] if len(ordenados) > 1 else 0.0
+    if ordenados[0][0] - segundo < _MARGEN_PROVEEDOR:
+        return {
+            "estado": "ambiguo",
+            "proveedor": None,
+            "sugerencias": _sugerencias_proveedor(ordenados),
+        }
+    _puntaje, _compras, nombre, codigo = ordenados[0]
+    return {
+        "estado": "encontrado",
+        "proveedor": {"codigo": codigo, "descripcion": nombre},
+        "sugerencias": [],
+    }
+
+
+def _costo_unitario_compra(
+    costo_ext: Any, precio_con_descuento: Any
+) -> float | None:
+    if costo_ext is not None:
+        costo = float(costo_ext)
+        if costo > 0:
+            return round(costo, 4)
+    if precio_con_descuento is not None:
+        return round(float(precio_con_descuento), 4)
+    return None
+
+
+def obtener_ultima_compra_proveedor(nombre_buscado: str) -> dict[str, Any]:
+    """Resuelve el proveedor y devuelve las líneas de su última compra."""
+    filas = consultar_todos(
+        """
+        SELECT pr.codigo,
+               pr.descripcion,
+               EXISTS (
+                   SELECT 1
+                     FROM dbisam_compra_linea c
+                    WHERE c.codigo_proveedor = pr.codigo
+                      AND c.tipo_operacion = 6
+                      AND c.presente_origen
+               ) AS tiene_compras
+          FROM dbisam_proveedor pr
+         WHERE pr.presente_origen
+           AND COALESCE(pr.estado, TRUE)
+        """,
+        rag=True,
+    )
+    resolucion = resolver_proveedor(nombre_buscado, list(filas))
+    if resolucion["estado"] != "encontrado":
+        return resolucion
+    proveedor = resolucion["proveedor"]
+    cabecera = consultar_uno(
+        """
+        SELECT c.id_operacion,
+               c.tipo_operacion,
+               COALESCE(
+                   MAX(NULLIF(BTRIM(c.documento), '')),
+                   MAX(NULLIF(BTRIM(v.documento), ''))
+               ) AS documento,
+               MAX(COALESCE(c.fecha_operacion, v.fecha_emision)) AS fecha,
+               MAX(v.total_neto) AS total_neto
+          FROM dbisam_compra_linea c
+          JOIN dbisam_venta v
+            ON v.id_operacion = c.id_operacion
+           AND v.tipo = c.tipo_operacion
+         WHERE c.codigo_proveedor = %s
+           AND c.tipo_operacion = 6
+           AND c.presente_origen
+           AND (c.estado IS NULL OR c.estado = 1)
+           AND v.tipo = 6
+           AND v.estado = 1
+           AND v.visible
+           AND v.presente_origen
+           AND COALESCE(c.fecha_operacion, v.fecha_emision) IS NOT NULL
+         GROUP BY c.id_operacion, c.tipo_operacion
+         ORDER BY fecha DESC, c.id_operacion DESC
+         LIMIT 1
+        """,
+        (proveedor["codigo"],),
+        rag=True,
+    )
+    if cabecera is None:
+        return {
+            "estado": "encontrado",
+            "proveedor": proveedor,
+            "compra": None,
+            "lineas": [],
+            "sugerencias": [],
+        }
+    filas_lineas = consultar_todos(
+        """
+        SELECT c.codigo,
+               COALESCE(NULLIF(BTRIM(p.descripcion), ''), c.codigo) AS descripcion,
+               c.cantidad,
+               c.precio_con_descuento,
+               c.costo_actual_ext
+          FROM dbisam_compra_linea c
+          LEFT JOIN dbisam_producto p
+            ON p.codigo = c.codigo
+           AND p.presente_origen
+         WHERE c.id_operacion = %s
+           AND c.tipo_operacion = %s
+           AND c.codigo_proveedor = %s
+           AND c.presente_origen
+           AND (c.estado IS NULL OR c.estado = 1)
+         ORDER BY c.id_linea
+        """,
+        (
+            cabecera["id_operacion"],
+            cabecera["tipo_operacion"],
+            proveedor["codigo"],
+        ),
+        rag=True,
+    )
+    lineas = [
+        {
+            "codigo": str(fila["codigo"] or "").strip(),
+            "descripcion": str(fila["descripcion"] or fila["codigo"] or "").strip(),
+            "cantidad": round(float(fila["cantidad"] or 0), 2),
+            "precio_con_descuento": float(fila["precio_con_descuento"])
+            if fila["precio_con_descuento"] is not None
+            else None,
+            "costo_ext": float(fila["costo_actual_ext"])
+            if fila["costo_actual_ext"] is not None
+            else None,
+            "costo_unitario": _costo_unitario_compra(
+                fila["costo_actual_ext"], fila["precio_con_descuento"]
+            ),
+        }
+        for fila in filas_lineas
+    ]
+    return {
+        "estado": "encontrado",
+        "proveedor": proveedor,
+        "compra": {
+            "id_operacion": int(cabecera["id_operacion"]),
+            "documento": str(cabecera["documento"] or "").strip(),
+            "fecha": cabecera["fecha"],
+            "total_neto": round(float(cabecera["total_neto"] or 0), 2),
+        },
+        "lineas": lineas,
+        "sugerencias": [],
     }
 
 

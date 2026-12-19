@@ -979,6 +979,10 @@ def intencion_exportacion_excel(pregunta: str) -> str | None:
             or deteccion.filtro_producto
         ):
             return None
+        if deteccion.clave == "ultima_compra_proveedor" and not (
+            deteccion.proveedor_buscado
+        ):
+            return None
         if deteccion.clave in _INTENTS_EXPORTACION_PERIODO:
             try:
                 obtener_rango_periodo_ventas(deteccion, pregunta)
@@ -3285,6 +3289,91 @@ def _responder_ultima_compra_producto(
     return texto + nota, True
 
 
+def _responder_ultima_compra_proveedor(
+    deteccion: DeteccionIntent,
+    datos_catalogo: dict[str, Any],
+) -> tuple[str, bool]:
+    from app.services import estadisticas_ventas
+
+    buscado = (deteccion.proveedor_buscado or "").strip()
+    resultado = estadisticas_ventas.obtener_ultima_compra_proveedor(buscado)
+    estado = resultado.get("estado")
+    sugerencias = [
+        str(nombre).strip()
+        for nombre in (resultado.get("sugerencias") or [])
+        if str(nombre).strip()
+    ]
+    if estado != "encontrado":
+        if estado == "ambiguo" and sugerencias:
+            texto = (
+                f"El proveedor “{buscado}” coincide con varios registros: "
+                + "; ".join(sugerencias)
+                + ". Indica el nombre completo, por favor."
+            )
+        elif sugerencias:
+            texto = (
+                f"No encontré un proveedor que coincida con “{buscado}”. "
+                f"¿Quisiste decir {sugerencias[0]}?"
+            )
+            if len(sugerencias) > 1:
+                texto += (
+                    " Otras opciones: " + "; ".join(sugerencias[1:]) + "."
+                )
+        else:
+            texto = (
+                f"No encontré un proveedor que coincida con “{buscado}” "
+                "en el espejo PostgreSQL."
+            )
+        return texto + _nota_corte_datos(datos_catalogo), False
+
+    proveedor = resultado["proveedor"]
+    compra = resultado.get("compra")
+    lineas = list(resultado.get("lineas") or [])
+    if not compra or not lineas:
+        texto = (
+            f"Encontré al proveedor {proveedor['descripcion']} "
+            f"({proveedor['codigo']}), pero no hay compras vigentes "
+            "registradas en el espejo PostgreSQL."
+        )
+        return texto + _nota_corte_datos(datos_catalogo), False
+
+    fecha = compra.get("fecha")
+    fecha_texto = (
+        fecha.isoformat()
+        if hasattr(fecha, "isoformat")
+        else (str(fecha) if fecha else "sin fecha")
+    )
+    resumen = (
+        f"La última compra registrada a {proveedor['descripcion']} "
+        f"({proveedor['codigo']}) fue el {fecha_texto} "
+        f"(documento {compra.get('documento') or 'N/D'}): "
+        f"{len(lineas)} {_nombre_cantidad_productos(len(lineas))}"
+    )
+    if compra.get("total_neto"):
+        resumen += (
+            f" por un total neto de {_formatear_usd(compra['total_neto'])}"
+        )
+    resumen += "."
+
+    mostrar = lineas[:20]
+    detalle = []
+    for indice, linea in enumerate(mostrar, 1):
+        item = (
+            f"{indice}. {linea['descripcion']} ({linea['codigo']}): "
+            f"{_unidades_texto(linea['cantidad'])}"
+        )
+        if linea.get("costo_unitario") is not None:
+            item += f" a {_formatear_usd(linea['costo_unitario'])}"
+        detalle.append(item)
+    texto = resumen + "\n" + "\n".join(detalle)
+    if len(lineas) > len(mostrar):
+        texto += (
+            f"\nSe muestran {len(mostrar)} de {len(lineas)} líneas; "
+            "descarga el Excel para ver todas."
+        )
+    return texto + _nota_corte_datos(datos_catalogo), True
+
+
 def _responder_compras_periodo(
     deteccion: DeteccionIntent, pregunta: str, datos_catalogo: dict[str, Any]
 ) -> tuple[str, bool]:
@@ -3676,7 +3765,11 @@ def _datos_consultados(intencion: str) -> str:
         return "proveedores del catálogo cargado y registros DBISAM"
     if intencion == "stock_producto_fecha":
         return "existencia actual y movimientos posteriores del espejo PostgreSQL"
-    if intencion in {"compras_periodo", "ultima_compra_producto"}:
+    if intencion in {
+        "compras_periodo",
+        "ultima_compra_producto",
+        "ultima_compra_proveedor",
+    }:
         return "compras vigentes del espejo PostgreSQL"
     if intencion in {
         "comparacion_ventas_periodos",
@@ -3720,6 +3813,7 @@ INTENTS_EXPORTACION_RESPUESTA = frozenset(
         "proveedores_lista",
         "proveedor_producto",
         "stock_producto_fecha",
+        "ultima_compra_proveedor",
     }
 )
 
@@ -3810,6 +3904,13 @@ def responder(
         intencion = deteccion.clave
         texto, _hay_datos = _responder_ultima_compra_producto(deteccion, datos)
         exportacion_disponible = False
+    elif deteccion.clave == "ultima_compra_proveedor":
+        intencion = deteccion.clave
+        texto, hay_datos = _responder_ultima_compra_proveedor(deteccion, datos)
+        exportacion_disponible = (
+            intencion_exportacion_excel(consulta_efectiva) is not None
+            and hay_datos
+        )
     elif deteccion.clave == "compras_periodo":
         intencion = deteccion.clave
         try:

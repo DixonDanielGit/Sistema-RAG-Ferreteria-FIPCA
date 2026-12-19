@@ -1690,6 +1690,115 @@ def _detectar_saludo_o_ayuda(consulta: str) -> bool:
     )
 
 
+_SUFIJOS_TEMPORALES_PROVEEDOR = (
+    r"\s+(?:en\s+)?(?:la\s+|el\s+)?ultim[oa]\s+(?:vez|compra|pedido)\b.*$",
+    r"\s+(?:en\s+)?(?:el|este|del)\s+(?:ultim[oa]\s+)?"
+    r"(?:mes|ano|semana|dia)\s*(?:pasado|anterior|actual|en\s+curso)?\b.*$",
+    r"\s+(?:hoy|ayer|esta\s+semana|este\s+mes)\b.*$",
+    r"\s+(?:durante|desde|hasta)\b.*$",
+    r"\s+por\s+favor\b.*$",
+)
+
+
+def _limpiar_proveedor_extraido(texto: str) -> str | None:
+    frase = texto.strip(" .,;:¿?¡!\"'")
+    for patron in _SUFIJOS_TEMPORALES_PROVEEDOR:
+        frase = re.sub(patron, "", frase).strip(" .,;:¿?¡!\"'")
+    frase = re.sub(
+        r"^(?:el|la|los|las)\s+(?:proveedor(?:es)?|empresa)\s+",
+        "",
+        frase,
+    )
+    frase = re.sub(r"^(?:proveedor(?:es)?|empresa)\s*:?\s*", "", frase)
+    frase = frase.strip(" .,;:¿?¡!\"'")
+    if len(frase) < 2 or not re.search(r"[a-z0-9]", frase):
+        return None
+    return frase
+
+
+def _extraer_proveedor_compra(consulta: str) -> tuple[str | None, bool]:
+    """Devuelve la frase del proveedor y si provino de «última compra de ...»."""
+    coincidencia = re.search(
+        r"\b(?:ultima|ultimo)\s+(?:compra|pedido)\b.*?\b(?:a|al|del?)\s+"
+        r"proveedor(?:es)?\s+(.+)$",
+        consulta,
+    )
+    if coincidencia is not None:
+        return _limpiar_proveedor_extraido(coincidencia.group(1)), False
+
+    coincidencia = re.search(
+        r"\b(?:a|al|del?)\s+proveedor(?:es)?\s+(.+)$",
+        consulta,
+    )
+    if coincidencia is not None:
+        return _limpiar_proveedor_extraido(coincidencia.group(1)), False
+
+    coincidencia = re.search(r"\bproveedor(?:es)?\s*:\s*(.+)$", consulta)
+    if coincidencia is not None:
+        return _limpiar_proveedor_extraido(coincidencia.group(1)), False
+
+    coincidencia = re.search(
+        r"\b(?:compre|compro|compramos|compraron|comprado|comprada|"
+        r"comprados|compradas|adquir\w*|compra|compras|comprarle?|"
+        r"pedimos?|pedi)\b.*?\b(?:a|al)\s+(.+)$",
+        consulta,
+    )
+    if coincidencia is not None:
+        return _limpiar_proveedor_extraido(coincidencia.group(1)), False
+
+    coincidencia = re.search(
+        r"\b(?:ultima|ultimo)\s+(?:compra|pedido)\b(?:\s+registrad[ao])?\s+"
+        r"(?:de|del)\s+(.+)$",
+        consulta,
+    )
+    if coincidencia is not None:
+        return _limpiar_proveedor_extraido(coincidencia.group(1)), True
+    return None, False
+
+
+def _es_compra_de_producto(
+    frase: str, pregunta: str, productos: list[dict[str, Any]]
+) -> bool:
+    terminos = _terminos_filtro_ventas(frase)
+    if not terminos:
+        return False
+    return bool(
+        _buscar_productos_por_terminos(terminos, productos, pregunta=pregunta)
+    )
+
+
+def _detectar_ultima_compra_proveedor(
+    pregunta: str,
+    consulta: str,
+    productos: list[dict[str, Any]],
+    corregidos: tuple[tuple[str, str], ...],
+) -> DeteccionIntent | None:
+    if not _coincide(
+        consulta,
+        r"\b(compra|compras|compre|compro|compramos|compraron|comprado|"
+        r"comprada|comprados|compradas|adquir\w*|pedido|pedimos|pedi)\b",
+    ):
+        return None
+    frase, desde_ultima_compra = _extraer_proveedor_compra(consulta)
+    if not frase:
+        return None
+    if not _coincide(
+        consulta,
+        r"\b(ultim[oa]s?|productos?|articulos?|lista|listar|cual|cuales|"
+        r"que|proveedor(?:es)?|compra|compras)\b",
+    ):
+        return None
+    if desde_ultima_compra and _es_compra_de_producto(
+        frase, pregunta, productos
+    ):
+        return None
+    return DeteccionIntent(
+        "ultima_compra_proveedor",
+        proveedor_buscado=frase,
+        terminos_corregidos=corregidos,
+    )
+
+
 def _detectar_consulta_multiple(
     consulta: str,
     pregunta: str,
@@ -1849,6 +1958,12 @@ def detectar(
         return multiple
 
     # Proveedores y compras.
+    compra_proveedor = _detectar_ultima_compra_proveedor(
+        pregunta, consulta, productos, corregidos
+    )
+    if compra_proveedor is not None:
+        return compra_proveedor
+
     if (
         not _coincide(consulta, r"\bultima compra(?: registrada)?\b$")
         and _coincide(
