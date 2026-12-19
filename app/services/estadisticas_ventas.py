@@ -869,6 +869,20 @@ def obtener_proveedores_compra_periodo(
     )
 
 
+def obtener_compras_detalladas_periodo(
+    desde: date,
+    hasta: date,
+    codigos: tuple[str, ...] = (),
+) -> dict[str, Any]:
+    """Devuelve líneas y resumen por producto de las compras del período."""
+    validar_rango(desde, hasta)
+    from app.services import ventas_postgres
+
+    return ventas_postgres.obtener_compras_detalladas_periodo(
+        desde, hasta, codigos
+    )
+
+
 def obtener_estadisticas_compras(
     desde: date,
     hasta: date,

@@ -1248,19 +1248,18 @@ def _fecha_compra_simple(valor: Any) -> date | None:
     return None
 
 
-def obtener_proveedores_compra_periodo(
+def _consultar_filas_compra_periodo(
     desde: date,
     hasta: date,
     codigos: tuple[str, ...] = (),
-) -> dict[str, Any]:
-    """Devuelve las compras vigentes del periodo agrupadas por proveedor."""
+) -> list[dict[str, Any]]:
     params: list[Any] = [desde, hasta]
     filtro_codigos = ""
     if codigos:
         marcas = ", ".join(["%s"] * len(codigos))
         filtro_codigos = f" AND c.codigo IN ({marcas})"
         params.extend(codigos)
-    filas = consultar_todos(
+    return consultar_todos(
         f"""
         SELECT c.codigo_proveedor,
                COALESCE(NULLIF(BTRIM(pr.descripcion), ''), '') AS proveedor,
@@ -1306,45 +1305,63 @@ def obtener_proveedores_compra_periodo(
         rag=True,
     )
 
+
+def _normalizar_linea_compra(fila: dict[str, Any]) -> dict[str, Any]:
+    codigo_proveedor = str(fila["codigo_proveedor"] or "").strip()
+    proveedor = str(fila["proveedor"] or "").strip()
+    if not proveedor:
+        proveedor = (
+            "Proveedor no identificado"
+            if not codigo_proveedor
+            else f"Proveedor {codigo_proveedor}"
+        )
+    codigo_proveedor_visible = codigo_proveedor or "N/D"
+    cantidad = round(float(fila["cantidad"] or 0), 2)
+    costo_unitario = _costo_unitario_compra(
+        fila["costo_actual_ext"], fila["precio_con_descuento"]
+    )
+    costo_total = (
+        round(cantidad * costo_unitario, 2)
+        if costo_unitario is not None
+        else None
+    )
+    documento = str(fila["documento"] or "").strip()
+    codigo = str(fila["codigo"] or "").strip()
+    descripcion = str(fila["descripcion"] or codigo).strip()
+    return {
+        "codigo_proveedor": codigo_proveedor_visible,
+        "proveedor": proveedor,
+        "id_operacion": int(fila["id_operacion"]),
+        "tipo_operacion": int(fila["tipo_operacion"]),
+        "documento": documento,
+        "fecha": _fecha_compra_simple(fila["fecha"]),
+        "codigo": codigo,
+        "descripcion": descripcion,
+        "cantidad": cantidad,
+        "costo_unitario": costo_unitario,
+        "costo_total": costo_total,
+    }
+
+
+def obtener_proveedores_compra_periodo(
+    desde: date,
+    hasta: date,
+    codigos: tuple[str, ...] = (),
+) -> dict[str, Any]:
+    """Devuelve las compras vigentes del periodo agrupadas por proveedor."""
+    filas = _consultar_filas_compra_periodo(desde, hasta, codigos)
+
     lineas: list[dict[str, Any]] = []
     agrupados: dict[tuple[str, str], dict[str, Any]] = {}
     for fila in filas:
-        codigo_proveedor = str(fila["codigo_proveedor"] or "").strip()
-        proveedor = str(fila["proveedor"] or "").strip()
-        if not proveedor:
-            proveedor = (
-                "Proveedor no identificado"
-                if not codigo_proveedor
-                else f"Proveedor {codigo_proveedor}"
-            )
-        codigo_proveedor_visible = codigo_proveedor or "N/D"
-        cantidad = round(float(fila["cantidad"] or 0), 2)
-        costo_unitario = _costo_unitario_compra(
-            fila["costo_actual_ext"], fila["precio_con_descuento"]
-        )
-        costo_total = (
-            round(cantidad * costo_unitario, 2)
-            if costo_unitario is not None
-            else None
-        )
-        fecha = _fecha_compra_simple(fila["fecha"])
-        documento = str(fila["documento"] or "").strip()
-        codigo = str(fila["codigo"] or "").strip()
-        descripcion = str(fila["descripcion"] or codigo).strip()
-        linea = {
-            "codigo_proveedor": codigo_proveedor_visible,
-            "proveedor": proveedor,
-            "id_operacion": int(fila["id_operacion"]),
-            "tipo_operacion": int(fila["tipo_operacion"]),
-            "documento": documento,
-            "fecha": fecha,
-            "codigo": codigo,
-            "descripcion": descripcion,
-            "cantidad": cantidad,
-            "costo_unitario": costo_unitario,
-            "costo_total": costo_total,
-        }
+        linea = _normalizar_linea_compra(fila)
         lineas.append(linea)
+        codigo_proveedor_visible = linea["codigo_proveedor"]
+        proveedor = linea["proveedor"]
+        cantidad = linea["cantidad"]
+        costo_total = linea["costo_total"]
+        fecha = linea["fecha"]
+        documento = linea["documento"]
 
         clave = (codigo_proveedor_visible, proveedor)
         resumen = agrupados.get(clave)
@@ -1410,5 +1427,98 @@ def obtener_proveedores_compra_periodo(
         "total_estimado": round(
             sum(proveedor["total_estimado"] for proveedor in proveedores),
             2,
+        ),
+    }
+
+
+def obtener_compras_detalladas_periodo(
+    desde: date,
+    hasta: date,
+    codigos: tuple[str, ...] = (),
+) -> dict[str, Any]:
+    """Devuelve las líneas vigentes de compra y su resumen por producto."""
+    filas = _consultar_filas_compra_periodo(desde, hasta, codigos)
+    lineas = [_normalizar_linea_compra(fila) for fila in filas]
+
+    agrupados: dict[tuple[str, str], dict[str, Any]] = {}
+    for linea in lineas:
+        clave = (linea["codigo"], linea["descripcion"])
+        resumen = agrupados.get(clave)
+        if resumen is None:
+            resumen = {
+                "codigo": linea["codigo"],
+                "descripcion": linea["descripcion"],
+                "cantidad": 0.0,
+                "lineas": 0,
+                "compras": set(),
+                "lineas_con_costo": 0,
+                "unidades_con_costo": 0.0,
+                "costo_total": 0.0,
+            }
+            agrupados[clave] = resumen
+        resumen["cantidad"] += linea["cantidad"]
+        resumen["lineas"] += 1
+        resumen["compras"].add(
+            (linea["id_operacion"], linea["tipo_operacion"])
+        )
+        if linea["costo_total"] is not None:
+            resumen["lineas_con_costo"] += 1
+            resumen["unidades_con_costo"] += linea["cantidad"]
+            resumen["costo_total"] += linea["costo_total"]
+
+    productos: list[dict[str, Any]] = []
+    for resumen in agrupados.values():
+        if resumen["unidades_con_costo"] > 0:
+            promedio = (
+                resumen["costo_total"] / resumen["unidades_con_costo"]
+            )
+        elif resumen["lineas_con_costo"]:
+            promedio = resumen["costo_total"] / resumen["lineas_con_costo"]
+        else:
+            promedio = None
+        productos.append(
+            {
+                "codigo": resumen["codigo"],
+                "descripcion": resumen["descripcion"],
+                "cantidad": round(resumen["cantidad"], 2),
+                "lineas": resumen["lineas"],
+                "compras": len(resumen["compras"]),
+                "costo_unitario_promedio": (
+                    round(promedio, 4) if promedio is not None else None
+                ),
+                "costo_total": (
+                    round(resumen["costo_total"], 2)
+                    if resumen["lineas_con_costo"]
+                    else None
+                ),
+            }
+        )
+    productos.sort(
+        key=lambda item: (
+            -item["cantidad"],
+            item["descripcion"].casefold(),
+            item["codigo"],
+        )
+    )
+
+    total_estimado = sum(
+        linea["costo_total"]
+        for linea in lineas
+        if linea["costo_total"] is not None
+    )
+    return {
+        "desde": desde,
+        "hasta": hasta,
+        "codigos_producto": list(codigos),
+        "lineas": lineas,
+        "productos": productos,
+        "total_lineas": len(lineas),
+        "total_productos": len(productos),
+        "total_unidades": round(
+            sum(linea["cantidad"] for linea in lineas), 2
+        ),
+        "total_estimado": round(total_estimado, 2),
+        "lineas_sin_costo": sum(
+            1 for linea in lineas if linea["costo_unitario"] is None
         ),
     }
