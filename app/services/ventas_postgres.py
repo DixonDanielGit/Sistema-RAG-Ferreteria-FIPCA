@@ -1238,3 +1238,177 @@ def obtener_estadisticas_compras(desde: date, hasta: date) -> dict[str, Any]:
         "ultima_compra": ultima_compra,
         "ultima_fecha_compra": ultima_fecha_compra,
     }
+
+
+def _fecha_compra_simple(valor: Any) -> date | None:
+    if isinstance(valor, dt.datetime):
+        return valor.date()
+    if isinstance(valor, dt.date):
+        return valor
+    return None
+
+
+def obtener_proveedores_compra_periodo(
+    desde: date,
+    hasta: date,
+    codigos: tuple[str, ...] = (),
+) -> dict[str, Any]:
+    """Devuelve las compras vigentes del periodo agrupadas por proveedor."""
+    params: list[Any] = [desde, hasta]
+    filtro_codigos = ""
+    if codigos:
+        marcas = ", ".join(["%s"] * len(codigos))
+        filtro_codigos = f" AND c.codigo IN ({marcas})"
+        params.extend(codigos)
+    filas = consultar_todos(
+        f"""
+        SELECT c.codigo_proveedor,
+               COALESCE(NULLIF(BTRIM(pr.descripcion), ''), '') AS proveedor,
+               c.id_operacion,
+               c.tipo_operacion,
+               COALESCE(
+                   NULLIF(BTRIM(c.documento), ''),
+                   NULLIF(BTRIM(v.documento), ''),
+                   ''
+               ) AS documento,
+               COALESCE(c.fecha_operacion, v.fecha_emision) AS fecha,
+               COALESCE(NULLIF(BTRIM(c.codigo), ''), '') AS codigo,
+               COALESCE(
+                   NULLIF(BTRIM(p.descripcion), ''),
+                   NULLIF(BTRIM(c.codigo), ''),
+                   ''
+               ) AS descripcion,
+               c.cantidad,
+               c.costo_actual_ext,
+               c.precio_con_descuento
+          FROM dbisam_compra_linea c
+          JOIN dbisam_venta v
+            ON v.id_operacion = c.id_operacion
+           AND v.tipo = c.tipo_operacion
+           AND v.tipo = 6
+           AND v.estado = 1
+           AND v.visible
+           AND v.presente_origen
+          LEFT JOIN dbisam_producto p
+            ON p.codigo = c.codigo
+           AND p.presente_origen
+          LEFT JOIN dbisam_proveedor pr
+            ON pr.codigo = c.codigo_proveedor
+           AND pr.presente_origen
+         WHERE c.tipo_operacion = 6
+           AND c.presente_origen
+           AND (c.estado IS NULL OR c.estado = 1)
+           AND COALESCE(c.fecha_operacion, v.fecha_emision) BETWEEN %s AND %s
+           {filtro_codigos}
+         ORDER BY fecha ASC, c.id_operacion ASC, c.id_linea ASC
+        """,
+        tuple(params),
+        rag=True,
+    )
+
+    lineas: list[dict[str, Any]] = []
+    agrupados: dict[tuple[str, str], dict[str, Any]] = {}
+    for fila in filas:
+        codigo_proveedor = str(fila["codigo_proveedor"] or "").strip()
+        proveedor = str(fila["proveedor"] or "").strip()
+        if not proveedor:
+            proveedor = (
+                "Proveedor no identificado"
+                if not codigo_proveedor
+                else f"Proveedor {codigo_proveedor}"
+            )
+        codigo_proveedor_visible = codigo_proveedor or "N/D"
+        cantidad = round(float(fila["cantidad"] or 0), 2)
+        costo_unitario = _costo_unitario_compra(
+            fila["costo_actual_ext"], fila["precio_con_descuento"]
+        )
+        costo_total = (
+            round(cantidad * costo_unitario, 2)
+            if costo_unitario is not None
+            else None
+        )
+        fecha = _fecha_compra_simple(fila["fecha"])
+        documento = str(fila["documento"] or "").strip()
+        codigo = str(fila["codigo"] or "").strip()
+        descripcion = str(fila["descripcion"] or codigo).strip()
+        linea = {
+            "codigo_proveedor": codigo_proveedor_visible,
+            "proveedor": proveedor,
+            "id_operacion": int(fila["id_operacion"]),
+            "tipo_operacion": int(fila["tipo_operacion"]),
+            "documento": documento,
+            "fecha": fecha,
+            "codigo": codigo,
+            "descripcion": descripcion,
+            "cantidad": cantidad,
+            "costo_unitario": costo_unitario,
+            "costo_total": costo_total,
+        }
+        lineas.append(linea)
+
+        clave = (codigo_proveedor_visible, proveedor)
+        resumen = agrupados.get(clave)
+        if resumen is None:
+            resumen = {
+                "codigo": codigo_proveedor_visible,
+                "descripcion": proveedor,
+                "compras": set(),
+                "documentos": set(),
+                "lineas": 0,
+                "unidades": 0.0,
+                "total_estimado": 0.0,
+                "ultima_fecha": None,
+            }
+            agrupados[clave] = resumen
+        resumen["compras"].add(
+            (linea["id_operacion"], linea["tipo_operacion"])
+        )
+        if documento:
+            resumen["documentos"].add(documento)
+        resumen["lineas"] += 1
+        resumen["unidades"] += cantidad
+        if costo_total is not None:
+            resumen["total_estimado"] += costo_total
+        if fecha is not None and (
+            resumen["ultima_fecha"] is None
+            or fecha > resumen["ultima_fecha"]
+        ):
+            resumen["ultima_fecha"] = fecha
+
+    proveedores = [
+        {
+            "codigo": resumen["codigo"],
+            "descripcion": resumen["descripcion"],
+            "compras": len(resumen["compras"]),
+            "documentos": sorted(resumen["documentos"]),
+            "lineas": resumen["lineas"],
+            "unidades": round(resumen["unidades"], 2),
+            "total_estimado": round(resumen["total_estimado"], 2),
+            "ultima_fecha": resumen["ultima_fecha"],
+        }
+        for resumen in agrupados.values()
+    ]
+    proveedores.sort(
+        key=lambda item: (
+            -item["compras"],
+            -item["unidades"],
+            item["descripcion"].casefold(),
+            item["codigo"],
+        )
+    )
+    return {
+        "desde": desde,
+        "hasta": hasta,
+        "codigos_producto": list(codigos),
+        "lineas": lineas,
+        "proveedores": proveedores,
+        "total_proveedores": len(proveedores),
+        "total_lineas": len(lineas),
+        "total_unidades": round(
+            sum(linea["cantidad"] for linea in lineas), 2
+        ),
+        "total_estimado": round(
+            sum(proveedor["total_estimado"] for proveedor in proveedores),
+            2,
+        ),
+    }

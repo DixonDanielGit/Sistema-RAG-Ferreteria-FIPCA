@@ -1217,6 +1217,168 @@ def _generar_excel_ultima_compra_proveedor(
     )
 
 
+def _generar_excel_proveedor_compra_periodo(
+    pregunta: str,
+) -> ArchivoExcelChat:
+    datos = chat_dbisam._cargar_datos()
+    deteccion = chat_dbisam.detectar(pregunta, datos["productos"])
+    if deteccion is None or deteccion.clave != "proveedor_compra_periodo":
+        raise ValueError(
+            "La consulta no corresponde a proveedores de compras por período."
+        )
+    if deteccion.filtro_producto and not deteccion.productos:
+        raise ValueError(
+            "No hay productos del catálogo que coincidan con el filtro."
+        )
+    desde, hasta, _periodo = chat_dbisam.obtener_rango_periodo_ventas(
+        deteccion, pregunta
+    )
+    codigos = tuple(producto["codigo"] for producto in deteccion.productos)
+    resultado = estadisticas_ventas.obtener_proveedores_compra_periodo(
+        desde, hasta, codigos
+    )
+    proveedores = list(resultado.get("proveedores") or [])
+    lineas = list(resultado.get("lineas") or [])
+    if not proveedores or not lineas:
+        raise ValueError(
+            "No hay compras registradas para exportar en ese período."
+        )
+
+    libro = Workbook()
+    hoja = libro.active
+    hoja.title = "Proveedores"
+    hoja.append(["Desde", desde.isoformat()])
+    hoja.append(["Hasta", hasta.isoformat()])
+    hoja.append(["Producto", deteccion.filtro_producto or "Todos"])
+    hoja.append(["Consulta", pregunta])
+    hoja.append(["Fuente", chat_dbisam.ETIQUETA_FUENTE])
+    hoja.append([])
+    hoja.append(
+        [
+            "Código proveedor",
+            "Proveedor",
+            "Compras",
+            "Líneas",
+            "Unidades",
+            "Total estimado (USD)",
+            "Documentos",
+            "Última fecha",
+        ]
+    )
+    fila_encabezado = hoja.max_row
+    for proveedor in proveedores:
+        ultima_fecha = proveedor.get("ultima_fecha")
+        hoja.append(
+            [
+                proveedor["codigo"],
+                proveedor["descripcion"],
+                int(proveedor["compras"]),
+                int(proveedor["lineas"]),
+                proveedor["unidades"],
+                proveedor.get("total_estimado"),
+                ", ".join(
+                    str(doc) for doc in (proveedor.get("documentos") or [])
+                ),
+                (
+                    ultima_fecha.isoformat()
+                    if hasattr(ultima_fecha, "isoformat")
+                    else ""
+                ),
+            ]
+        )
+    _estilizar_encabezado(hoja, fila_encabezado)
+    hoja.freeze_panes = f"A{fila_encabezado + 1}"
+    hoja.auto_filter.ref = (
+        f"A{fila_encabezado}:H{max(fila_encabezado, hoja.max_row)}"
+    )
+    for columna, ancho in (
+        ("A", 20),
+        ("B", 42),
+        ("C", 11),
+        ("D", 11),
+        ("E", 13),
+        ("F", 22),
+        ("G", 28),
+        ("H", 14),
+    ):
+        hoja.column_dimensions[columna].width = ancho
+    for fila in range(fila_encabezado + 1, hoja.max_row + 1):
+        hoja.cell(fila, 3).number_format = "#,##0"
+        hoja.cell(fila, 4).number_format = "#,##0"
+        hoja.cell(fila, 5).number_format = "#,##0.##"
+        hoja.cell(fila, 6).number_format = "#,##0.00"
+
+    detalle = libro.create_sheet("Detalle")
+    detalle.append(
+        [
+            "Proveedor",
+            "Código proveedor",
+            "Documento",
+            "Fecha",
+            "Código",
+            "Producto",
+            "Cantidad",
+            "Costo unitario (USD)",
+            "Costo total (USD)",
+        ]
+    )
+    fila_detalle = detalle.max_row
+    for linea in lineas:
+        fecha = linea.get("fecha")
+        detalle.append(
+            [
+                linea["proveedor"],
+                linea["codigo_proveedor"],
+                linea["documento"],
+                (
+                    fecha.isoformat()
+                    if hasattr(fecha, "isoformat")
+                    else ""
+                ),
+                linea["codigo"],
+                linea["descripcion"],
+                linea["cantidad"],
+                linea.get("costo_unitario"),
+                linea.get("costo_total"),
+            ]
+        )
+    _estilizar_encabezado(detalle, fila_detalle)
+    detalle.freeze_panes = f"A{fila_detalle + 1}"
+    detalle.auto_filter.ref = (
+        f"A{fila_detalle}:I{max(fila_detalle, detalle.max_row)}"
+    )
+    for columna, ancho in (
+        ("A", 38),
+        ("B", 18),
+        ("C", 14),
+        ("D", 12),
+        ("E", 14),
+        ("F", 44),
+        ("G", 12),
+        ("H", 22),
+        ("I", 18),
+    ):
+        detalle.column_dimensions[columna].width = ancho
+    for fila in range(fila_detalle + 1, detalle.max_row + 1):
+        detalle.cell(fila, 7).number_format = "#,##0.##"
+        detalle.cell(fila, 8).number_format = "#,##0.00"
+        detalle.cell(fila, 9).number_format = "#,##0.00"
+
+    rango_nombre = (
+        desde.isoformat()
+        if desde == hasta
+        else f"{desde.isoformat()}_{hasta.isoformat()}"
+    )
+    return _guardar_libro(
+        libro,
+        f"compra-proveedores-{rango_nombre}.xlsx",
+        filas=len(lineas),
+        intencion="proveedor_compra_periodo",
+        desde=desde,
+        hasta=hasta,
+    )
+
+
 def _generar_excel_resultado_chat(
     pregunta: str, intencion: str
 ) -> ArchivoExcelChat:
@@ -1286,6 +1448,8 @@ def generar_excel(
         return _generar_excel_stock_producto_fecha(pregunta)
     if intencion == "ultima_compra_proveedor":
         return _generar_excel_ultima_compra_proveedor(pregunta)
+    if intencion == "proveedor_compra_periodo":
+        return _generar_excel_proveedor_compra_periodo(pregunta)
     if intencion in chat_dbisam.INTENTS_EXPORTACION_RESPUESTA:
         return _generar_excel_resultado_chat(pregunta, intencion)
     informe = chat_estadisticas.generar_estadisticas(pregunta)

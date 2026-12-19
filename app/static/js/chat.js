@@ -142,6 +142,7 @@
 
   function claveTerminoSugerencia(termino) {
     if (/^(vend|venta)/.test(termino)) return "venta";
+    if (/^compr/.test(termino)) return "compra";
     if (/^(producto|articulo)/.test(termino)) return "producto";
     if (/^(existencia|stock)/.test(termino)) return "stock";
     if (/^(precio|cuest)/.test(termino)) return "precio";

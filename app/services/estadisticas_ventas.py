@@ -855,6 +855,20 @@ def obtener_ultima_compra_proveedor(nombre_proveedor: str) -> dict[str, Any]:
     return ventas_postgres.obtener_ultima_compra_proveedor(nombre_proveedor)
 
 
+def obtener_proveedores_compra_periodo(
+    desde: date,
+    hasta: date,
+    codigos: tuple[str, ...] = (),
+) -> dict[str, Any]:
+    """Agrupa las compras vigentes del período por proveedor en PostgreSQL."""
+    validar_rango(desde, hasta)
+    from app.services import ventas_postgres
+
+    return ventas_postgres.obtener_proveedores_compra_periodo(
+        desde, hasta, codigos
+    )
+
+
 def obtener_estadisticas_compras(
     desde: date,
     hasta: date,

@@ -163,16 +163,18 @@ def test_chat_muestra_origen_dbisam_y_sugerencias_de_la_copia(
         for pregunta in categoria["preguntas"]
     ]
     assert sugerencias == planas
-    assert len(sugerencias) == 32
+    assert len(sugerencias) == 46
     assert len(set(sugerencias)) == len(sugerencias)
     assert [categoria["nombre"] for categoria in esperadas] == [
         "Inventario",
         "Ventas",
+        "Compras",
         "Por producto",
     ]
     assert [len(categoria["preguntas"]) for categoria in esperadas] == [
         9,
         15,
+        14,
         8,
     ]
     assert "¿Cuánto se vendió el pasado mes?" in sugerencias
@@ -181,7 +183,7 @@ def test_chat_muestra_origen_dbisam_y_sugerencias_de_la_copia(
         "Necesito las ventas de tubos laminados del día 25/11/26"
         in sugerencias
     )
-    assert html.count('class="chat__sugerencias-categoria"') == 3
+    assert html.count('class="chat__sugerencias-categoria"') == 4
     assert all(
         detectar(pregunta, datos_chat_dbisam["productos"])
         for pregunta in sugerencias

@@ -598,14 +598,16 @@ def test_sugerencias_solo_usen_intents_y_entidades_de_la_copia(
     assert [categoria["nombre"] for categoria in categorias] == [
         "Inventario",
         "Ventas",
+        "Compras",
         "Por producto",
     ]
     assert [len(categoria["preguntas"]) for categoria in categorias] == [
         9,
         15,
+        14,
         8,
     ]
-    assert len(sugerencias) == 32
+    assert len(sugerencias) == 46
     assert "¿Cuánto se vendió el pasado mes?" in sugerencias
     assert "¿Cuánto se vendió los últimos 3 meses?" in sugerencias
     assert (

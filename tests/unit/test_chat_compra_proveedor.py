@@ -144,6 +144,22 @@ def test_ultima_compra_de_producto_no_se_confunde_con_proveedor():
     assert sensa.clave == "ultima_compra_producto"
 
 
+def test_pregunta_sugerida_ultimo_producto_comprado_a_abreu(monkeypatch):
+    monkeypatch.setattr(chat_dbisam, "_cargar_datos", _datos_catalogo)
+    categorias = chat_dbisam.preguntas_sugeridas()
+    compras = next(c for c in categorias if c["nombre"] == "Compras")
+
+    pregunta = (
+        "¿Cuál fue el último producto que compré a "
+        "Hierro y Materiales de Abreu?"
+    )
+    assert pregunta in compras["preguntas"]
+    deteccion = chat_intents.detectar(pregunta, _PRODUCTOS)
+    assert deteccion is not None
+    assert deteccion.clave == "ultima_compra_proveedor"
+    assert deteccion.proveedor_buscado == "hierro y materiales de abreu"
+
+
 def test_resolver_proveedor_tolera_errores_de_escritura():
     resultado = ventas_postgres.resolver_proveedor(
         "HIERO Y MATERIALES DE ABRREU", _PROVEEDORES

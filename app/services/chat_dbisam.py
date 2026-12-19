@@ -983,6 +983,10 @@ def intencion_exportacion_excel(pregunta: str) -> str | None:
             deteccion.proveedor_buscado
         ):
             return None
+        if deteccion.clave == "proveedor_compra_periodo" and (
+            deteccion.filtro_producto and not deteccion.productos
+        ):
+            return None
         if deteccion.clave in _INTENTS_EXPORTACION_PERIODO:
             try:
                 obtener_rango_periodo_ventas(deteccion, pregunta)
@@ -3374,6 +3378,73 @@ def _responder_ultima_compra_proveedor(
     return texto + _nota_corte_datos(datos_catalogo), True
 
 
+def _responder_proveedor_compra_periodo(
+    deteccion: DeteccionIntent,
+    pregunta: str,
+    datos_catalogo: dict[str, Any],
+) -> tuple[str, bool]:
+    from app.services import estadisticas_ventas
+
+    desde, hasta, periodo = obtener_rango_periodo_ventas(deteccion, pregunta)
+    filtro = (deteccion.filtro_producto or "").strip()
+    if filtro and not deteccion.productos:
+        return (
+            "No encontré productos en el catálogo que coincidan con "
+            f"“{filtro}”.",
+            False,
+        )
+    codigos = tuple(producto["codigo"] for producto in deteccion.productos)
+    resultado = estadisticas_ventas.obtener_proveedores_compra_periodo(
+        desde, hasta, codigos
+    )
+    proveedores = list(resultado.get("proveedores") or [])
+    alcance = f" de “{filtro}”" if filtro else ""
+    if not proveedores:
+        return (
+            f"No hay compras vigentes registradas{alcance} durante {periodo} "
+            f"({desde.isoformat()} a {hasta.isoformat()})."
+            + _nota_corte_datos(datos_catalogo, hasta=hasta, ventas_validas=0),
+            False,
+        )
+    cantidad = len(proveedores)
+    sujeto = "1 proveedor" if cantidad == 1 else f"{cantidad} proveedores"
+    encabezado = (
+        f"Encontré {sujeto} en las compras vigentes{alcance} durante "
+        f"{periodo} ({desde.isoformat()} a {hasta.isoformat()}):"
+    )
+    lineas_texto: list[str] = []
+    for indice, proveedor in enumerate(proveedores[:10], start=1):
+        compras = int(proveedor["compras"])
+        n_lineas = int(proveedor["lineas"])
+        detalle = (
+            f"{indice}. {proveedor['descripcion']} ({proveedor['codigo']}): "
+            f"{compras} {'compra' if compras == 1 else 'compras'}, "
+            f"{n_lineas} {'línea' if n_lineas == 1 else 'líneas'}, "
+            f"{_unidades_texto(proveedor['unidades'])}"
+        )
+        if proveedor.get("documentos"):
+            detalle += (
+                " · documento(s) "
+                + ", ".join(str(doc) for doc in proveedor["documentos"])
+            )
+        ultima_fecha = proveedor.get("ultima_fecha")
+        if hasattr(ultima_fecha, "isoformat"):
+            detalle += f" · última fecha {ultima_fecha.isoformat()}"
+        lineas_texto.append(detalle)
+    texto = encabezado + "\n" + "\n".join(lineas_texto)
+    if cantidad > 10:
+        texto += (
+            f"\nSe muestran 10 de {cantidad} proveedores; descarga el Excel "
+            "para ver todos."
+        )
+    nota = _nota_corte_datos(
+        datos_catalogo,
+        hasta=hasta,
+        ventas_validas=int(resultado.get("total_lineas") or 0),
+    )
+    return texto + nota, True
+
+
 def _responder_compras_periodo(
     deteccion: DeteccionIntent, pregunta: str, datos_catalogo: dict[str, Any]
 ) -> tuple[str, bool]:
@@ -3769,6 +3840,7 @@ def _datos_consultados(intencion: str) -> str:
         "compras_periodo",
         "ultima_compra_producto",
         "ultima_compra_proveedor",
+        "proveedor_compra_periodo",
     }:
         return "compras vigentes del espejo PostgreSQL"
     if intencion in {
@@ -3798,7 +3870,8 @@ _INTENTS_ANALITICA_VENTAS = frozenset(
     }
 )
 _INTENTS_EXPORTACION_PERIODO = frozenset(
-    _INTENTS_ANALITICA_VENTAS | {"compras_periodo"}
+    _INTENTS_ANALITICA_VENTAS
+    | {"compras_periodo", "proveedor_compra_periodo"}
 )
 INTENTS_EXPORTACION_RESPUESTA = frozenset(
     _INTENTS_ANALITICA_VENTAS
@@ -3811,6 +3884,7 @@ INTENTS_EXPORTACION_RESPUESTA = frozenset(
         "producto_mas_barato",
         "productos_rango_precio",
         "proveedores_lista",
+        "proveedor_compra_periodo",
         "proveedor_producto",
         "stock_producto_fecha",
         "ultima_compra_proveedor",
@@ -3911,6 +3985,20 @@ def responder(
             intencion_exportacion_excel(consulta_efectiva) is not None
             and hay_datos
         )
+    elif deteccion.clave == "proveedor_compra_periodo":
+        intencion = deteccion.clave
+        try:
+            texto, hay_datos = _responder_proveedor_compra_periodo(
+                deteccion, consulta_efectiva, datos
+            )
+        except ConsultaPeriodoInvalida as exc:
+            texto = str(exc)
+            exportacion_disponible = False
+        else:
+            exportacion_disponible = (
+                intencion_exportacion_excel(consulta_efectiva) is not None
+                and hay_datos
+            )
     elif deteccion.clave == "compras_periodo":
         intencion = deteccion.clave
         try:
@@ -4247,6 +4335,7 @@ def preguntas_sugeridas(
         {
             "nombre": "Compras",
             "preguntas": [
+                "¿Cuál fue el último producto que compré a Hierro y Materiales de Abreu?",
                 "¿Cuál ha sido la última cabilla que se ha comprado?",
                 "¿Qué cantidad de cabilla de 7mm compré la última vez?",
                 "¿Qué cantidad de cabilla de 10mm compré la última vez?",
@@ -4256,6 +4345,10 @@ def preguntas_sugeridas(
                 "¿Cuántas compras hubo este mes?",
                 "¿Cuál fue la última compra registrada?",
                 "¿Quién nos vende Cemento gris?",
+                "¿A quién se le compró el 11/11/26?",
+                "¿A quién le compraron cemento el último mes?",
+                "¿Qué proveedor nos vendió cemento el último mes?",
+                "¿A quién le compraron cabilla el mes pasado?",
             ],
         },
         {
@@ -4330,6 +4423,8 @@ _PALABRAS_IGNORADAS_SUGERENCIAS = frozenset(
 def _clave_termino_sugerencia(termino: str) -> str:
     if termino.startswith(("vend", "venta")):
         return "venta"
+    if termino.startswith("compr"):
+        return "compra"
     if termino.startswith(("producto", "articulo")):
         return "producto"
     if termino.startswith(("existencia", "stock")):

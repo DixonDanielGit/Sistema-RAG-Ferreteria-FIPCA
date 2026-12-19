@@ -1799,6 +1799,111 @@ def _detectar_ultima_compra_proveedor(
     )
 
 
+_PALABRAS_FOCO_COMPRA_PROVEEDOR = frozenset(
+    {
+        "a",
+        "adquirido",
+        "adquirida",
+        "adquirieron",
+        "adquirio",
+        "al",
+        "cual",
+        "cuales",
+        "compra",
+        "comprada",
+        "compradas",
+        "comprado",
+        "comprados",
+        "compramos",
+        "compraron",
+        "compras",
+        "compraste",
+        "compre",
+        "compro",
+        "comprarle",
+        "de",
+        "del",
+        "distribuidor",
+        "distribuidores",
+        "distribuidora",
+        "el",
+        "empresa",
+        "empresas",
+        "en",
+        "la",
+        "las",
+        "le",
+        "les",
+        "lo",
+        "los",
+        "nos",
+        "para",
+        "pedi",
+        "pedido",
+        "pedimos",
+        "proveedor",
+        "proveedores",
+        "que",
+        "quien",
+        "quienes",
+        "se",
+        "vendida",
+        "vendidas",
+        "vendido",
+        "vendidos",
+        "vendieron",
+        "vendio",
+    }
+)
+
+
+def _detectar_proveedor_compra_periodo(
+    pregunta: str,
+    consulta: str,
+    productos: list[dict[str, Any]],
+    corregidos: tuple[tuple[str, str], ...],
+) -> DeteccionIntent | None:
+    """Detecta a quien se le compro (o quien nos vendio) en un periodo."""
+    if not _coincide(
+        consulta,
+        r"\b(?:(?:a|de|para)\s+)?(?:quien(?:es)?|"
+        r"(?:que|cual(?:es)?)\s+(?:proveedor(?:es)?|empresa|"
+        r"distribuidor(?:a|es)?))\b",
+    ):
+        return None
+    if not _coincide(
+        consulta,
+        r"\b(?:compra\w*|compre\w*|compro\w*|adquir\w*|pedi\w*|"
+        r"vendio|vendieron|vendid[oa]s?|vendier\w*)\b",
+    ):
+        return None
+    terminos = tuple(
+        termino
+        for termino in _terminos_filtro_ventas(consulta)
+        if termino not in _PALABRAS_FOCO_COMPRA_PROVEEDOR
+    )
+    if not terminos:
+        return DeteccionIntent(
+            "proveedor_compra_periodo",
+            terminos_corregidos=corregidos,
+        )
+    terminos = _corregir_terminos_catalogo(terminos, productos)
+    coincidencias = _buscar_productos_por_terminos(
+        terminos, productos, pregunta=pregunta
+    )
+    if not coincidencias:
+        coincidencias = _buscar_productos_por_terminos(
+            terminos, productos, pregunta=" ".join(terminos)
+        )
+    return DeteccionIntent(
+        "proveedor_compra_periodo",
+        producto=coincidencias[0] if len(coincidencias) == 1 else None,
+        productos=tuple(coincidencias),
+        terminos_corregidos=corregidos,
+        filtro_producto=" ".join(terminos) or None,
+    )
+
+
 def _detectar_consulta_multiple(
     consulta: str,
     pregunta: str,
@@ -1956,6 +2061,12 @@ def detectar(
     )
     if multiple is not None:
         return multiple
+
+    proveedor_compra = _detectar_proveedor_compra_periodo(
+        pregunta, consulta, productos, corregidos
+    )
+    if proveedor_compra is not None:
+        return proveedor_compra
 
     # Proveedores y compras.
     compra_proveedor = _detectar_ultima_compra_proveedor(
