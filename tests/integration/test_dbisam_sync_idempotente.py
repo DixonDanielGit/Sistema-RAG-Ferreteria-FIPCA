@@ -33,6 +33,19 @@ def _fila_str(buf: bytearray, desp: int, texto: str, longitud: int) -> None:
     buf[desp : desp + len(b)] = b
 
 
+def _escribir_usuarios(carpeta: Path, nombre: str = "usuario_prueba") -> None:
+    fila = bytearray(80)
+    fila[67] = 1
+    struct.pack_into("<I", fila, 68, 1)
+    _fila_str(fila, 27, nombre, 40)
+    _crear_tabla(
+        carpeta / "Susuarios.dat",
+        [("Nombre", 1, 40, 27), ("Code", 7430, 0, 68)],
+        [bytes(fila)],
+        80,
+    )
+
+
 def _crear_copia_sintetica(carpeta: Path, *, incluir_segundo_prod: bool = True, desc_p1: str = "Martillo") -> None:
     # Scategoria.dat
     f_cat = bytearray(60)
@@ -131,10 +144,13 @@ def _crear_copia_sintetica(carpeta: Path, *, incluir_segundo_prod: bool = True, 
             ("FTI_HORA", 10, 0, 82),
             ("FTI_FECHAFACTURA", 2, 0, 87),
             ("FTI_DEPOSITOSOURCE", 6, 0, 92),
+            ("FTI_USER", 6, 0, 96),
+            ("FTI_PERSONACONTACTO", 1, 30, 101),
         ],
         [],
-        98,
+        140,
     )
+    _escribir_usuarios(carpeta)
     _crear_tabla(
         carpeta / "SDetalleVenta.dat",
         [

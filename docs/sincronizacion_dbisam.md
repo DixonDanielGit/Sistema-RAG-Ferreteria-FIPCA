@@ -192,11 +192,17 @@ Aplicar en `ferreteria_rag`, en orden:
 ```powershell
 venv\Scripts\python.exe scripts\aplicar_migracion.py 32_0
 venv\Scripts\python.exe scripts\aplicar_migracion.py 33_0
+venv\Scripts\python.exe scripts\aplicar_migracion.py 40_0
+venv\Scripts\python.exe scripts\aplicar_migracion.py 41_0
 ```
 
 `32_0` crea el espejo y las tablas de ejecución/estado/incidencias.
 `33_0` agrega las marcas persistidas por archivo. La migración 33 no toca
-DBISAM/Dbsys; altera únicamente el esquema PostgreSQL del espejo.
+DBISAM/Dbsys; altera únicamente el esquema PostgreSQL del espejo. `40_0`
+agrega el cliente de la venta y `41_0` agrega el nombre del usuario A2;
+esta última reinicia las marcas de ventas para que la próxima sincronización
+manual vuelva a leer el histórico. El usuario se obtiene uniendo
+`SOperacionInv.FTI_USER` con `Susuarios.Code` y `Susuarios.Nombre`.
 
 ## Referencias de implementación
 
@@ -207,4 +213,5 @@ DBISAM/Dbsys; altera únicamente el esquema PostgreSQL del espejo.
 - CLI: `scripts/sincronizar_dbisam.py`
 - API de estado e inicio: `app/api/v1/sincronizacion.py`
 - Esquema: `scripts/migracion_32_0.sql` y `scripts/migracion_33_0.sql`
+- Usuario del espejo de ventas: `scripts/migracion_41_0.sql`
 - Mapa estructural de tablas: [DBISAM](dbisam.md)

@@ -24,6 +24,7 @@ def test_normalizar_cabecera_1899_y_visible_nulo():
             "FTI_HORA": None,
             "FTI_FECHAFACTURA": dt.date(1899, 12, 30),
             "FTI_DEPOSITOSOURCE": 1,
+            "FTI_USER": 42,
         }
     )
     assert incs == []
@@ -33,6 +34,7 @@ def test_normalizar_cabecera_1899_y_visible_nulo():
     assert reg["fecha_factura"] is None
     assert reg["emitida_en"] == dt.datetime(2026, 12, 10, 0, 0)
     assert reg["total_neto"] == Decimal("25.5")
+    assert reg["id_usuario"] == 42
 
 
 def test_normalizar_linea_nan_y_sin_id():

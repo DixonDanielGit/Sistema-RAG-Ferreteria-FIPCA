@@ -60,6 +60,7 @@ COLUMNAS_DIFERENCIA_VENTA_PRODUCTOS = (
     "Fecha",
     "Código de factura",
     "Cliente",
+    "Usuario",
     "Unidades vendidas",
     "Precio de venta (Bs)",
     "Precio que se vendió (Bs)",
@@ -799,7 +800,7 @@ def _crear_hoja_diferencia_venta_productos(
 ) -> None:
     hoja = libro.create_sheet(NOMBRE_HOJA_DIFERENCIA_VENTA_PRODUCTOS, 0)
     hoja["A1"] = "Diferencia de venta de productos"
-    hoja.merge_cells("A1:I1")
+    hoja.merge_cells("A1:J1")
     hoja["A1"].font = Font(bold=True, size=14)
     hoja["A2"] = "Período consultado:"
     hoja["A2"].font = Font(bold=True)
@@ -814,7 +815,7 @@ def _crear_hoja_diferencia_venta_productos(
     hoja["B3"].number_format = FORMATO_PRECISION_CALCULO
     hoja["A4"] = "Cómo analizar esta hoja"
     hoja["A4"].font = Font(bold=True)
-    hoja.merge_cells("A4:I4")
+    hoja.merge_cells("A4:J4")
     hoja["A5"] = (
         "Cada fila es una línea de venta del período. Precio de venta = tasa "
         "interna del sistema (factor de referencia de la factura) × precio en "
@@ -823,7 +824,7 @@ def _crear_hoja_diferencia_venta_productos(
         "la fila cuando el precio que se vendió es mayor o menor al precio de "
         "venta. Valores en bolívares (Bs) sin IVA."
     )
-    hoja.merge_cells("A5:I5")
+    hoja.merge_cells("A5:J5")
     hoja["A5"].alignment = Alignment(wrap_text=True, vertical="top")
     hoja.row_dimensions[5].height = 60
 
@@ -861,6 +862,7 @@ def _crear_hoja_diferencia_venta_productos(
             linea["fecha_venta"],
             linea["documento"],
             str(linea.get("cliente") or "").strip(),
+            str(linea.get("usuario") or "").strip(),
             linea["cantidad_vendida"],
             (
                 precio_venta
@@ -877,28 +879,29 @@ def _crear_hoja_diferencia_venta_productos(
         for columna, valor in enumerate(valores, start=1):
             hoja.cell(fila, columna, valor)
         hoja.cell(fila, 3).number_format = "dd/mm/yyyy"
-        hoja.cell(fila, 6).number_format = "0.##"
-        hoja.cell(fila, 7).number_format = FORMATO_PRECISION_CALCULO
+        hoja.cell(fila, 7).number_format = "0.##"
         hoja.cell(fila, 8).number_format = FORMATO_PRECISION_CALCULO
+        hoja.cell(fila, 9).number_format = FORMATO_PRECISION_CALCULO
         if hay_dif:
-            for columna in range(1, 10):
+            for columna in range(1, 11):
                 hoja.cell(fila, columna).fill = _AMARILLO_DIFERENCIA
         fila += 1
 
     ultima_fila_datos = max(fila_encabezado, fila - 1)
-    _proteger_columnas(hoja, (1, 2, 4, 5, 9))
+    _proteger_columnas(hoja, (1, 2, 4, 5, 6, 10))
     hoja.freeze_panes = f"A{fila_encabezado + 1}"
-    hoja.auto_filter.ref = f"A{fila_encabezado}:I{ultima_fila_datos}"
+    hoja.auto_filter.ref = f"A{fila_encabezado}:J{ultima_fila_datos}"
     for columna, ancho in {
         "A": 18,
         "B": 40,
         "C": 15,
         "D": 22,
         "E": 34,
-        "F": 18,
-        "G": 24,
-        "H": 26,
-        "I": 14,
+        "F": 28,
+        "G": 18,
+        "H": 24,
+        "I": 26,
+        "J": 14,
     }.items():
         hoja.column_dimensions[columna].width = ancho
 

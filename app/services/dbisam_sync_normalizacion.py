@@ -138,6 +138,7 @@ def normalizar_venta_cabecera(fila: dict[str, Any]) -> tuple[dict[str, Any] | No
         "fecha_factura": fecha_factura,
         "deposito_origen": _entero(fila.get("FTI_DEPOSITOSOURCE")),
         "cliente": _texto(fila.get("FTI_PERSONACONTACTO"), 200),
+        "id_usuario": _entero(fila.get("FTI_USER")),
     }
     return registro, incidencias
 

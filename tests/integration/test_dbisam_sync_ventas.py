@@ -5,13 +5,18 @@ from pathlib import Path
 
 from app.services.dbisam_sync import sincronizar
 from tests.conftest import RAG_PRUEBA, con_base, conexion_admin
-from tests.integration.test_dbisam_sync_idempotente import _crear_copia_sintetica, _crear_tabla, _fila_str
+from tests.integration.test_dbisam_sync_idempotente import (
+    _crear_copia_sintetica,
+    _crear_tabla,
+    _escribir_usuarios,
+    _fila_str,
+)
 
 
 def _escribir_ventas(carpeta: Path, cabeceras: list[tuple], lineas: list[tuple], anuladas: list[tuple] = ()) -> None:
     cabs_bytes = []
     for id_op, tipo, doc, est, vis, tot, fac, emision in cabeceras:
-        b = bytearray(98)
+        b = bytearray(140)
         b[26] = 1
         struct.pack_into("<i", b, 27, id_op)
         b[31] = 1
@@ -33,6 +38,9 @@ def _escribir_ventas(carpeta: Path, cabeceras: list[tuple], lineas: list[tuple],
         struct.pack_into("<i", b, 87, dt.date(1899, 12, 30).toordinal())
         b[91] = 1
         struct.pack_into("<i", b, 92, 1)
+        b[95] = 1
+        struct.pack_into("<i", b, 96, 1)
+        _fila_str(b, 101, "Cliente prueba", 30)
         cabs_bytes.append(bytes(b))
 
     _crear_tabla(
@@ -49,10 +57,14 @@ def _escribir_ventas(carpeta: Path, cabeceras: list[tuple], lineas: list[tuple],
             ("FTI_HORA", 10, 0, 82),
             ("FTI_FECHAFACTURA", 2, 0, 87),
             ("FTI_DEPOSITOSOURCE", 6, 0, 92),
+            ("FTI_USER", 6, 0, 96),
+            ("FTI_PERSONACONTACTO", 1, 30, 101),
         ],
         cabs_bytes,
-        98,
+        140,
     )
+    if not (carpeta / "Susuarios.dat").exists():
+        _escribir_usuarios(carpeta)
 
     lins_bytes = []
     for id_lin, id_op, tipo_op, doc, est, cod, cant, fecha_op, precio in lineas:
@@ -137,6 +149,30 @@ def test_sync_ventas_incremental_retroactiva_y_reconciliacion(bases_de_prueba, t
     )
     r1 = sincronizar(modo="auto", ruta_datos=carpeta, dsn_rag=dsn_rag)
     assert r1.resultado == "ok"
+
+    con = conexion_admin(RAG_PRUEBA)
+    try:
+        with con.cursor() as cur:
+            cur.execute(
+                "SELECT cliente, usuario FROM dbisam_venta WHERE id_operacion = 1 AND tipo = 11"
+            )
+            assert cur.fetchone() == ("Cliente prueba", "usuario_prueba")
+    finally:
+        con.close()
+
+    _escribir_usuarios(carpeta, nombre="usuario_actualizado")
+    r1_usuario = sincronizar(modo="auto", ruta_datos=carpeta, dsn_rag=dsn_rag)
+    assert r1_usuario.resultado == "ok"
+    assert r1_usuario.conjuntos["ventas"].filas_leidas > 0
+    con = conexion_admin(RAG_PRUEBA)
+    try:
+        with con.cursor() as cur:
+            cur.execute(
+                "SELECT usuario FROM dbisam_venta WHERE id_operacion = 1 AND tipo = 11"
+            )
+            assert cur.fetchone() == ("usuario_actualizado",)
+    finally:
+        con.close()
 
     # Incremental: agrega venta retroactiva (emision 2026-12-10, fecha_operacion 2026-11-01)
     # y quita venta 2 (incremental no debe borrarla)

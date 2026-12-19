@@ -654,6 +654,39 @@ def test_diferencia_venta_usa_factor_de_factura_y_precio_en_dolares():
     ) == pytest.approx(19107.0)
 
 
+def test_hoja_diferencia_venta_incluye_usuario_despues_de_cliente():
+    libro = Workbook()
+    chat_exportaciones._crear_hoja_diferencia_venta_productos(
+        libro,
+        [
+            {
+                "fecha_venta": date(2026, 12, 7),
+                "documento": "F-1",
+                "cliente": "Cliente de prueba",
+                "usuario": "usuario_prueba",
+                "codigo": "P-1",
+                "nombre": "Producto de prueba",
+                "cantidad_vendida": 2,
+                "precio_venta": 10,
+                "precio_final": 9,
+            }
+        ],
+        date(2026, 12, 7),
+        date(2026, 12, 7),
+        1100,
+    )
+
+    hoja = libro[chat_exportaciones.NOMBRE_HOJA_DIFERENCIA_VENTA_PRODUCTOS]
+
+    assert hoja["E6"].value == "Cliente"
+    assert hoja["F6"].value == "Usuario"
+    assert hoja["E7"].value == "Cliente de prueba"
+    assert hoja["F7"].value == "usuario_prueba"
+    assert hoja["G7"].value == 2
+    assert hoja.auto_filter.ref == "A6:J7"
+    assert "A1:J1" in {str(rango) for rango in hoja.merged_cells.ranges}
+
+
 def test_diferencia_venta_factura_00009915_separa_productos_y_precios():
     lineas = [
         {

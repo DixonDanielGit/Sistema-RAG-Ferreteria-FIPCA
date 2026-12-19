@@ -821,6 +821,7 @@ def _upsert_ventas(
                 c["fecha_factura"],
                 c["deposito_origen"],
                 c.get("cliente") or "",
+                c.get("usuario") or "",
             )
             for c in cabeceras
         ]
@@ -830,7 +831,8 @@ def _upsert_ventas(
             INSERT INTO dbisam_venta (
                 id_operacion, tipo, documento, estado, visible, total_neto,
                 factor_referencia, fecha_emision, hora_emision, emitida_en,
-                fecha_factura, deposito_origen, presente_origen, actualizado_en
+                fecha_factura, deposito_origen, cliente, usuario,
+                presente_origen, actualizado_en
             )
             VALUES %s
             ON CONFLICT (id_operacion, tipo) DO UPDATE SET
@@ -844,6 +846,8 @@ def _upsert_ventas(
                 emitida_en = EXCLUDED.emitida_en,
                 fecha_factura = EXCLUDED.fecha_factura,
                 deposito_origen = EXCLUDED.deposito_origen,
+                cliente = EXCLUDED.cliente,
+                usuario = EXCLUDED.usuario,
                 presente_origen = TRUE,
                 actualizado_en = CURRENT_TIMESTAMP
             WHERE (
@@ -851,17 +855,19 @@ def _upsert_ventas(
                 dbisam_venta.total_neto, dbisam_venta.factor_referencia,
                 dbisam_venta.fecha_emision, dbisam_venta.hora_emision,
                 dbisam_venta.emitida_en, dbisam_venta.fecha_factura,
-                dbisam_venta.deposito_origen, dbisam_venta.presente_origen
+                dbisam_venta.deposito_origen, dbisam_venta.cliente,
+                dbisam_venta.usuario, dbisam_venta.presente_origen
             ) IS DISTINCT FROM (
                 EXCLUDED.documento, EXCLUDED.estado, EXCLUDED.visible,
                 EXCLUDED.total_neto, EXCLUDED.factor_referencia,
                 EXCLUDED.fecha_emision, EXCLUDED.hora_emision,
                 EXCLUDED.emitida_en, EXCLUDED.fecha_factura,
-                EXCLUDED.deposito_origen, TRUE
+                EXCLUDED.deposito_origen, EXCLUDED.cliente,
+                EXCLUDED.usuario, TRUE
             )
             """,
             tuplas_cab,
-            "(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, TRUE, CURRENT_TIMESTAMP)",
+            "(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, TRUE, CURRENT_TIMESTAMP)",
             page_size,
         )
 
@@ -1627,6 +1633,10 @@ def sincronizar(
                 ruta_cab = _resolver_archivo(carpeta, "SOperacionInv.dat")
                 ruta_lin = _resolver_archivo(carpeta, "SDetalleVenta.dat")
                 ruta_comp = _resolver_archivo(carpeta, "SDetalleCompra.dat")
+                ruta_usuarios = _resolver_archivo(carpeta, "Susuarios.dat")
+                usuarios_cambiaron = not _fuente_sin_cambios(
+                    ruta_usuarios, "Susuarios.dat", marcas_vn
+                )
 
                 es_reconciliacion = modo == "reconciliacion"
                 if modo in {"auto", "ventas"} and not destino_vacio and marca_actual is not None:
@@ -1642,6 +1652,7 @@ def sincronizar(
                     or modo == "completa"
                     or destino_vacio
                     or marca_actual is None
+                    or usuarios_cambiaron
                 )
                 leer_ventas = (
                     es_completa
@@ -1684,6 +1695,7 @@ def sincronizar(
                             "FTI_FECHAFACTURA",
                             "FTI_DEPOSITOSOURCE",
                             "FTI_PERSONACONTACTO",
+                            "FTI_USER",
                         ),
                     )
                     est_lin, cr_lin = _leer_tabla_estable(ruta_lin, campos_detalle)
@@ -1692,10 +1704,14 @@ def sincronizar(
                         (*campos_detalle, "FDI_CLIENTEPROVEEDOR"),
                         opcional=True,
                     )
+                    est_usuarios, cr_usuarios = _leer_tabla_estable(
+                        ruta_usuarios, ("Code", "Nombre")
+                    )
                 else:
                     est_cab, cr_cab = "ok", []
                     est_lin, cr_lin = "ok", []
                     est_comp, cr_comp = "ok", []
+                    est_usuarios, cr_usuarios = "ok", []
 
                 cabs_norm: list[dict[str, Any]] = []
                 for f in cr_cab:
@@ -1704,6 +1720,51 @@ def sincronizar(
                     if r is not None:
                         cabs_norm.append(r)
                 cabs_norm = _deduplicar(cabs_norm, lambda r: (r["id_operacion"], r["tipo"]), "dbisam_venta", inc_vn)
+
+                usuarios_por_id: dict[int, str] = {}
+                for fila_usuario in cr_usuarios:
+                    valor_id_usuario = fila_usuario.get("Code")
+                    id_usuario = (
+                        valor_id_usuario
+                        if isinstance(valor_id_usuario, int)
+                        and not isinstance(valor_id_usuario, bool)
+                        else None
+                    )
+                    nombre_usuario = str(fila_usuario.get("Nombre") or "").strip()
+                    if id_usuario is None or not nombre_usuario:
+                        inc_vn.append(
+                            {
+                                "tabla": "dbisam_venta",
+                                "clave": None,
+                                "motivo": "usuario_origen_invalido",
+                                "datos": {},
+                            }
+                        )
+                        continue
+                    if id_usuario in usuarios_por_id:
+                        inc_vn.append(
+                            {
+                                "tabla": "dbisam_venta",
+                                "clave": str(id_usuario),
+                                "motivo": "usuario_origen_duplicado",
+                                "datos": {},
+                            }
+                        )
+                        continue
+                    usuarios_por_id[id_usuario] = nombre_usuario
+
+                for cabecera in cabs_norm:
+                    id_usuario = cabecera.pop("id_usuario", None)
+                    cabecera["usuario"] = usuarios_por_id.get(id_usuario, "")
+                    if id_usuario is not None and not cabecera["usuario"]:
+                        inc_vn.append(
+                            {
+                                "tabla": "dbisam_venta",
+                                "clave": f"{cabecera['id_operacion']}:{cabecera['tipo']}",
+                                "motivo": "usuario_sin_mapeo",
+                                "datos": {},
+                            }
+                        )
 
                 lins_norm: list[dict[str, Any]] = []
                 for f in cr_lin:
@@ -1721,7 +1782,12 @@ def sincronizar(
                         comp_norm.append(r)
                 comp_norm = _deduplicar(comp_norm, lambda r: r["id_linea"], "dbisam_compra_linea", inc_vn)
 
-                lectura_estable = est_cab == "ok" and est_lin == "ok" and est_comp in {"ok", "no_disponible"}
+                lectura_estable = (
+                    est_cab == "ok"
+                    and est_lin == "ok"
+                    and est_comp in {"ok", "no_disponible"}
+                    and est_usuarios == "ok"
+                )
 
                 if es_completa and desde is None and hasta is None:
                     cabs_sel, lins_sel = cabs_norm, lins_norm
@@ -1803,7 +1869,7 @@ def sincronizar(
                 conj = ResultadoConjunto(
                     "ventas",
                     "ok" if lectura_estable else "parcial",
-                    len(cr_cab) + len(cr_lin) + len(cr_comp),
+                    len(cr_cab) + len(cr_lin) + len(cr_comp) + len(cr_usuarios),
                     escritas,
                     len(inc_vn),
                     int((time.monotonic() - t0) * 1000),
@@ -1816,6 +1882,7 @@ def sincronizar(
                                 (ruta_cab, "SOperacionInv.dat"),
                                 (ruta_lin, "SDetalleVenta.dat"),
                                 (ruta_comp, "SDetalleCompra.dat"),
+                                (ruta_usuarios, "Susuarios.dat"),
                             ):
                                 marca = _marca_fuente(ruta)
                                 if marca is not None:

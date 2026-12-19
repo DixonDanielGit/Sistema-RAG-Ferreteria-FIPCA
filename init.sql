@@ -547,6 +547,8 @@ CREATE TABLE IF NOT EXISTS dbisam_venta (
     emitida_en          TIMESTAMP,
     fecha_factura       DATE,
     deposito_origen     INTEGER,
+    cliente             TEXT NOT NULL DEFAULT '',
+    usuario             TEXT NOT NULL DEFAULT '',
     presente_origen     BOOLEAN NOT NULL DEFAULT TRUE,
     cargado_en          TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     actualizado_en      TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -561,6 +563,10 @@ COMMENT ON COLUMN dbisam_venta.fecha_emision IS
     'FTI_FECHAEMISION. No se usa como fecha de venta; suele ser un dia posterior a la operacion.';
 COMMENT ON COLUMN dbisam_venta.emitida_en IS
     'fecha_emision + hora_emision en hora local de la ferreteria.';
+COMMENT ON COLUMN dbisam_venta.cliente IS
+    'FTI_PERSONACONTACTO (nombre o razon social del cliente en a2).';
+COMMENT ON COLUMN dbisam_venta.usuario IS
+    'Nombre de Susuarios.Nombre asociado a SOperacionInv.FTI_USER.';
 COMMENT ON COLUMN dbisam_venta.presente_origen IS
     'FALSE solo despues de una reconciliacion completa y estable que no encontro la fila.';
 
