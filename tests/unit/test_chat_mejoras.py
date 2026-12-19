@@ -177,3 +177,17 @@ def test_stock_historico_por_fecha_cemento(monkeypatch):
         assert det_var is not None
         assert det_var.clave == "stock_producto_fecha"
         assert [p["codigo"] for p in det_var.productos] == ["CT-I"]
+
+
+def test_medida_decimal_con_espacio_y_coma():
+    productos = _PRODUCTOS_PRUEBA + [
+        {"codigo": "CBTRA-526", "nombre": "CABILLA TRAFILADA 5.2MMx6M", "categoria": "FERRETERIA", "marca": "", "stock": 20.0, "precio_usd": 1.5, "precio_bs": 1650.0},
+    ]
+    for q in (
+        "¿Qué cantidad de cabilla de 5.2 mm compré la última vez?",
+        "¿Qué cantidad de cabilla de 5,2 mm compré la última vez?",
+    ):
+        det = chat_intents.detectar(q, productos)
+        assert det is not None
+        assert det.clave == "ultima_compra_producto"
+        assert [p["codigo"] for p in det.productos] == ["CBTRA-526"]

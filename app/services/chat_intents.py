@@ -1058,6 +1058,10 @@ _MAPA_SINONIMOS: dict[str, frozenset[str]] = {
     for termino in grupo
 }
 
+_PATRON_ESPACIO_MEDIDA = re.compile(
+    r"(\d+(?:[.,]\d+)?)\s+(mm|cm|m|kg|gr|g|gl|gal|lt|l|ml|w|v|amp|a|pulg)\b",
+    re.IGNORECASE,
+)
 _PATRON_MEDIDA_EXACTA = re.compile(
     r"(?<![a-z0-9-])(?:\d+-\d+/\d+|\d+/\d+|\d+(?:[.,]\d+)?(?:mm|cm|m|kg|gr|g|gl|gal|lt|l|ml|w|v|amp|a|pulg))(?![a-z0-9/])",
     re.IGNORECASE,
@@ -1067,25 +1071,26 @@ _ACCESORIOS_PINTURA = frozenset(
 )
 
 
-def _extraer_medidas_exactas(texto: str) -> tuple[str, ...]:
-    """Extrae medidas fraccionarias (1/2, 1-1/2) y con unidad (7mm) exactas."""
+def _normalizar_medidas_texto(texto: str) -> str:
     sin_acentos = unicodedata.normalize("NFKD", texto or "")
     limpio = "".join(c for c in sin_acentos if not unicodedata.combining(c)).lower()
-    # Ignora fechas dd/mm/yyyy o dd/mm/yy para no confundirlas con fracciones.
     limpio = re.sub(r"\b\d{1,2}[/-]\d{1,2}[/-]\d{2,4}\b", " ", limpio)
     limpio = limpio.replace(",", ".")
+    return _PATRON_ESPACIO_MEDIDA.sub(r"\1\2", limpio)
+
+
+def _extraer_medidas_exactas(texto: str) -> tuple[str, ...]:
+    """Extrae medidas fraccionarias (1/2, 1-1/2) y con unidad (7mm, 5.2mm) exactas."""
+    limpio = _normalizar_medidas_texto(texto)
     return tuple(dict.fromkeys(_PATRON_MEDIDA_EXACTA.findall(limpio)))
 
 
 def _producto_cumple_medidas(producto: dict[str, Any], medidas: tuple[str, ...]) -> bool:
     if not medidas:
         return True
-    nombre = producto.get("nombre", "")
-    sin_acentos = unicodedata.normalize("NFKD", nombre)
-    limpio = "".join(c for c in sin_acentos if not unicodedata.combining(c)).lower()
-    limpio = limpio.replace(",", ".")
+    limpio = _normalizar_medidas_texto(producto.get("nombre", ""))
     for medida in medidas:
-        patron = rf"(?<![a-z0-9-]){re.escape(medida)}(?=$|[^a-z0-9/]|x\d)"
+        patron = rf"(?<![a-z0-9-]){re.escape(medida)}(?=$|[^a-z0-9/]|x\d|\*\d)"
         if not re.search(patron, limpio):
             return False
     return True
@@ -1147,7 +1152,7 @@ _FRASES_CATALOGO = (
 
 
 def _normalizar_frases_catalogo(texto: str) -> str:
-    resultado = texto
+    resultado = _PATRON_ESPACIO_MEDIDA.sub(r"\1\2", texto)
     for patron, reemplazo in _FRASES_CATALOGO:
         resultado = patron.sub(reemplazo, resultado)
     return resultado
@@ -1155,7 +1160,8 @@ def _normalizar_frases_catalogo(texto: str) -> str:
 
 def extraer_terminos_producto(pregunta: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """Separa sustantivos principales y modificadores de una consulta."""
-    consulta = _normalizar_frases_catalogo(normalizar(pregunta))
+    sin_medidas = _PATRON_MEDIDA_EXACTA.sub(" ", _normalizar_medidas_texto(pregunta))
+    consulta = _normalizar_frases_catalogo(normalizar(sin_medidas))
     primarios: list[str] = []
     secundarios: list[str] = []
     for token in consulta.split():
