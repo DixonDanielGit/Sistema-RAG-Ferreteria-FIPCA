@@ -64,6 +64,41 @@ def test_detalle_postgres_calcula_porcentajes_con_datos_historicos(
     assert ventas[0]["costo_historico"] == (
         None if costo == 0 else costo
     )
+    assert "factor_referencia" in ventas[0]
+
+
+def test_detalle_postgres_expone_factor_referencia_de_la_factura(
+    monkeypatch,
+):
+    fila = {
+        "fecha_venta": date(2026, 12, 10),
+        "documento": "F-1",
+        "codigo": "A-1",
+        "p_codigo": "A-1",
+        "nombre": "Martillo",
+        "cantidad_vendida": 2.0,
+        "cantidad_actual": 5.0,
+        "filas_existencia": 1,
+        "precio_final_bruto": 88000.0,
+        "precio_sin_descuento_historico": 100.0,
+        "costo_historico": 50.0,
+        "factor_referencia": 1100.0,
+        "costo_actual_ext": 40.0,
+        "p01_sin_impuesto": 120.0,
+        "p01_total_ext": 90.0,
+    }
+    monkeypatch.setattr(
+        ventas_postgres,
+        "consultar_todos",
+        lambda *_args, **_kwargs: [fila],
+    )
+
+    ventas = ventas_postgres.obtener_ventas_detalladas_periodo(
+        date(2026, 12, 10),
+        date(2026, 12, 10),
+    )
+
+    assert ventas[0]["factor_referencia"] == pytest.approx(1100.0)
 
 
 def test_normalizar_anulacion_extrae_documento():

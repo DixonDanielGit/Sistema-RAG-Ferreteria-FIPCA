@@ -90,12 +90,16 @@ tipo, no por número de documento.
   interpretación contable y el significado de estados deben contrastarse con
   A2 antes de tomar cifras como oficiales. El importe neto no equivale al
   dinero cobrado.
-- El Excel administrativo contiene las hojas **Resumen por producto** y
-  **Detalle de ventas**. El detalle conserva una fila por línea de venta e
-  incluye Fecha de venta, Código de factura, Código, Producto, Unidades
-  vendidas, Precio unitario estimado (+16%) (USD), Precio de venta unitario
-  (USD), Total (Bs), Recargo sobre costo % y Costo unitario base (USD). Código
-  de factura se obtiene de `SOperacionInv.FTI_DOCUMENTO`; las líneas se ordenan
+- El Excel administrativo contiene las hojas **Diferencia de venta productos**
+  (primera pestaña), **Detalle de ventas** y **Resumen por producto**. La primera
+  agrupa por producto y compara, en bolívares sin IVA, el precio de venta (tasa
+  interna de la factura × `FIC_P01PRECIOTOTALEXT`) contra el precio unitario
+  vendido de cada línea; resalta en amarillo las filas donde ambos difieren. El
+  detalle conserva una fila por línea de venta e incluye Fecha de venta, Código
+  de factura, Código, Producto, Unidades vendidas, Precio unitario estimado
+  (+16%) (USD), Precio de venta unitario (USD), Total (Bs), Recargo sobre costo
+  % y Costo unitario base (USD). Código de factura se obtiene de
+  `SOperacionInv.FTI_DOCUMENTO`; las líneas se ordenan
   por producto. El resumen agrupa por código y nombre de producto y suma las
   unidades vendidas, sin reemplazar el detalle por factura. Precio de venta unitario
   se toma de `a2InvCostosPrecios.FIC_P01PRECIOTOTALEXT`; Precio unitario

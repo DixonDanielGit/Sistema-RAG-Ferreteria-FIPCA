@@ -820,6 +820,7 @@ def _upsert_ventas(
                 c["emitida_en"],
                 c["fecha_factura"],
                 c["deposito_origen"],
+                c.get("cliente") or "",
             )
             for c in cabeceras
         ]
@@ -860,7 +861,7 @@ def _upsert_ventas(
             )
             """,
             tuplas_cab,
-            "(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, TRUE, CURRENT_TIMESTAMP)",
+            "(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, TRUE, CURRENT_TIMESTAMP)",
             page_size,
         )
 
@@ -1682,6 +1683,7 @@ def sincronizar(
                             "FTI_HORA",
                             "FTI_FECHAFACTURA",
                             "FTI_DEPOSITOSOURCE",
+                            "FTI_PERSONACONTACTO",
                         ),
                     )
                     est_lin, cr_lin = _leer_tabla_estable(ruta_lin, campos_detalle)

@@ -373,6 +373,7 @@ def obtener_ventas_detalladas_periodo(
         """
         SELECT l.fecha_operacion AS fecha_venta,
                v.documento,
+               v.cliente,
                l.codigo,
                p.codigo AS p_codigo,
                COALESCE(NULLIF(p.descripcion, ''), 'Producto ' || l.codigo) AS nombre,
@@ -506,6 +507,7 @@ def obtener_ventas_detalladas_periodo(
             {
                 "fecha_venta": fila["fecha_venta"],
                 "documento": (fila["documento"] or "").strip(),
+                "cliente": (fila.get("cliente") or "").strip(),
                 "codigo": fila["codigo"],
                 "nombre": fila["nombre"],
                 "cantidad_vendida": cantidad,
@@ -524,6 +526,7 @@ def obtener_ventas_detalladas_periodo(
                 ),
                 "precio_final_bruto": precio_final_bruto,
                 "precio_final_es_usd": precio_final_es_usd,
+                "factor_referencia": factor_ref,
                 "precio_unidad_bcv_dbisam": precio_unidad_bcv_dbisam,
                 "precio_base": costo_actual_ext,
                 "porcentaje_descuento": descuento,

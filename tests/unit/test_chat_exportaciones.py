@@ -3,7 +3,7 @@ from decimal import Decimal
 from io import BytesIO
 
 import pytest
-from openpyxl import load_workbook
+from openpyxl import Workbook, load_workbook
 
 from app.services import (
     chat_analisis_ventas,
@@ -421,7 +421,11 @@ def test_genera_excel_administrativo_con_columnas_exactas_y_filas_por_linea(
     libro = load_workbook(BytesIO(archivo.contenido), data_only=False)
     hoja = libro["Detalle de ventas"]
 
-    assert libro.sheetnames == ["Detalle de ventas", "Resumen por producto"]
+    assert libro.sheetnames == [
+        "Diferencia de venta productos",
+        "Detalle de ventas",
+        "Resumen por producto",
+    ]
     assert archivo.desde == date(2026, 12, 4)
     assert archivo.hasta == date(2026, 12, 4)
     assert archivo.filas == 3
@@ -466,6 +470,240 @@ def test_genera_excel_administrativo_con_columnas_exactas_y_filas_por_linea(
     assert hoja["H8"].value == "=E8*G8*$D$3"
     assert hoja["I8"].value == "=(G8-J8)/J8"
     assert hoja["J8"].value == 75
+
+
+def test_excel_administrativo_agrega_primero_hoja_diferencia_venta_productos(
+    monkeypatch,
+):
+    desde = date(2026, 12, 4)
+    _parchear_tasas_actuales(monkeypatch)
+    monkeypatch.setattr(
+        chat_dbisam,
+        "obtener_rango_ventas_administrativas",
+        lambda _pregunta: (desde, desde, "el 2026-12-04"),
+    )
+    monkeypatch.setattr(
+        estadisticas_ventas,
+        "obtener_ventas_detalladas_periodo",
+        lambda *_args: [
+            {
+                "fecha_venta": desde,
+                "documento": "F-1",
+                "codigo": "A-1",
+                "nombre": "Martillo",
+                "cantidad_vendida": 2.0,
+                "precio_venta": 100.0,
+                "precio_final": 80.0,
+                "precio_final_bruto": 88000.0,
+                "precio_final_es_usd": False,
+                "precio_unidad_bcv_dbisam": 90.0,
+                "precio_base": 75.0,
+                "factor_referencia": 1100.0,
+            },
+            {
+                "fecha_venta": desde,
+                "documento": "F-2",
+                "codigo": "B-2",
+                "nombre": "Taladro",
+                "cantidad_vendida": 1.0,
+                "precio_final": 55.0,
+                "precio_unidad_bcv_dbisam": 50.0,
+            },
+            {
+                "fecha_venta": desde,
+                "documento": "F-3",
+                "codigo": "C-3",
+                "nombre": "Destornillador",
+                "cantidad_vendida": 3.0,
+                "precio_final": 7.5,
+                "precio_final_bruto": 8250.0,
+                "precio_final_es_usd": False,
+                "precio_unidad_bcv_dbisam": 7.5,
+                "factor_referencia": 1100.0,
+            },
+            {
+                "fecha_venta": desde,
+                "documento": "F-4",
+                "codigo": "D-4",
+                "nombre": "Cinta",
+                "cantidad_vendida": 1.0,
+                "precio_final": 2.0,
+                "precio_unidad_bcv_dbisam": None,
+            },
+        ],
+    )
+
+    archivo = chat_exportaciones.generar_excel(
+        "Dame una lista de productos que se vendieron el 04/12/2026",
+        modo_administrativo=True,
+    )
+    libro = load_workbook(BytesIO(archivo.contenido), data_only=False)
+
+    assert libro.sheetnames == [
+        "Diferencia de venta productos",
+        "Detalle de ventas",
+        "Resumen por producto",
+    ]
+    assert libro.active.title == "Diferencia de venta productos"
+    hoja = libro["Diferencia de venta productos"]
+    assert hoja["A1"].value == "Diferencia de venta de productos"
+    assert hoja["A2"].value == "Período consultado:"
+    assert hoja["B2"].value == "04/12/2026"
+    assert hoja["A3"].value == "Tasa Interna:"
+    assert hoja["B3"].value == 1100
+    assert [
+        hoja.cell(6, columna).value for columna in range(1, 6)
+    ] == list(
+        chat_exportaciones.COLUMNAS_DIFERENCIA_VENTA_PRODUCTOS
+    )
+    assert [
+        hoja.cell(6, columna).value for columna in range(1, 6)
+    ] == [
+        "Fecha",
+        "Código de factura",
+        "Unidades vendidas",
+        "Precio de venta (Bs)",
+        "Precio que se vendió (Bs)",
+    ]
+
+    # Grupos ordenados por nombre: Cinta, Destornillador, Martillo, Taladro.
+    assert hoja["A7"].value == "Código: D-4  ·  Producto: Cinta"
+    assert hoja["A9"].value == "Código: C-3  ·  Producto: Destornillador"
+    assert hoja["A11"].value == "Código: A-1  ·  Producto: Martillo"
+    assert hoja["A13"].value == "Código: B-2  ·  Producto: Taladro"
+    assert any(
+        str(rango) == "A7:E7" for rango in hoja.merged_cells.ranges
+    )
+
+    # Fila sin precio de referencia: no se puede comparar.
+    assert hoja["B8"].value == "F-4"
+    assert hoja["C8"].value == 1
+    assert hoja["D8"].value == "No se encontró registro"
+    assert hoja["E8"].value == pytest.approx(2200.0)
+
+    # Fila con precio vendido igual al precio de venta: sin resaltado.
+    assert hoja["B10"].value == "F-3"
+    assert hoja["C10"].value == 3
+    assert hoja["D10"].value == pytest.approx(8250.0)
+    assert hoja["E10"].value == pytest.approx(8250.0)
+
+    # Vendido por debajo del precio de venta: resaltado amarillo.
+    assert hoja["B12"].value == "F-1"
+    assert hoja["D12"].value == pytest.approx(99000.0)
+    assert hoja["E12"].value == pytest.approx(88000.0)
+
+    # Vendido por encima del precio de venta: resaltado amarillo.
+    assert hoja["B14"].value == "F-2"
+    assert hoja["D14"].value == pytest.approx(55000.0)
+    assert hoja["E14"].value == pytest.approx(60500.0)
+
+    for fila in (8, 10):
+        for columna in range(1, 6):
+            assert hoja.cell(fila, columna).fill.fill_type is None
+    for fila in (12, 14):
+        for columna in range(1, 6):
+            relleno = hoja.cell(fila, columna).fill
+            assert relleno.fill_type == "solid"
+            assert relleno.fgColor.rgb[-6:] == "FFFF00"
+    assert hoja["B12"].data_type == "s"
+    assert hoja["A12"].number_format == "dd/mm/yyyy"
+    assert hoja["D12"].number_format == (
+        chat_exportaciones.FORMATO_PRECISION_CALCULO
+    )
+
+    # Las fórmulas de "Detalle de ventas" conservan valores cacheados aunque
+    # ya no sea la primera hoja del libro.
+    libro_valores = load_workbook(BytesIO(archivo.contenido), data_only=True)
+    detalle_valores = libro_valores["Detalle de ventas"]
+    assert detalle_valores["F10"].value == pytest.approx(90 * 1.16)
+    assert detalle_valores["H10"].value == pytest.approx(2 * 90 * 1100)
+    assert detalle_valores["I10"].value == pytest.approx((90 - 75) / 75)
+
+
+def test_diferencia_venta_usa_factor_de_factura_y_precio_en_dolares():
+    linea = {
+        "precio_unidad_bcv_dbisam": 10.0,
+        "precio_final": 10.0,
+        "precio_final_es_usd": True,
+        "factor_referencia": 1200.0,
+    }
+
+    assert chat_exportaciones._precio_venta_producto_bs(
+        linea, 1100.0
+    ) == pytest.approx(12000.0)
+    assert chat_exportaciones._precio_vendido_producto_bs(
+        linea, 1100.0
+    ) == pytest.approx(12000.0)
+    assert not chat_exportaciones._hay_diferencia_precio(12000.0, 12000.0)
+    assert chat_exportaciones._hay_diferencia_precio(12000.0, 12000.01)
+    assert not chat_exportaciones._hay_diferencia_precio(None, 12000.0)
+
+    # Factura sin tasa válida: el precio capturado ya está en bolívares.
+    sin_tasa = {
+        "precio_unidad_bcv_dbisam": 17.37,
+        "precio_final": 19107.0,
+        "precio_final_bruto": 19107.0,
+        "precio_final_es_usd": True,
+        "factor_referencia": 0.0,
+    }
+    assert chat_exportaciones._precio_vendido_producto_bs(
+        sin_tasa, 1100.0
+    ) == pytest.approx(19107.0)
+    assert chat_exportaciones._precio_venta_producto_bs(
+        sin_tasa, 1100.0
+    ) == pytest.approx(19107.0)
+
+
+def test_diferencia_venta_factura_00009915_separa_productos_y_precios():
+    lineas = [
+        {
+            "fecha_venta": date(2026, 12, 7),
+            "documento": "00009915",
+            "codigo": "1T5-050",
+            "nombre": "TUERCA HEX G5-UNC 5/16-18H",
+            "cantidad_vendida": 10.0,
+            "precio_final": 74.14 / 1100,
+            "precio_final_bruto": 74.14,
+            "precio_final_es_usd": False,
+            "factor_referencia": 1100.0,
+            "precio_unidad_bcv_dbisam": 0.05,
+        },
+        {
+            "fecha_venta": date(2026, 12, 7),
+            "documento": "00009915",
+            "codigo": "0T9-05308",
+            "nombre": "TORNILLO CARRUAJE 5/16-18X3-1/2",
+            "cantidad_vendida": 10.0,
+            "precio_final": 167.24 / 1100,
+            "precio_final_bruto": 167.24,
+            "precio_final_es_usd": False,
+            "factor_referencia": 1100.0,
+            "precio_unidad_bcv_dbisam": 0.18,
+        },
+    ]
+    libro = Workbook()
+
+    chat_exportaciones._crear_hoja_diferencia_venta_productos(
+        libro, lineas, date(2026, 12, 7), date(2026, 12, 7), 1100.0
+    )
+
+    hoja = libro[chat_exportaciones.NOMBRE_HOJA_DIFERENCIA_VENTA_PRODUCTOS]
+    assert hoja["A7"].value == (
+        "Código: 0T9-05308  ·  Producto: TORNILLO CARRUAJE 5/16-18X3-1/2"
+    )
+    assert hoja["B8"].value == "00009915"
+    assert hoja["C8"].value == 10
+    assert hoja["D8"].value == pytest.approx(198.0)
+    assert hoja["E8"].value == pytest.approx(167.24)
+    assert hoja["A9"].value == (
+        "Código: 1T5-050  ·  Producto: TUERCA HEX G5-UNC 5/16-18H"
+    )
+    assert hoja["B10"].value == "00009915"
+    assert hoja["C10"].value == 10
+    assert hoja["D10"].value == pytest.approx(55.0)
+    assert hoja["E10"].value == pytest.approx(74.14)
+    for fila in (8, 10):
+        assert hoja.cell(fila, 1).fill.fgColor.rgb[-6:] == "FFFF00"
 
 
 def test_genera_excel_porcentual_con_campos_historicos_y_filtro_aplicado(

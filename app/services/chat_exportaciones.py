@@ -53,6 +53,20 @@ DESCRIPCION_ANALISIS_ADMIN = (
 )
 FORMATO_PRECISION_CALCULO = "#,##0.00"
 FORMATO_PORCENTAJE_PRECISION = "0.00%"
+NOMBRE_HOJA_DIFERENCIA_VENTA_PRODUCTOS = "Diferencia de venta productos"
+COLUMNAS_DIFERENCIA_VENTA_PRODUCTOS = (
+    "Código",
+    "Producto",
+    "Fecha",
+    "Código de factura",
+    "Cliente",
+    "Unidades vendidas",
+    "Precio de venta (Bs)",
+    "Precio que se vendió (Bs)",
+    "Diferencia",
+)
+_AMARILLO_DIFERENCIA = PatternFill(fill_type="solid", fgColor="FFFF00")
+_GRIS_PRODUCTO = PatternFill(fill_type="solid", fgColor="D9D9D9")
 
 
 @dataclass(frozen=True)
@@ -92,10 +106,13 @@ def _proteger_columnas(
 def _inyectar_valores_formulas(
     contenido_xlsx: bytes,
     valores_formula: dict[str, float],
+    *,
+    indice_hoja: int = 0,
 ) -> bytes:
     """Escribe el valor cacheado (<v>) junto a cada fórmula (<f>) del XLSX."""
     if not valores_formula:
         return contenido_xlsx
+    hoja_objetivo = f"xl/worksheets/sheet{indice_hoja + 1}.xml"
     ET.register_namespace("", _NS_OOXML)
     ET.register_namespace("r", _NS_REL)
     entrada = BytesIO(contenido_xlsx)
@@ -108,7 +125,7 @@ def _inyectar_valores_formulas(
     ):
         for item in zin.infolist():
             datos = zin.read(item.filename)
-            if item.filename == "xl/worksheets/sheet1.xml":
+            if item.filename == hoja_objetivo:
                 raiz = ET.fromstring(datos)
                 for celda in raiz.iter(etiqueta_celda):
                     referencia = celda.attrib.get("r")
@@ -138,15 +155,22 @@ def _guardar_libro(
     hasta: date | None = None,
     proteger_texto: bool = True,
     valores_formula: dict[str, float] | None = None,
+    hoja_valores: str | None = None,
 ) -> ArchivoExcelChat:
     if proteger_texto:
         for hoja in libro.worksheets:
             _proteger_texto(hoja)
+    indice_hoja = (
+        libro.sheetnames.index(hoja_valores)
+        if hoja_valores in libro.sheetnames
+        else 0
+    )
     salida = BytesIO()
     libro.save(salida)
     contenido = _inyectar_valores_formulas(
         salida.getvalue(),
         valores_formula or {},
+        indice_hoja=indice_hoja,
     )
     return ArchivoExcelChat(
         contenido=contenido,
@@ -712,6 +736,173 @@ def _generar_excel_analisis_ventas_administrativo(
     )
 
 
+def _factor_referencia_venta(
+    linea: dict[str, Any], tasa_interna: float
+) -> float:
+    factor = linea.get("factor_referencia")
+    if _es_numero(factor) and float(factor) > 0:
+        return float(factor)
+    return float(tasa_interna)
+
+
+def _precio_venta_producto_bs(
+    linea: dict[str, Any], tasa_interna: float
+) -> float | None:
+    precio_dolar = linea.get("precio_unidad_bcv_dbisam")
+    if not (_es_numero(precio_dolar) and float(precio_dolar) > 0):
+        precio_dolar = linea.get("precio_venta")
+    if not (_es_numero(precio_dolar) and float(precio_dolar) > 0):
+        return None
+    return float(precio_dolar) * _factor_referencia_venta(
+        linea, tasa_interna
+    )
+
+
+def _precio_vendido_producto_bs(
+    linea: dict[str, Any], tasa_interna: float
+) -> float | None:
+    precio_final = linea.get("precio_final")
+    if not (_es_numero(precio_final) and float(precio_final) > 0):
+        return None
+    factor = _factor_referencia_venta(linea, tasa_interna)
+    precio_bruto = linea.get("precio_final_bruto")
+    if not (_es_numero(precio_bruto) and float(precio_bruto) > 0):
+        return float(precio_final) * factor
+    if not linea.get("precio_final_es_usd"):
+        return float(precio_bruto)
+    precio_dolar = linea.get("precio_unidad_bcv_dbisam")
+    if not (_es_numero(precio_dolar) and float(precio_dolar) > 0):
+        precio_dolar = linea.get("precio_venta")
+    if _es_numero(precio_dolar) and float(precio_dolar) > 0:
+        esperado_bs = float(precio_dolar) * factor
+        if abs(float(precio_bruto) - esperado_bs) < abs(
+            float(precio_bruto) - float(precio_dolar)
+        ):
+            # La factura sin tasa válida guarda el importe ya en bolívares.
+            return float(precio_bruto)
+    return float(precio_final) * factor
+
+
+def _hay_diferencia_precio(
+    precio_venta: float | None, precio_vendido: float | None
+) -> bool:
+    if not (_es_numero(precio_venta) and _es_numero(precio_vendido)):
+        return False
+    return round(float(precio_venta), 2) != round(float(precio_vendido), 2)
+
+def _crear_hoja_diferencia_venta_productos(
+    libro: Workbook,
+    lineas: list[dict[str, Any]],
+    desde: date,
+    hasta: date,
+    tasa_interna: float,
+) -> None:
+    hoja = libro.create_sheet(NOMBRE_HOJA_DIFERENCIA_VENTA_PRODUCTOS, 0)
+    hoja["A1"] = "Diferencia de venta de productos"
+    hoja.merge_cells("A1:I1")
+    hoja["A1"].font = Font(bold=True, size=14)
+    hoja["A2"] = "Período consultado:"
+    hoja["A2"].font = Font(bold=True)
+    hoja["B2"] = (
+        desde.strftime("%d/%m/%Y")
+        if desde == hasta
+        else f"{desde.strftime('%d/%m/%Y')} a {hasta.strftime('%d/%m/%Y')}"
+    )
+    hoja["A3"] = "Tasa Interna:"
+    hoja["A3"].font = Font(bold=True)
+    hoja["B3"] = float(tasa_interna)
+    hoja["B3"].number_format = FORMATO_PRECISION_CALCULO
+    hoja["A4"] = "Cómo analizar esta hoja"
+    hoja["A4"].font = Font(bold=True)
+    hoja.merge_cells("A4:I4")
+    hoja["A5"] = (
+        "Cada fila es una línea de venta del período. Precio de venta = tasa "
+        "interna del sistema (factor de referencia de la factura) × precio en "
+        "dólares (FIC_P01PRECIOTOTALEXT). Precio que se vendió = total de la "
+        "línea de la factura / unidades vendidas. Se resalta en amarillo toda "
+        "la fila cuando el precio que se vendió es mayor o menor al precio de "
+        "venta. Valores en bolívares (Bs) sin IVA."
+    )
+    hoja.merge_cells("A5:I5")
+    hoja["A5"].alignment = Alignment(wrap_text=True, vertical="top")
+    hoja.row_dimensions[5].height = 60
+
+    fila_encabezado = 6
+    for columna, titulo in enumerate(
+        COLUMNAS_DIFERENCIA_VENTA_PRODUCTOS, start=1
+    ):
+        hoja.cell(fila_encabezado, columna, titulo)
+    _estilizar_encabezado(hoja, fila_encabezado)
+
+    lineas_ordenadas = sorted(
+        lineas,
+        key=lambda linea: (
+            str(linea.get("nombre") or "").casefold(),
+            str(linea.get("codigo") or "").casefold(),
+            linea["fecha_venta"].isoformat(),
+            linea["documento"].casefold(),
+        ),
+    )
+
+    fila = fila_encabezado + 1
+    for linea in lineas_ordenadas:
+        codigo = str(linea.get("codigo") or "")
+        nombre = str(linea.get("nombre") or f"Producto {codigo}")
+        precio_venta = _precio_venta_producto_bs(linea, tasa_interna)
+        precio_vendido = _precio_vendido_producto_bs(linea, tasa_interna)
+        tiene_ambos = _es_numero(precio_venta) and _es_numero(precio_vendido)
+        hay_dif = _hay_diferencia_precio(precio_venta, precio_vendido)
+        estado_diferencia = (
+            ("Sí" if hay_dif else "No") if tiene_ambos else "No calculable"
+        )
+        valores = [
+            codigo,
+            nombre,
+            linea["fecha_venta"],
+            linea["documento"],
+            str(linea.get("cliente") or "").strip(),
+            linea["cantidad_vendida"],
+            (
+                precio_venta
+                if _es_numero(precio_venta)
+                else "No se encontró registro"
+            ),
+            (
+                precio_vendido
+                if _es_numero(precio_vendido)
+                else "No se encontró registro"
+            ),
+            estado_diferencia,
+        ]
+        for columna, valor in enumerate(valores, start=1):
+            hoja.cell(fila, columna, valor)
+        hoja.cell(fila, 3).number_format = "dd/mm/yyyy"
+        hoja.cell(fila, 6).number_format = "0.##"
+        hoja.cell(fila, 7).number_format = FORMATO_PRECISION_CALCULO
+        hoja.cell(fila, 8).number_format = FORMATO_PRECISION_CALCULO
+        if hay_dif:
+            for columna in range(1, 10):
+                hoja.cell(fila, columna).fill = _AMARILLO_DIFERENCIA
+        fila += 1
+
+    ultima_fila_datos = max(fila_encabezado, fila - 1)
+    _proteger_columnas(hoja, (1, 2, 4, 5, 9))
+    hoja.freeze_panes = f"A{fila_encabezado + 1}"
+    hoja.auto_filter.ref = f"A{fila_encabezado}:I{ultima_fila_datos}"
+    for columna, ancho in {
+        "A": 18,
+        "B": 40,
+        "C": 15,
+        "D": 22,
+        "E": 34,
+        "F": 18,
+        "G": 24,
+        "H": 26,
+        "I": 14,
+    }.items():
+        hoja.column_dimensions[columna].width = ancho
+
+        
 def _crear_hoja_resumen_productos(
     libro: Workbook,
     lineas: list[dict[str, Any]],
@@ -957,6 +1148,10 @@ def _generar_excel_ventas_administrativa(pregunta: str) -> ArchivoExcelChat:
     }.items():
         hoja.column_dimensions[columna].width = ancho
     _crear_hoja_resumen_productos(libro, lineas, desde, hasta)
+    _crear_hoja_diferencia_venta_productos(
+        libro, lineas, desde, hasta, tasa_paralelo
+    )
+    libro.active = 0
     sufijo = (
         desde.isoformat()
         if desde == hasta
@@ -976,6 +1171,7 @@ def _generar_excel_ventas_administrativa(pregunta: str) -> ArchivoExcelChat:
         hasta=hasta,
         proteger_texto=False,
         valores_formula=valores_formula,
+        hoja_valores="Detalle de ventas",
     )
 
 
