@@ -1846,12 +1846,18 @@ def _nota_corte_datos(
     if fecha_archivo is None and ultima_venta is None:
         return "\nCorte de la copia DBISAM: no fue posible determinarlo."
 
+    if fecha_archivo is not None and fecha_archivo.tzinfo is not None:
+        fecha_archivo = fecha_archivo.astimezone(ZONA_HORARIA_VENTAS)
+
     nota = "\nCorte de la copia DBISAM:"
     if fecha_archivo is not None:
+        descripcion_fecha_corte = datos_catalogo.get(
+            "descripcion_fecha_corte", "archivo fuente más antiguo"
+        )
         nota += (
             " "
             + fecha_archivo.strftime("%Y-%m-%d %H:%M")
-            + " (archivo fuente más antiguo)"
+            + f" ({descripcion_fecha_corte})"
         )
     if ultima_venta is not None:
         nota += f" · última venta vigente {ultima_venta.isoformat()}"

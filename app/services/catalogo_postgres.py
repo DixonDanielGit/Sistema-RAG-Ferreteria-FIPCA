@@ -348,6 +348,7 @@ def _leer_datos_postgres() -> dict[str, Any]:
         "proveedores_por_producto": proveedores_por_producto,
         "proveedores_disponibles": proveedores_disponibles,
         "fecha_archivo_copia": fecha_archivo_copia,
+        "descripcion_fecha_corte": "última carga registrada",
         "ultima_fecha_venta": ultima_fecha_venta,
         "ultima_fecha_venta_disponible": ultima_fecha_venta is not None,
         "resumen": {

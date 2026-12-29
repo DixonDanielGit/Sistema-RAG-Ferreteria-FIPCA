@@ -1,4 +1,4 @@
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -203,6 +203,23 @@ def test_respuesta_de_inventario_muestra_el_corte_de_la_copia(
 
     assert "Corte de la copia DBISAM: 2026-12-01 17:34" in resultado["respuesta"]
     assert "última venta vigente 2026-12-01" in resultado["respuesta"]
+
+
+def test_nota_de_corte_convierte_timestamp_utc_a_hora_de_caracas():
+    datos = {
+        "fecha_archivo_copia": datetime(
+            2026, 12, 29, 14, 41, tzinfo=timezone.utc
+        ),
+        "descripcion_fecha_corte": "última carga registrada",
+        "ultima_fecha_venta": date(2026, 12, 29),
+    }
+
+    nota = chat_dbisam._nota_corte_datos(datos)
+
+    assert (
+        "Corte de la copia DBISAM: 2026-12-29 10:41 "
+        "(última carga registrada)" in nota
+    )
 
 
 def test_nota_de_vigencia_advierte_si_la_copia_supera_24_horas():
