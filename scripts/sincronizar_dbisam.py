@@ -14,7 +14,12 @@ RAIZ = Path(__file__).resolve().parents[1]
 if str(RAIZ) not in sys.path:
     sys.path.insert(0, str(RAIZ))
 
-from app.services.dbisam_sync import CONJUNTOS_VALIDOS, MODOS_VALIDOS, sincronizar  # noqa: E402
+from app.services.dbisam_sync import (  # noqa: E402
+    CONJUNTOS_VALIDOS,
+    MODOS_VALIDOS,
+    comprobar_fuente,
+    sincronizar,
+)
 
 
 def _parsear_fecha(texto: str | None) -> dt.date | None:
@@ -40,15 +45,31 @@ def main(argv: list[str] | None = None) -> int:
         choices=sorted(CONJUNTOS_VALIDOS),
         help="Limita la corrida a un conjunto concreto",
     )
+    parser.add_argument(
+        "--comprobar-fuente",
+        action="store_true",
+        help="Comprueba en solo lectura que la fuente DBISAM responde y termina",
+    )
+    parser.add_argument(
+        "--ruta-datos",
+        help="Ruta de datos DBISAM (solo lectura); por defecto DBISAM_DATA_PATH",
+    )
     args = parser.parse_args(argv)
 
     load_dotenv(RAIZ / ".env")
+    ruta_datos = Path(args.ruta_datos) if args.ruta_datos else None
+    if args.comprobar_fuente:
+        disponible, mensaje = comprobar_fuente(ruta_datos)
+        print(mensaje)
+        return 0 if disponible else 1
+
     res = sincronizar(
         modo=args.modo,
         desde=_parsear_fecha(args.desde),
         hasta=_parsear_fecha(args.hasta),
         dry_run=args.dry_run,
         tabla=args.tabla,
+        ruta_datos=ruta_datos,
     )
 
     if args.json:

@@ -30,6 +30,10 @@ from app.db.session import BaseDeDatosNoDisponible, cerrar_pools, consultar_todo
 from app.models import inventario as inventario_model
 from app.services import etl_service
 from app.services import alertas_reposicion
+from app.services.dbisam_sync_supervision import (
+    interrumpir_ejecuciones_vencidas,
+    interrumpir_por_pid,
+)
 
 logger = logging.getLogger("ferreteria")
 
@@ -106,11 +110,12 @@ def _limpiar_previsualizaciones_vencidas(config) -> None:
         logger.info("Previsualizaciones vencidas limpiadas: %d", limpiados)
 
 
-async def _ejecutar_sync_periodicamente(intervalo_minutos: int) -> None:
+async def _ejecutar_sync_periodicamente(intervalo_minutos: int, timeout_segundos: int) -> None:
     """Ejecuta el ETL DBISAM -> PostgreSQL en un subproceso cada N minutos."""
     raiz = Path(__file__).resolve().parent.parent
     while True:
         await asyncio.sleep(max(1, intervalo_minutos) * 60)
+        proc = None
         try:
             proc = await asyncio.create_subprocess_exec(
                 sys.executable,
@@ -120,13 +125,48 @@ async def _ejecutar_sync_periodicamente(intervalo_minutos: int) -> None:
                 "auto",
                 cwd=str(raiz),
             )
-            rc = await proc.wait()
-            if rc != 0:
-                logger.warning("Sincronizacion DBISAM periodica termino con codigo %d", rc)
+            await asyncio.wait_for(proc.wait(), timeout=timeout_segundos)
+            if proc.returncode != 0:
+                logger.warning("Sincronizacion DBISAM periodica termino con codigo %d", proc.returncode)
+        except asyncio.CancelledError:
+            raise
+        except TimeoutError:
+            logger.error(
+                "Sincronizacion DBISAM periodica excedio %s s; interrumpiendo PID %s",
+                timeout_segundos,
+                proc.pid if proc is not None else None,
+            )
+            if proc is not None:
+                proc.kill()
+                await proc.wait()
+                await asyncio.to_thread(
+                    interrumpir_por_pid,
+                    proc.pid,
+                    "error",
+                    f"Sincronización interrumpida por tiempo excedido ({timeout_segundos} s).",
+                )
+        except Exception:
+            logger.exception("Error ejecutando la sincronizacion DBISAM periodica")
+
+
+async def _vigilar_sincronizaciones_vencidas(timeout_segundos: int) -> None:
+    """Cierra ejecuciones colgadas (manuales o periodicas) y libera el lock."""
+    while True:
+        await asyncio.sleep(30)
+        try:
+            interrumpidas = await asyncio.to_thread(
+                interrumpir_ejecuciones_vencidas, timeout_segundos
+            )
+            if interrumpidas:
+                logger.error(
+                    "Se interrumpieron %s sincronizaciones DBISAM por timeout (%s s)",
+                    interrumpidas,
+                    timeout_segundos,
+                )
         except asyncio.CancelledError:
             raise
         except Exception:
-            logger.exception("Error ejecutando la sincronizacion DBISAM periodica")
+            logger.exception("Error al vigilar ejecuciones DBISAM vencidas")
 
 
 @asynccontextmanager
@@ -143,18 +183,23 @@ async def ciclo_de_vida(_: FastAPI):
     tarea_alertas = asyncio.create_task(
         alertas_reposicion.ejecutar_periodicamente()
     )
+    timeout_sync = getattr(config, "dbisam_sync_timeout_segundos", 1800)
     tarea_sync = (
         asyncio.create_task(
-            _ejecutar_sync_periodicamente(config.dbisam_sync_intervalo_minutos)
+            _ejecutar_sync_periodicamente(config.dbisam_sync_intervalo_minutos, timeout_sync)
         )
         if config.dbisam_sync_habilitado
         else None
+    )
+    tarea_vigilancia_sync = asyncio.create_task(
+        _vigilar_sincronizaciones_vencidas(timeout_sync)
     )
     try:
         yield
     finally:
         tarea_alertas.cancel()
-        tareas = [tarea_alertas]
+        tarea_vigilancia_sync.cancel()
+        tareas = [tarea_alertas, tarea_vigilancia_sync]
         if tarea_sync is not None:
             tarea_sync.cancel()
             tareas.append(tarea_sync)

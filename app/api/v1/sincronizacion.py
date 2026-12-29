@@ -1,4 +1,4 @@
-"""Endpoints de estado y ejecucion manual de la sincronizacion DBISAM -> PostgreSQL."""
+"""Endpoints de estado, ejecucion manual y cancelacion de la sincronizacion DBISAM -> PostgreSQL."""
 
 from __future__ import annotations
 
@@ -17,25 +17,93 @@ from app.config import get_settings
 from app.core.logging import registrar_evento
 from app.db.session import consultar_todos, consultar_uno
 from app.schemas.usuario_schema import ConfirmacionPasswordRequest
+from app.services.dbisam_sync_supervision import (
+    cancelar_ejecucion_actual,
+    interrumpir_por_pid,
+)
 
 logger = logging.getLogger("ferreteria.sincronizacion.api")
 router = APIRouter(prefix="/sincronizacion/dbisam", tags=["Sincronizacion DBISAM"])
 RAIZ_PROYECTO = Path(__file__).resolve().parents[3]
 
 
-def _registrar_salida_sincronizacion(proceso: subprocess.Popen) -> None:
-    if proceso.stdout is not None:
-        for linea in proceso.stdout:
-            linea = linea.rstrip()
-            if linea:
-                logger.info("Proceso de sincronizacion DBISAM: %s", linea[:1000])
+def _leer_salida_sincronizacion(salida) -> None:
+    for linea in salida:
+        linea = linea.rstrip()
+        if linea:
+            logger.info("Proceso de sincronizacion DBISAM: %s", linea[:1000])
 
-    codigo = proceso.wait()
+
+def _registrar_salida_sincronizacion(
+    proceso: subprocess.Popen, timeout_segundos: int
+) -> None:
+    # La lectura de stdout va en otro hilo: si el ETL se bloquea en E/S de A2
+    # sin escribir nada, `wait(timeout=...)` debe poder interrumpirlo igualmente.
+    if proceso.stdout is not None:
+        threading.Thread(
+            target=_leer_salida_sincronizacion,
+            args=(proceso.stdout,),
+            name="dbisam-sync-stdout",
+            daemon=True,
+        ).start()
+
+    try:
+        codigo = proceso.wait(timeout=max(1, timeout_segundos))
+    except subprocess.TimeoutExpired:
+        mensaje = (
+            f"Sincronización interrumpida por tiempo excedido ({timeout_segundos} s)."
+        )
+        logger.error("%s Se detiene el subproceso %s.", mensaje, proceso.pid)
+        proceso.kill()
+        proceso.wait()
+        interrumpir_por_pid(proceso.pid, "error", mensaje)
+        return
+
     if codigo != 0:
         logger.error(
             "El proceso de sincronizacion DBISAM termino con codigo %s.",
             codigo,
         )
+
+
+def _comprobar_fuente_con_timeout(
+    timeout_segundos: int, ruta_datos: Path | None = None
+) -> tuple[bool, str]:
+    """Comprueba la fuente en un subproceso con timeout duro.
+
+    Si la unidad de red de A2 esta colgada, ``is_dir`` o ``read`` pueden
+    bloquearse sin limite en el proceso de la API; un subproceso con timeout
+    permite fallar rapido sin dejar fila ``en_curso`` ni lock tomado.
+    """
+    try:
+        comando = [
+            sys.executable,
+            "-m",
+            "scripts.sincronizar_dbisam",
+            "--comprobar-fuente",
+        ]
+        if ruta_datos is not None:
+            comando.extend(["--ruta-datos", str(ruta_datos)])
+        resultado = subprocess.run(
+            comando,
+            cwd=str(RAIZ_PROYECTO),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout_segundos,
+        )
+    except subprocess.TimeoutExpired:
+        return False, (
+            "La fuente DBISAM no respondió a tiempo. Verifica la conexión con A2 "
+            "o apunta la sincronización a una copia local estable."
+        )
+    except OSError as exc:
+        return False, f"No se pudo comprobar la fuente DBISAM: {exc}"
+    if resultado.returncode != 0:
+        detalle = (resultado.stdout or resultado.stderr or "").strip()
+        return False, detalle or "La fuente DBISAM no está disponible en el servidor."
+    return True, "Fuente DBISAM disponible."
 
 
 @router.get("/estado", summary="Consultar estado de la sincronizacion DBISAM")
@@ -45,7 +113,7 @@ def estado_sincronizacion(
     config = get_settings()
     en_curso_fila = consultar_uno(
         """
-        SELECT id_ejecucion, modo, inicio
+        SELECT id_ejecucion, modo, inicio, pid, backend_pid
           FROM dbisam_sync_ejecucion
          WHERE resultado = 'en_curso'
          ORDER BY inicio DESC
@@ -85,14 +153,18 @@ def estado_sincronizacion(
     return {
         "habilitado": config.dbisam_sync_habilitado,
         "intervalo_minutos": config.dbisam_sync_intervalo_minutos,
+        "timeout_segundos": getattr(config, "dbisam_sync_timeout_segundos", 1800),
         "fuente_ventas": config.fuente_ventas,
         "fuente_catalogo": config.fuente_catalogo,
         "en_curso": en_curso_fila is not None,
+        "puede_cancelar": en_curso_fila is not None,
         "ejecucion_en_curso": (
             {
                 "id_ejecucion": en_curso_fila["id_ejecucion"],
                 "modo": en_curso_fila["modo"],
                 "inicio": en_curso_fila["inicio"].isoformat(),
+                "pid": en_curso_fila.get("pid"),
+                "backend_pid": en_curso_fila.get("backend_pid"),
             }
             if en_curso_fila
             else None
@@ -169,7 +241,6 @@ def iniciar_sincronizacion(
         SELECT id_ejecucion
           FROM dbisam_sync_ejecucion
          WHERE resultado = 'en_curso'
-           AND inicio >= CURRENT_TIMESTAMP - INTERVAL '1 hour'
          LIMIT 1
         """,
         rag=True,
@@ -187,17 +258,23 @@ def iniciar_sincronizacion(
         )
 
     config = get_settings()
-    if not config.dbisam_data_path.is_dir():
+    preflight_segundos = getattr(config, "dbisam_sync_preflight_segundos", 10)
+    disponible, detalle = _comprobar_fuente_con_timeout(
+        preflight_segundos, getattr(config, "dbisam_data_path", None)
+    )
+    if not disponible:
         registrar_evento(
             request,
             "sincronizacion DBISAM rechazada: ruta de datos no disponible",
             id_usuario=usuario.get("id"),
+            detalle={"detalle": detalle[:500]},
         )
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="La fuente DBISAM no está disponible en el servidor. Verifica la ruta configurada.",
+            detail=detalle,
         )
 
+    timeout_segundos = getattr(config, "dbisam_sync_timeout_segundos", 1800)
     try:
         proceso = subprocess.Popen(
             [sys.executable, "-m", "scripts.sincronizar_dbisam", "--modo", "auto"],
@@ -222,7 +299,7 @@ def iniciar_sincronizacion(
 
     threading.Thread(
         target=_registrar_salida_sincronizacion,
-        args=(proceso,),
+        args=(proceso, timeout_segundos),
         name="dbisam-sync-output",
         daemon=True,
     ).start()
@@ -230,10 +307,47 @@ def iniciar_sincronizacion(
         request,
         "sincronizacion DBISAM iniciada",
         id_usuario=usuario.get("id"),
-        detalle={"modo": "auto"},
+        detalle={"modo": "auto", "pid": proceso.pid},
     )
     return {
         "estado": "iniciada",
         "modo": "auto",
         "mensaje": "Sincronización iniciada en segundo plano.",
+    }
+
+
+@router.post(
+    "/cancelar",
+    summary="Cancelar la sincronizacion DBISAM en curso",
+)
+def cancelar_sincronizacion(
+    request: Request,
+    datos: ConfirmacionPasswordRequest | None = None,
+    usuario: dict[str, Any] = Depends(requiere_admin),
+) -> dict[str, Any]:
+    _confirmar_identidad(
+        request,
+        usuario,
+        datos.password_confirmacion if datos else None,
+        obligatorio=True,
+        accion="cancelar_sincronizacion_dbisam",
+    )
+    resultado = cancelar_ejecucion_actual()
+    registrar_evento(
+        request,
+        "cancelacion de sincronizacion DBISAM solicitada",
+        id_usuario=usuario.get("id"),
+        detalle=resultado,
+    )
+    if not resultado["cancelada"]:
+        return {
+            "estado": "sin_ejecucion",
+            "cancelada": False,
+            "mensaje": "No había una sincronización en curso.",
+        }
+    return {
+        "estado": "cancelada",
+        "cancelada": True,
+        "id_ejecucion": resultado["id_ejecucion"],
+        "mensaje": "Sincronización cancelada.",
     }

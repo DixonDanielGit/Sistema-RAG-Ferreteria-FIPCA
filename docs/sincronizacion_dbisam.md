@@ -163,13 +163,35 @@ detiene esa programación: el inicio manual del administrador sigue disponible.
 
 El botón **Sincronizar datos** llama a `POST /api/v1/sincronizacion/dbisam`,
 que acepta la solicitud y lanza el proceso en segundo plano. La ruta requiere
-rol de administrador y protección CSRF. La interfaz muestra el modal de espera,
-sigue el identificador de ejecución y avisa al terminar. El seguimiento del
-navegador se conserva durante una recarga de la página.
+rol de administrador, protección CSRF y confirmación de contraseña. Antes de
+lanzar el ETL comprueba en solo lectura que la fuente responde, en un subproceso
+con timeout (`DBISAM_SYNC_PREFLIGHT_SEGUNDOS`, 10 s por defecto): si la unidad
+de A2 está desconectada, falla con `503` sin dejar ejecución `en_curso` ni lock
+advisory tomado.
+
+La interfaz **no bloquea la pantalla**: muestra una barra no modal con el botón
+**Cancelar sincronización**, sigue el identificador de ejecución y avisa al
+usuario cuando termina (éxito, parcial, error, timeout o cancelada). El
+seguimiento se conserva durante una recarga de la página y también detecta
+ejecuciones activas iniciadas desde otra pestaña o por la programación
+periódica.
+
+**Cancelar en cualquier momento:** `POST /api/v1/sincronizacion/dbisam/cancelar`
+(admin, CSRF y contraseña actual) detiene el subproceso del ETL, cierra su
+backend de PostgreSQL para liberar de inmediato el lock advisory y marca la
+fila como `cancelada`. Los conjuntos ya confirmados en el espejo permanecen
+íntegros; el conjunto en curso se revierte y se reintentará con solape en la
+próxima corrida. A2 nunca se abre para escritura.
+
+El límite duro de una ejecución se configura con
+`DBISAM_SYNC_TIMEOUT_SEGUNDOS` (1800 s / 30 min por defecto). Un vigilancia en
+la API interrumpe las ejecuciones `en_curso` que superan ese tiempo y libera el
+lock, tanto para corridas manuales como periódicas.
 
 El estado y la última ejecución se consultan en
 `GET /api/v1/sincronizacion/dbisam/estado`, también con rol de administrador.
-Revisa `en_curso`, `ultima_ejecucion.resultado`, `filas_leidas`,
+Revisa `en_curso`, `puede_cancelar`, `timeout_segundos`,
+`ejecucion_en_curso.pid`, `ultima_ejecucion.resultado`, `filas_leidas`,
 `filas_escritas`, `filas_incidencia`, `duracion_ms` y las incidencias recientes.
 El endpoint no ofrece porcentaje ni tiempo restante estimado.
 
@@ -194,6 +216,7 @@ venv\Scripts\python.exe scripts\aplicar_migracion.py 32_0
 venv\Scripts\python.exe scripts\aplicar_migracion.py 33_0
 venv\Scripts\python.exe scripts\aplicar_migracion.py 40_0
 venv\Scripts\python.exe scripts\aplicar_migracion.py 41_0
+venv\Scripts\python.exe scripts\aplicar_migracion.py 42_0
 ```
 
 `32_0` crea el espejo y las tablas de ejecución/estado/incidencias.
@@ -203,6 +226,10 @@ agrega el cliente de la venta y `41_0` agrega el nombre del usuario A2;
 esta última reinicia las marcas de ventas para que la próxima sincronización
 manual vuelva a leer el histórico. El usuario se obtiene uniendo
 `SOperacionInv.FTI_USER` con `Susuarios.Code` y `Susuarios.Nombre`.
+`42_0` agrega `pid` y `backend_pid` a `dbisam_sync_ejecucion` y permite el
+resultado `cancelada`, para poder detener corridas colgadas y liberar el lock
+advisory. Todas estas migraciones alteran solo PostgreSQL; ninguna escribe en
+A2.
 
 ## Referencias de implementación
 
@@ -211,7 +238,9 @@ manual vuelva a leer el histórico. El usuario se obtiene uniendo
   `app/services/dbisam_sync.py`
 - Cálculo de ventana: `app/services/dbisam_sync_ventana.py`
 - CLI: `scripts/sincronizar_dbisam.py`
-- API de estado e inicio: `app/api/v1/sincronizacion.py`
-- Esquema: `scripts/migracion_32_0.sql` y `scripts/migracion_33_0.sql`
+- API de estado, inicio y cancelación: `app/api/v1/sincronizacion.py`
+- Supervisión de timeout y cancelación: `app/services/dbisam_sync_supervision.py`
+- Esquema: `scripts/migracion_32_0.sql`, `scripts/migracion_33_0.sql` y
+  `scripts/migracion_42_0.sql`
 - Usuario del espejo de ventas: `scripts/migracion_41_0.sql`
 - Mapa estructural de tablas: [DBISAM](dbisam.md)

@@ -1054,6 +1054,35 @@ def _guardar_estado_conjunto(
     )
 
 
+def comprobar_fuente(carpeta: Path | None = None) -> tuple[bool, str]:
+    """Comprueba en solo lectura que la carpeta DBISAM responde.
+
+    Se ejecuta en un subproceso con timeout antes de iniciar una sincronizacion
+    para fallar rapido cuando la unidad de red de A2 esta desconectada y una
+    llamada ``stat`` o ``read`` podria bloquearse indefinidamente.
+    """
+    ruta = Path(carpeta) if carpeta is not None else get_settings().dbisam_data_path
+    try:
+        if not ruta.is_dir():
+            return False, f"La ruta DBISAM no esta disponible: {ruta}"
+        criticos = (
+            ("SOperacionInv.dat",),
+            ("SDetalleVenta.dat",),
+            ("Anulaciones", "SOperacionInv.dat"),
+            ("Sinventario.dat",),
+        )
+        for partes in criticos:
+            archivo = _resolver_archivo(ruta, *partes)
+            if archivo is None:
+                continue
+            with archivo.open("rb") as entrada:
+                if not entrada.read(512):
+                    return False, f"El archivo DBISAM esta vacio: {archivo}"
+        return True, "Fuente DBISAM disponible (solo lectura)."
+    except OSError as exc:
+        return False, f"No se pudo leer la fuente DBISAM: {exc}"
+
+
 def sincronizar(
     *,
     modo: str = "auto",
@@ -1127,18 +1156,22 @@ def sincronizar(
                            fin = CURRENT_TIMESTAMP,
                            mensaje = 'Ejecucion interrumpida por tiempo excedido'
                      WHERE resultado = 'en_curso'
-                       AND inicio < CURRENT_TIMESTAMP - INTERVAL '1 hour'
-                    """
+                       AND inicio < CURRENT_TIMESTAMP - (%s * INTERVAL '1 second')
+                    """,
+                    (max(60, int(settings.dbisam_sync_timeout_segundos * 1.5)),),
                 )
+                cur.execute("SELECT pg_backend_pid()")
+                backend_pid = int(cur.fetchone()[0])
                 desde_ts = dt.datetime.combine(desde, dt.time.min) if desde else None
                 hasta_ts = dt.datetime.combine(hasta, dt.time.max) if hasta else None
                 cur.execute(
                     """
-                    INSERT INTO dbisam_sync_ejecucion (modo, tabla, desde, hasta, resultado)
-                    VALUES (%s, %s, %s, %s, 'en_curso')
+                    INSERT INTO dbisam_sync_ejecucion
+                        (modo, tabla, desde, hasta, pid, backend_pid, resultado)
+                    VALUES (%s, %s, %s, %s, %s, %s, 'en_curso')
                     RETURNING id_ejecucion
                     """,
-                    (modo, tabla, desde_ts, hasta_ts),
+                    (modo, tabla, desde_ts, hasta_ts, os.getpid(), backend_pid),
                 )
                 id_ejecucion = int(cur.fetchone()[0])
                 res.ejecucion_id = id_ejecucion

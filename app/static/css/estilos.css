@@ -6431,7 +6431,51 @@ body.cuerpo-buscador main {
 
 .sincronizacion-db__acciones {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
+  gap: var(--esp-3);
+}
+
+.sincronizacion-db__cancelar,
+.sincronizacion-db__actualizar {
+  min-height: 44px;
+  gap: var(--esp-2);
+}
+
+.sincronizacion-db__cancelar[hidden] {
+  display: none !important;
+}
+
+.fipca-sync-bar {
+  position: fixed;
+  right: var(--esp-4);
+  bottom: var(--esp-4);
+  z-index: 1200;
+  display: flex;
+  max-width: min(560px, calc(100vw - 2 * var(--esp-4)));
+  align-items: center;
+  gap: var(--esp-3);
+  padding: var(--esp-3) var(--esp-4);
+  border: 1px solid color-mix(in srgb, var(--fipca-azul-acento) 45%, var(--borde));
+  border-radius: var(--radio-md);
+  background: var(--superficie);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 18%);
+  color: var(--texto);
+}
+
+.fipca-sync-bar[hidden] {
+  display: none !important;
+}
+
+.fipca-sync-bar__texto {
+  flex: 1 1 auto;
+  font-size: 0.9rem;
+  line-height: 1.4;
+}
+
+.fipca-sync-bar__cancelar {
+  flex: 0 0 auto;
+  min-height: 40px;
 }
 
 .sincronizacion-db__estado {

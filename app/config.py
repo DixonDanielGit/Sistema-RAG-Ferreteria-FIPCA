@@ -168,6 +168,12 @@ class Settings:
     dbisam_sync_lote: int = field(
         default_factory=lambda: _entero("DBISAM_SYNC_LOTE", 2000)
     )
+    dbisam_sync_timeout_segundos: int = field(
+        default_factory=lambda: _entero("DBISAM_SYNC_TIMEOUT_SEGUNDOS", 1800)
+    )
+    dbisam_sync_preflight_segundos: int = field(
+        default_factory=lambda: _entero("DBISAM_SYNC_PREFLIGHT_SEGUNDOS", 10)
+    )
     fuente_ventas: str = field(
         default_factory=lambda: os.getenv("FUENTE_VENTAS", "postgres").strip().lower()
     )
@@ -265,6 +271,10 @@ class Settings:
             problemas.append("DBISAM_SYNC_RECONCILIACION_HORAS debe ser >= 1")
         if self.dbisam_sync_lote < 1:
             problemas.append("DBISAM_SYNC_LOTE debe ser >= 1")
+        if self.dbisam_sync_timeout_segundos < 30:
+            problemas.append("DBISAM_SYNC_TIMEOUT_SEGUNDOS debe ser >= 30")
+        if self.dbisam_sync_preflight_segundos < 1:
+            problemas.append("DBISAM_SYNC_PREFLIGHT_SEGUNDOS debe ser >= 1")
         if self.fuente_ventas != "postgres":
             problemas.append(
                 "FUENTE_VENTAS debe ser 'postgres'; "

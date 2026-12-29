@@ -636,34 +636,60 @@
 
   var CLAVE_SEGUIMIENTO_SYNC = "fipca:sincronizacion-dbisam:seguimiento";
   var seguimientoSyncActivo = false;
-  var cargaSincronizacionAbierta = false;
+  var barraSincronizacion = null;
+  var cancelacionEnCurso = false;
 
-  function mostrarCargaSincronizacion() {
-    if (
-      !window.Swal ||
-      typeof window.Swal.fire !== "function" ||
-      cargaSincronizacionAbierta
-    ) {
-      return;
+  function obtenerBarraSincronizacion() {
+    if (barraSincronizacion && barraSincronizacion.isConnected) {
+      return barraSincronizacion;
     }
 
-    cargaSincronizacionAbierta = true;
-    window.Swal.fire({
-      title: "Sincronizando datos",
-      text: "Espere mientras se procesan los cambios. La pantalla se habilitará al terminar.",
-      allowOutsideClick: false,
-      allowEscapeKey: false,
-      showConfirmButton: false,
-      didOpen: function () {
-        window.Swal.showLoading();
-      },
-    });
+    var barra = document.createElement("div");
+    barra.id = "sync-barra-estado";
+    barra.className = "fipca-sync-bar";
+    barra.setAttribute("role", "status");
+    barra.setAttribute("aria-live", "polite");
+
+    var texto = document.createElement("span");
+    texto.className = "fipca-sync-bar__texto";
+    texto.textContent =
+      "Sincronización DBISAM en curso. Puede seguir usando el sistema o cancelarla en cualquier momento.";
+
+    var cancelar = document.createElement("button");
+    cancelar.type = "button";
+    cancelar.className = "btn-fipca btn-fipca--fantasma fipca-sync-bar__cancelar";
+    cancelar.setAttribute("data-cancelar-sincronizacion", "");
+    cancelar.textContent = "Cancelar sincronización";
+    cancelar.addEventListener("click", solicitarCancelacionSincronizacion);
+
+    barra.appendChild(texto);
+    barra.appendChild(cancelar);
+    document.body.appendChild(barra);
+    barraSincronizacion = barra;
+    return barra;
   }
 
-  function cerrarCargaSincronizacion() {
-    if (!cargaSincronizacionAbierta) return;
-    cargaSincronizacionAbierta = false;
-    window.Swal.close();
+  function mostrarBarraSincronizacion(estado) {
+    var barra = obtenerBarraSincronizacion();
+    var activa = estado && estado.ejecucion_en_curso;
+    if (activa && activa.inicio) {
+      var fecha = new Date(activa.inicio);
+      if (!Number.isNaN(fecha.getTime())) {
+        barra.querySelector(".fipca-sync-bar__texto").textContent =
+          "Sincronización DBISAM en curso (iniciada " +
+          fecha.toLocaleTimeString("es-VE", {
+            hour: "2-digit",
+            minute: "2-digit",
+            timeZone: "America/Caracas",
+          }) +
+          "). Puede seguir usando el sistema o cancelarla en cualquier momento.";
+      }
+    }
+    barra.hidden = false;
+  }
+
+  function cerrarBarraSincronizacion() {
+    if (barraSincronizacion) barraSincronizacion.hidden = true;
   }
 
   function notificarSincronizacion(mensaje, tipo) {
@@ -707,17 +733,57 @@
     }
   }
 
-  function bloquearBotonesSincronizacion(bloquear) {
-    document.querySelectorAll("[data-sincronizar]").forEach(function (boton) {
-      boton.disabled = bloquear;
-    });
-  }
-
   function finalizarSeguimientoSincronizacion() {
     seguimientoSyncActivo = false;
     limpiarSeguimientoSincronizacion();
-    bloquearBotonesSincronizacion(false);
-    cerrarCargaSincronizacion();
+    cerrarBarraSincronizacion();
+  }
+
+  async function solicitarCancelacionSincronizacion() {
+    if (cancelacionEnCurso) return;
+    var passwordConfirmacion;
+    try {
+      passwordConfirmacion = await window.Fipca.confirmarPassword({
+        titulo: "Cancelar sincronización",
+        texto: "Ingrese su contraseña actual para detener la sincronización en curso.",
+        boton: "Cancelar sincronización",
+      });
+    } catch (error) {
+      notificarSincronizacion(
+        "No se pudo pedir la confirmación de contraseña.",
+        "error"
+      );
+      return;
+    }
+    if (!passwordConfirmacion) return;
+
+    cancelacionEnCurso = true;
+    var boton = barraSincronizacion
+      ? barraSincronizacion.querySelector("[data-cancelar-sincronizacion]")
+      : null;
+    if (boton) boton.disabled = true;
+    try {
+      var respuesta = await window.Fipca.pedir(
+        "/api/v1/sincronizacion/dbisam/cancelar",
+        {
+          metodo: "POST",
+          cuerpo: { password_confirmacion: passwordConfirmacion },
+        }
+      );
+      finalizarSeguimientoSincronizacion();
+      notificarSincronizacion(
+        (respuesta && respuesta.mensaje) || "Sincronización cancelada.",
+        "info"
+      );
+    } catch (error) {
+      notificarSincronizacion(
+        (error && error.message) || "No se pudo cancelar la sincronización.",
+        "error"
+      );
+    } finally {
+      cancelacionEnCurso = false;
+      if (boton) boton.disabled = false;
+    }
   }
 
   async function solicitarSincronizacion(botonSync) {
@@ -743,14 +809,12 @@
       return;
     }
 
-    mostrarCargaSincronizacion();
     prepararSincronizacion(passwordConfirmacion)
       .then(function (seguimiento) {
         vigilarSincronizacion(seguimiento);
       })
       .catch(function (error) {
         botonSync.disabled = false;
-        cerrarCargaSincronizacion();
         notificarSincronizacion(
           (error && error.message) || "No se pudo iniciar la sincronización.",
           "error"
@@ -796,6 +860,11 @@
         "Sincronización terminada parcialmente. Revisa el estado y las incidencias.",
         "warning"
       );
+    } else if (ejecucion.resultado === "cancelada") {
+      notificarSincronizacion(
+        ejecucion.mensaje || "La sincronización fue cancelada.",
+        "info"
+      );
     } else if (ejecucion.resultado === "no_disponible") {
       notificarSincronizacion("No se pudo sincronizar: la fuente DBISAM no está disponible.", "warning");
     } else {
@@ -809,19 +878,24 @@
   function vigilarSincronizacion(seguimiento) {
     if (seguimientoSyncActivo) return;
     seguimientoSyncActivo = true;
-    bloquearBotonesSincronizacion(true);
-    mostrarCargaSincronizacion();
+    mostrarBarraSincronizacion();
 
     function consultarEstado() {
+      if (!seguimientoSyncActivo) return;
       Fipca.pedir("/api/v1/sincronizacion/dbisam/estado", {
         noRedirigir: true,
       })
         .then(function (estado) {
+          if (!seguimientoSyncActivo) return;
           var ultima = estado.ultima_ejecucion;
           var ejecucionNueva =
             ultima &&
             (seguimiento.ultimaEjecucionId === null ||
               Number(ultima.id_ejecucion) > Number(seguimiento.ultimaEjecucionId));
+
+          if (estado.en_curso) {
+            mostrarBarraSincronizacion(estado);
+          }
 
           if (ejecucionNueva && ultima.resultado !== "en_curso" && ultima.fin) {
             finalizarSeguimientoSincronizacion();
@@ -846,9 +920,7 @@
         })
         .catch(function (error) {
           if (error.estado === 401) {
-            seguimientoSyncActivo = false;
-            bloquearBotonesSincronizacion(false);
-            cerrarCargaSincronizacion();
+            finalizarSeguimientoSincronizacion();
             notificarSincronizacion(
               "La sesión expiró. Inicia sesión de nuevo para consultar el resultado de la sincronización.",
               "warning"
@@ -866,6 +938,23 @@
   var seguimientoPendiente = leerSeguimientoSincronizacion();
   if (seguimientoPendiente) {
     vigilarSincronizacion(seguimientoPendiente);
+  } else {
+    Fipca.pedir("/api/v1/sincronizacion/dbisam/estado", { noRedirigir: true })
+      .then(function (estado) {
+        if (estado.en_curso && estado.ejecucion_en_curso) {
+          guardarSeguimientoSincronizacion({
+            ultimaEjecucionId: estado.ejecucion_en_curso.id_ejecucion,
+            iniciadoEn: Date.now(),
+          });
+          vigilarSincronizacion({
+            ultimaEjecucionId: estado.ejecucion_en_curso.id_ejecucion,
+            iniciadoEn: Date.now(),
+          });
+        }
+      })
+      .catch(function (error) {
+        console.error("No se pudo comprobar si hay una sincronización en curso.", error);
+      });
   }
 
   window.Fipca = Fipca;

@@ -10,6 +10,7 @@
   var errorEl = document.getElementById("sync-error");
   var actualizarEl = document.getElementById("sync-actualizar");
   var textoActualizarEl = actualizarEl.querySelector("span");
+  var cancelarEl = document.getElementById("sync-cancelar");
   var conjuntosEl = document.getElementById("sync-conjuntos");
   var incidenciasEl = document.getElementById("sync-incidencias");
   var ultimaActualizacionEl = document.getElementById("sync-actualizado");
@@ -67,6 +68,7 @@
       parcial: "Parcial",
       error: "Error",
       en_curso: "En curso",
+      cancelada: "Cancelada",
       no_disponible: "No disponible",
     };
     if (!resultado) return "Sin ejecución";
@@ -75,7 +77,13 @@
 
   function claseResultado(resultado) {
     if (resultado === "ok") return "ok";
-    if (resultado === "parcial" || resultado === "en_curso") return "aviso";
+    if (
+      resultado === "parcial" ||
+      resultado === "en_curso" ||
+      resultado === "cancelada"
+    ) {
+      return "aviso";
+    }
     if (resultado === "error") return "error";
     return "neutro";
   }
@@ -170,6 +178,8 @@
     var ejecucionActiva = datos.ejecucion_en_curso;
     var resultado = ultima ? ultima.resultado : null;
 
+    if (cancelarEl) cancelarEl.hidden = !datos.en_curso;
+
     if (datos.en_curso) {
       estadoEl.dataset.estado = "en_curso";
       tituloEl.textContent = "Sincronización en curso";
@@ -262,6 +272,54 @@
     }
   }
 
+  function notificarCancelacion(mensaje, tipo) {
+    if (typeof window.Fipca.aviso === "function") {
+      window.Fipca.aviso(null, mensaje, tipo).catch(function (error) {
+        console.error("No se pudo mostrar el aviso de cancelación.", error);
+      });
+    }
+  }
+
+  async function cancelarSincronizacion() {
+    if (!cancelarEl) return;
+    var passwordConfirmacion = null;
+    try {
+      passwordConfirmacion = await window.Fipca.confirmarPassword({
+        titulo: "Cancelar sincronización",
+        texto: "Ingrese su contraseña actual para detener la sincronización en curso.",
+        boton: "Cancelar sincronización",
+      });
+    } catch (error) {
+      notificarCancelacion("No se pudo pedir la confirmación de contraseña.", "error");
+      return;
+    }
+    if (!passwordConfirmacion) return;
+
+    cancelarEl.disabled = true;
+    try {
+      var respuesta = await window.Fipca.pedir(
+        "/api/v1/sincronizacion/dbisam/cancelar",
+        {
+          metodo: "POST",
+          cuerpo: { password_confirmacion: passwordConfirmacion },
+        }
+      );
+      notificarCancelacion(
+        (respuesta && respuesta.mensaje) || "Sincronización cancelada.",
+        "info"
+      );
+      await cargarEstado();
+    } catch (error) {
+      notificarCancelacion(
+        (error && error.message) || "No se pudo cancelar la sincronización.",
+        "error"
+      );
+    } finally {
+      cancelarEl.disabled = false;
+    }
+  }
+
   actualizarEl.addEventListener("click", cargarEstado);
+  if (cancelarEl) cancelarEl.addEventListener("click", cancelarSincronizacion);
   cargarEstado();
 })();

@@ -102,6 +102,7 @@ MIGRACIONES = {
     "39_0": ("database_url_rag", "ferreteria_rag"),
     "40_0": ("database_url_rag", "ferreteria_rag"),
     "41_0": ("database_url_rag", "ferreteria_rag"),
+    "42_0": ("database_url_rag", "ferreteria_rag"),
 }
 
 
