@@ -403,10 +403,24 @@ def generar_excel_estadisticas(
     if seccion == "resumen":
         resumen = datos["resumen"]
         tasas = tasas_cambio.obtener_tasas(desde=desde, hasta=hasta)
-        totales = tasas_cambio.totales_en_usd(resumen["total_neto"], tasas)
-        promedios = tasas_cambio.promedios_en_usd(
-            resumen["promedio_neto"], tasas
+        total_bcv, promedio_bcv, fechas_sin_tasa = (
+            tasas_cambio.convertir_totales_diarios_a_usd_bcv(
+                datos["totales_por_dia"], resumen["ventas_validas"]
+            )
         )
+        totales_interna = tasas_cambio.totales_en_usd(
+            resumen["total_neto"], {"interna": tasas["interna"]}
+        )
+        promedios_interna = tasas_cambio.promedios_en_usd(
+            resumen["promedio_neto"], {"interna": tasas["interna"]}
+        )
+        nota_bcv = (
+            "Suma de cada total neto diario en Bs ÷ tasa BCV aplicable a esa fecha."
+        )
+        if fechas_sin_tasa:
+            nota_bcv += " Sin tasa histórica para: " + ", ".join(
+                fecha.isoformat() for fecha in fechas_sin_tasa
+            )
         filas = [
             ["Desde", datos["desde"], "Período consultado"],
             ["Hasta", datos["hasta"], "Período consultado"],
@@ -421,22 +435,23 @@ def generar_excel_estadisticas(
                 "Incluye referencias con cero o menos unidades",
             ],
             [
-                "Tasa BCV (Bs/USD)",
+                "Tasa BCV de referencia (Bs/USD)",
                 (
                     tasas["bcv"]["valor"]
                     if tasas["bcv"]["valor"] is not None
                     else "Sin datos"
                 ),
-                tasas_cambio.describir(tasas["bcv"]),
+                tasas_cambio.describir(tasas["bcv"])
+                + " (referencia de la fecha final; conversión diaria)",
             ],
             [
-                "Total neto en USD (tasa BCV)",
+                "Total neto en USD (BCV diario)",
                 (
-                    totales["bcv"]
-                    if totales["bcv"] is not None
+                    total_bcv
+                    if total_bcv is not None
                     else "Sin datos"
                 ),
-                "Total neto registrado ÷ tasa BCV",
+                nota_bcv,
             ],
             [
                 "Tasa interna (Bs/USD)",
@@ -450,26 +465,26 @@ def generar_excel_estadisticas(
             [
                 "Total neto en USD (tasa interna)",
                 (
-                    totales["interna"]
-                    if totales["interna"] is not None
+                    totales_interna["interna"]
+                    if totales_interna["interna"] is not None
                     else "Sin datos"
                 ),
                 "Total neto registrado ÷ tasa interna",
             ],
             [
-                "Promedio neto por venta en USD (tasa BCV)",
+                "Promedio neto por venta en USD (BCV diario)",
                 (
-                    promedios["bcv"]
-                    if promedios["bcv"] is not None
+                    promedio_bcv
+                    if promedio_bcv is not None
                     else "Sin datos"
                 ),
-                "Promedio neto por venta ÷ tasa BCV",
+                "Total en USD convertido con BCV diaria ÷ ventas válidas",
             ],
             [
                 "Promedio neto por venta en USD (tasa interna)",
                 (
-                    promedios["interna"]
-                    if promedios["interna"] is not None
+                    promedios_interna["interna"]
+                    if promedios_interna["interna"] is not None
                     else "Sin datos"
                 ),
                 "Promedio neto por venta ÷ tasa interna",

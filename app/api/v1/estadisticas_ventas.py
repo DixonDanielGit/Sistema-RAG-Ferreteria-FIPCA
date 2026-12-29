@@ -89,16 +89,30 @@ def consultar_estadisticas_ventas(
     # Las tasas nunca interrumpen la consulta: si falta alguna, se informa
     # en su propio campo y el resto de las estadísticas se entrega igual.
     resultado["tasas"] = tasas_cambio.obtener_tasas(desde=desde, hasta=hasta)
-    totales = tasas_cambio.totales_en_usd(
-        resultado["resumen"]["total_neto"], resultado["tasas"]
+    total_usd_bcv, promedio_usd_bcv, fechas_sin_tasa = (
+        tasas_cambio.convertir_totales_diarios_a_usd_bcv(
+            resultado["totales_por_dia"],
+            resultado["resumen"]["ventas_validas"],
+        )
     )
-    promedios = tasas_cambio.promedios_en_usd(
-        resultado["resumen"]["promedio_neto"], resultado["tasas"]
+    totales_interna = tasas_cambio.totales_en_usd(
+        resultado["resumen"]["total_neto"],
+        {"interna": resultado["tasas"]["interna"]},
     )
-    resultado["resumen"]["total_neto_usd_interna"] = totales["interna"]
-    resultado["resumen"]["total_neto_usd_bcv"] = totales["bcv"]
-    resultado["resumen"]["promedio_neto_usd_interna"] = promedios["interna"]
-    resultado["resumen"]["promedio_neto_usd_bcv"] = promedios["bcv"]
+    promedios_interna = tasas_cambio.promedios_en_usd(
+        resultado["resumen"]["promedio_neto"],
+        {"interna": resultado["tasas"]["interna"]},
+    )
+    resultado["resumen"]["total_neto_usd_interna"] = totales_interna["interna"]
+    resultado["resumen"]["total_neto_usd_bcv"] = total_usd_bcv
+    resultado["resumen"]["promedio_neto_usd_interna"] = promedios_interna[
+        "interna"
+    ]
+    resultado["resumen"]["promedio_neto_usd_bcv"] = promedio_usd_bcv
+    resultado["conversion_bcv"] = {
+        "metodo": "diaria",
+        "fechas_sin_tasa": fechas_sin_tasa,
+    }
     return resultado
 
 

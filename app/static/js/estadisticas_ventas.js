@@ -521,6 +521,7 @@ import { inicializarValidacionFormulario } from "/static/js/expresionesRegulares
 
     var tasas = datos.tasas || {};
     var resumen = datos.resumen || {};
+    var conversionBcv = datos.conversion_bcv || {};
     var bcv = tasas.bcv || null;
     var interna = tasas.interna || null;
     var totalMontoBcv = resumen.total_neto_usd_bcv;
@@ -536,12 +537,9 @@ import { inicializarValidacionFormulario } from "/static/js/expresionesRegulares
     elementoInterna.textContent = textoTasa(interna);
     elementoInterna.title = detalleTasa(interna);
     totalBcv.textContent = textoUsd(totalMontoBcv);
-    totalBcv.title = detalleUsd(
-      "Total neto registrado",
-      "la tasa BCV",
-      totalMontoBcv,
-      bcv
-    );
+    totalBcv.title =
+      "Suma de los totales netos diarios en bolívares divididos entre " +
+      "la tasa BCV aplicable a cada fecha.";
     totalInterna.textContent = textoUsd(totalMontoInterna);
     totalInterna.title = detalleUsd(
       "Total neto registrado",
@@ -552,14 +550,8 @@ import { inicializarValidacionFormulario } from "/static/js/expresionesRegulares
     promedioBcv.textContent = "BCV: " + textoUsd(promedioMontoBcv);
     promedioInterna.textContent = "Interna: " + textoUsd(promedioMontoInterna);
     promedioUsd.title =
-      "BCV: " +
-      detalleUsd(
-        "Promedio neto por venta",
-        "la tasa BCV",
-        promedioMontoBcv,
-        bcv
-      ) +
-      " · Interna: " +
+      "BCV: total convertido con tasas diarias ÷ ventas válidas · " +
+      "Interna: " +
       detalleUsd(
         "Promedio neto por venta",
         "la tasa interna",
@@ -567,13 +559,23 @@ import { inicializarValidacionFormulario } from "/static/js/expresionesRegulares
         interna
       );
     nota.textContent =
-      "Valores vigentes al consultar, no del período seleccionado. " +
-      "Tasa BCV: " +
+      "El total y el promedio en USD con BCV suman la conversión diaria: " +
+      "total neto de cada fecha en bolívares ÷ tasa BCV aplicable a esa fecha. " +
+      "La tasa BCV mostrada es referencia de la fecha final (" +
       sinPuntoFinal(detalleTasa(bcv)) +
-      ". Tasa interna: " +
+      "). La tasa interna corresponde al valor vigente al consultar (" +
       sinPuntoFinal(detalleTasa(interna)) +
-      ". Los totales y el promedio en USD dividen su importe en bolívares " +
-      "entre cada tasa.";
+      ").";
+    var fechasSinTasa = conversionBcv.fechas_sin_tasa || [];
+    if (fechasSinTasa.length) {
+      nota.textContent +=
+        " Conversión BCV incompleta: faltan tasas para " +
+        fechasSinTasa.length +
+        " día(s); los importes BCV en USD se muestran como Sin datos.";
+      nota.title = "Fechas sin tasa BCV: " + fechasSinTasa.join(", ");
+    } else {
+      nota.removeAttribute("title");
+    }
   }
 
   function mostrar(datos) {

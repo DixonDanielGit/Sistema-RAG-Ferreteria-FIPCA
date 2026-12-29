@@ -204,6 +204,9 @@ def test_estadisticas_ventas_devuelven_datos_del_servicio(monkeypatch):
                 "unidades_netas": 2.0,
             }
         ],
+        "totales_por_dia": [
+            {"fecha": date(2026, 4, 10), "total_neto": 100.0}
+        ],
         "mas_vendidos": [
             {"codigo": "A-1", "nombre": "Martillo", "unidades_netas": 2.0}
         ],
@@ -242,6 +245,11 @@ def test_estadisticas_ventas_devuelven_datos_del_servicio(monkeypatch):
         "obtener_tasas",
         lambda *_args, **_kwargs: tasas,
     )
+    monkeypatch.setattr(
+        api_estadisticas_ventas.tasas_cambio,
+        "_tasa_bcv_aplicable",
+        lambda _fecha: {"valor": 52.5},
+    )
 
     respuesta = _cliente(permisos=[PERMISO]).get(
         "/api/v1/estadisticas-ventas",
@@ -252,11 +260,82 @@ def test_estadisticas_ventas_devuelven_datos_del_servicio(monkeypatch):
     assert respuesta.json()["resumen"]["ventas_validas"] == 1
     assert respuesta.json()["mas_vendidos"][0]["codigo"] == "A-1"
     assert respuesta.json()["tasas"] == tasas
+    assert respuesta.json()["conversion_bcv"] == {
+        "metodo": "diaria",
+        "fechas_sin_tasa": [],
+    }
     # 100 Bs ÷ 52.5 Bs/USD = 1.90 USD; sin tasa interna no se convierte.
     assert respuesta.json()["resumen"]["total_neto_usd_bcv"] == 1.9
     assert respuesta.json()["resumen"]["total_neto_usd_interna"] is None
     assert respuesta.json()["resumen"]["promedio_neto_usd_bcv"] == 1.9
     assert respuesta.json()["resumen"]["promedio_neto_usd_interna"] is None
+
+
+def test_api_conversion_bcv_usa_tasa_distinta_por_dia(monkeypatch):
+    respuesta_base = {
+        "desde": date(2026, 4, 4),
+        "hasta": date(2026, 4, 5),
+        "agrupacion": "dia",
+        "resumen": {
+            "total_neto": 300.0,
+            "ventas_validas": 2,
+            "unidades_netas": 2.0,
+            "promedio_neto": 150.0,
+            "productos_sin_ventas": 0,
+        },
+        "totales_por_dia": [
+            {"fecha": date(2026, 4, 4), "total_neto": 100.0},
+            {"fecha": date(2026, 4, 5), "total_neto": 200.0},
+        ],
+        "tendencia": [],
+        "mas_vendidos": [],
+        "menos_vendidos": [],
+        "fuente": "PostgreSQL · espejo DBISAM",
+        "snapshot": {
+            "estado": "disponible",
+            "fecha_actualizacion": "2026-04-05T12:00:00+00:00",
+            "antiguedad_segundos": 60,
+        },
+        "nota": "Total neto, no cobrado.",
+    }
+    tasas = {
+        "bcv": {
+            "valor": 100.0,
+            "fuente": "DolarAPI (oficial BCV)",
+            "actualizada": "2026-04-05",
+            "motivo": None,
+        },
+        "interna": {
+            "valor": None,
+            "fuente": "Base de datos (dbisam_tasa)",
+            "actualizada": None,
+            "motivo": "Sin datos de tasa interna en la base de datos.",
+        },
+    }
+    monkeypatch.setattr(
+        api_estadisticas_ventas.estadisticas_ventas,
+        "obtener_estadisticas",
+        lambda *_args, **_kwargs: respuesta_base,
+    )
+    monkeypatch.setattr(
+        api_estadisticas_ventas.tasas_cambio,
+        "obtener_tasas",
+        lambda *_args, **_kwargs: tasas,
+    )
+    monkeypatch.setattr(
+        api_estadisticas_ventas.tasas_cambio,
+        "_tasa_bcv_aplicable",
+        lambda fecha: {"valor": 50.0 if fecha.day == 4 else 100.0},
+    )
+
+    respuesta = _cliente(permisos=[PERMISO]).get(
+        "/api/v1/estadisticas-ventas",
+        params={"desde": "2026-04-04", "hasta": "2026-04-05"},
+    )
+
+    assert respuesta.status_code == 200
+    assert respuesta.json()["resumen"]["total_neto_usd_bcv"] == 4.0
+    assert respuesta.json()["resumen"]["promedio_neto_usd_bcv"] == 2.0
 
 
 def test_estadisticas_ventas_muestran_error_de_fuente(monkeypatch):

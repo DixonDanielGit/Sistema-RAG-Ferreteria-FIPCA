@@ -339,6 +339,17 @@ textarea {
   flex: 0 0 auto;
 }
 
+.fipca-nav__sincronizacion {
+  flex: 0 1 11rem;
+  max-width: 13rem;
+  margin: 0;
+  padding: var(--esp-1) var(--esp-2);
+  color: var(--texto-suave);
+  font-size: 0.66rem;
+  line-height: 1.35;
+  text-align: right;
+}
+
 .fipca-nav__grupo-resumen {
   min-height: 40px;
   cursor: pointer;
@@ -7675,6 +7686,12 @@ body.cuerpo-buscador main {
   .fipca-nav__grupo-resumen {
     width: 100%;
     justify-content: space-between;
+  }
+
+  .fipca-nav__sincronizacion {
+    max-width: none;
+    padding: var(--esp-2) var(--esp-3);
+    text-align: left;
   }
 
   .fipca-nav__submenu {

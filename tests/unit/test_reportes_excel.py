@@ -365,6 +365,9 @@ def _preparar_ventas(monkeypatch):
                     "unidades_netas": 3.0,
                 }
             ],
+            "totales_por_dia": [
+                {"fecha": date(2026, 11, 2), "total_neto": 125.0}
+            ],
             "mas_vendidos": [
                 {
                     "codigo": "A-1",
@@ -412,6 +415,11 @@ def _preparar_ventas(monkeypatch):
             },
         },
     )
+    monkeypatch.setattr(
+        reportes_excel.tasas_cambio,
+        "_tasa_bcv_aplicable",
+        lambda _fecha: {"valor": 50.0},
+    )
 
 
 def test_reporte_ventas_exporta_el_resumen_del_periodo(monkeypatch):
@@ -438,14 +446,15 @@ def test_reporte_ventas_exporta_el_resumen_del_periodo(monkeypatch):
         "No equivale a dinero cobrado",
     )
     assert list(hoja.values)[12] == (
-        "Tasa BCV (Bs/USD)",
+        "Tasa BCV de referencia (Bs/USD)",
         52.5,
-        "DolarAPI (oficial BCV) · actualizada el 30/11/2026 10:35",
+        "DolarAPI (oficial BCV) · actualizada el 30/11/2026 10:35 "
+        "(referencia de la fecha final; conversión diaria)",
     )
     assert list(hoja.values)[13] == (
-        "Total neto en USD (tasa BCV)",
-        2.38,
-        "Total neto registrado ÷ tasa BCV",
+        "Total neto en USD (BCV diario)",
+        2.5,
+        "Suma de cada total neto diario en Bs ÷ tasa BCV aplicable a esa fecha.",
     )
     assert list(hoja.values)[14] == (
         "Tasa interna (Bs/USD)",
@@ -458,9 +467,9 @@ def test_reporte_ventas_exporta_el_resumen_del_periodo(monkeypatch):
         "Total neto registrado ÷ tasa interna",
     )
     assert list(hoja.values)[16] == (
-        "Promedio neto por venta en USD (tasa BCV)",
-        1.19,
-        "Promedio neto por venta ÷ tasa BCV",
+        "Promedio neto por venta en USD (BCV diario)",
+        1.25,
+        "Total en USD convertido con BCV diaria ÷ ventas válidas",
     )
     assert list(hoja.values)[17] == (
         "Promedio neto por venta en USD (tasa interna)",

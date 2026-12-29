@@ -873,6 +873,7 @@
         "error"
       );
     }
+    window.dispatchEvent(new CustomEvent("fipca:sincronizacion-finalizada"));
   }
 
   function vigilarSincronizacion(seguimiento) {

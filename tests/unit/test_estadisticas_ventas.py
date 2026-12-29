@@ -171,6 +171,10 @@ def test_calcula_ventas_del_rango_y_excluye_anulaciones_y_cabeceras_vacias(
             "unidades_netas": 2.0,
         },
     ]
+    assert datos["totales_por_dia"] == [
+        {"fecha": date(2026, 4, 4), "total_neto": 100.0},
+        {"fecha": date(2026, 4, 5), "total_neto": 200.0},
+    ]
     assert [producto["codigo"] for producto in datos["mas_vendidos"]] == [
         "A-1",
         "B-2",

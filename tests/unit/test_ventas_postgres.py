@@ -146,6 +146,14 @@ def test_obtener_estadisticas_cruza_anulaciones_por_documento(monkeypatch):
 
     def fake_todos(sql, *_args, **_kwargs):
         consultas.append(sql)
+        if "FROM ventas_dia vd" in sql:
+            return [
+                {
+                    "fecha_operacion": date(2026, 12, 16),
+                    "total_neto": 100.0,
+                    "unidades": 2.0,
+                }
+            ]
         return []
 
     monkeypatch.setattr(ventas_postgres, "consultar_uno", fake_uno)
@@ -156,6 +164,9 @@ def test_obtener_estadisticas_cruza_anulaciones_por_documento(monkeypatch):
         date(2026, 12, 16),
     )
     assert res["resumen"]["total_neto"] == 100.0
+    assert res["totales_por_dia"] == [
+        {"fecha": date(2026, 12, 16), "total_neto": 100.0}
+    ]
     sql_anulaciones = [q for q in consultas if "dbisam_anulacion" in q]
     assert sql_anulaciones
     for q in sql_anulaciones:

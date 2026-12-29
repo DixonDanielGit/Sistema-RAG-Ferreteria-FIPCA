@@ -18,6 +18,7 @@ import math
 import threading
 import time
 from datetime import date, datetime
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from app.config import get_settings
@@ -218,6 +219,12 @@ def _tasa_bcv_por_fecha(fecha_objetivo: date) -> dict[str, Any]:
         return _respuesta(None, FUENTE_BCV, None, motivo)
 
 
+def _tasa_bcv_aplicable(fecha_objetivo: date) -> dict[str, Any]:
+    if fecha_objetivo < date.today():
+        return _tasa_bcv_por_fecha(fecha_objetivo)
+    return _tasa_bcv()
+
+
 def _tasa_interna() -> dict[str, Any]:
     """Tasa interna desde la base de datos; si no hay datos, no falla."""
     try:
@@ -288,19 +295,56 @@ def promedios_en_usd(
     return _convertir_a_usd(promedio_bs, tasas)
 
 
+def convertir_totales_diarios_a_usd_bcv(
+    totales_por_dia: list[dict[str, Any]],
+    ventas_validas: int,
+) -> tuple[float | None, float | None, list[date]]:
+    """Convierte cada total diario con la tasa BCV publicada para esa fecha."""
+    total_usd = Decimal(0)
+    fechas_sin_tasa: list[date] = []
+
+    for fila in totales_por_dia:
+        fecha = fila["fecha"]
+        total_bs = Decimal(str(fila["total_neto"]))
+        if total_bs == 0:
+            continue
+
+        tasa_bcv = _tasa_bcv_aplicable(fecha)
+        valor_tasa = tasa_bcv.get("valor")
+        if (
+            isinstance(valor_tasa, bool)
+            or not isinstance(valor_tasa, (int, float))
+            or not math.isfinite(float(valor_tasa))
+            or valor_tasa <= 0
+        ):
+            fechas_sin_tasa.append(fecha)
+            continue
+
+        try:
+            total_usd += total_bs / Decimal(str(valor_tasa))
+        except (InvalidOperation, ZeroDivisionError):
+            fechas_sin_tasa.append(fecha)
+
+    if fechas_sin_tasa:
+        return None, None, fechas_sin_tasa
+    total_redondeado = round(float(total_usd), 2)
+    promedio = (
+        round(float(total_usd / Decimal(ventas_validas)), 2)
+        if ventas_validas > 0
+        else 0.0
+    )
+    return total_redondeado, promedio, []
+
+
 def obtener_tasas(
     desde: date | None = None,
     hasta: date | None = None,
 ) -> dict[str, Any]:
     """Tasas BCV (API) e interna (base de datos) del módulo de estadísticas.
 
-    Usa la tasa BCV vigente para la fecha final ``hasta`` del filtro (si es
-    un rango de varios días, toma la del último día del rango; si ``hasta`` es
-    hoy o posterior, o no se indica fecha, toma la última tasa publicada).
+    ``bcv`` es la tasa de referencia de ``hasta``. Los totales de un rango
+    se convierten por separado con la tasa aplicable a cada día.
     """
     fecha_objetivo = hasta if hasta is not None else desde
-    if fecha_objetivo is not None and fecha_objetivo < date.today():
-        bcv = _tasa_bcv_por_fecha(fecha_objetivo)
-    else:
-        bcv = _tasa_bcv()
+    bcv = _tasa_bcv_aplicable(fecha_objetivo) if fecha_objetivo else _tasa_bcv()
     return {"bcv": bcv, "interna": _tasa_interna()}

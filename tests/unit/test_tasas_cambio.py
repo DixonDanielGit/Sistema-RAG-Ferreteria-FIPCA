@@ -323,6 +323,48 @@ def test_promedios_en_usd_sin_tasa_interna_no_inventan_el_promedio():
     assert promedios["interna"] is None
 
 
+def test_conversion_bcv_suma_montos_diarios_convertidos_con_su_tasa(monkeypatch):
+    tasas_por_fecha = {
+        date(2026, 4, 4): {"valor": 50.0},
+        date(2026, 4, 5): {"valor": 100.0},
+    }
+    monkeypatch.setattr(
+        tasas_cambio,
+        "_tasa_bcv_aplicable",
+        lambda fecha: tasas_por_fecha[fecha],
+    )
+
+    total, promedio, faltantes = tasas_cambio.convertir_totales_diarios_a_usd_bcv(
+        [
+            {"fecha": date(2026, 4, 4), "total_neto": 100.0},
+            {"fecha": date(2026, 4, 5), "total_neto": 200.0},
+        ],
+        ventas_validas=2,
+    )
+
+    assert total == 4.0
+    assert promedio == 2.0
+    assert faltantes == []
+
+
+def test_conversion_bcv_incompleta_no_entrega_total_parcial(monkeypatch):
+    fecha = date(2026, 4, 4)
+    monkeypatch.setattr(
+        tasas_cambio,
+        "_tasa_bcv_aplicable",
+        lambda _fecha: {"valor": None},
+    )
+
+    total, promedio, faltantes = tasas_cambio.convertir_totales_diarios_a_usd_bcv(
+        [{"fecha": fecha, "total_neto": 100.0}],
+        ventas_validas=1,
+    )
+
+    assert total is None
+    assert promedio is None
+    assert faltantes == [fecha]
+
+
 def test_obtener_tasas_usa_tasa_bcv_de_fecha_hasta(monkeypatch, cache_limpio):
     from datetime import date
 

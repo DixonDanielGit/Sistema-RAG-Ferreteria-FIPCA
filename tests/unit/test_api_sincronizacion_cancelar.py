@@ -1,6 +1,7 @@
 """Cancelacion, preflight con timeout y supervision desde la API."""
 
 import subprocess
+from datetime import datetime, timezone
 from types import SimpleNamespace
 
 from fastapi import FastAPI
@@ -14,16 +15,59 @@ def _no_popen(*_args, **_kwargs):
     raise AssertionError("No debe lanzarse el ETL si la fuente no responde")
 
 
-def _cliente():
+def _cliente(usuario=None):
     aplicacion = FastAPI()
     aplicacion.include_router(sincronizacion.router, prefix="/api/v1")
-    aplicacion.dependency_overrides[deps.usuario_actual] = lambda: {
+    aplicacion.dependency_overrides[deps.usuario_actual] = lambda: usuario or {
         "id": 1,
         "id_usuario": 1,
         "usuario": "admin",
         "rol": "admin",
     }
     return TestClient(aplicacion)
+
+
+def test_ultima_sincronizacion_disponible_para_usuario_autenticado(monkeypatch):
+    momento = datetime(2026, 12, 29, 13, 30, tzinfo=timezone.utc)
+    consultas = []
+
+    def consultar(sql, *, rag=False):
+        consultas.append((sql, rag))
+        return {"fin": momento, "resultado": "parcial"}
+
+    monkeypatch.setattr(sincronizacion, "consultar_uno", consultar)
+    cliente = _cliente(
+        {
+            "id": 2,
+            "id_usuario": 2,
+            "usuario": "vendedor",
+            "rol": "ventas",
+        }
+    )
+
+    respuesta = cliente.get("/api/v1/sincronizacion/dbisam/ultima")
+
+    assert respuesta.status_code == 200
+    assert respuesta.json() == {
+        "ultima_sincronizacion": momento.isoformat(),
+        "resultado": "parcial",
+    }
+    assert consultas and consultas[0][1] is True
+    assert "resultado IN ('ok', 'parcial')" in consultas[0][0]
+
+
+def test_ultima_sincronizacion_sin_ejecuciones_completadas(monkeypatch):
+    monkeypatch.setattr(
+        sincronizacion, "consultar_uno", lambda *_args, **_kwargs: None
+    )
+
+    respuesta = _cliente().get("/api/v1/sincronizacion/dbisam/ultima")
+
+    assert respuesta.status_code == 200
+    assert respuesta.json() == {
+        "ultima_sincronizacion": None,
+        "resultado": None,
+    }
 
 
 def test_cancelar_exige_password_actual(monkeypatch):

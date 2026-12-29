@@ -147,13 +147,13 @@
         <dd id="ventas-sin-ventas">—</dd>
       </div>
       <div class="ventas__indicador">
-        <dt>Tasa BCV (Bs/USD)</dt>
+        <dt>Tasa BCV de referencia (Bs/USD)</dt>
         <dd id="ventas-tasa-bcv" title="Consultando la tasa BCV…">—</dd>
       </div>
       <div class="ventas__indicador">
-        <dt>Total neto en USD (tasa BCV)</dt>
+        <dt>Total neto en USD (BCV diario)</dt>
         <dd id="ventas-total-usd-bcv"
-            title="Total neto registrado ÷ tasa BCV">—</dd>
+            title="Suma de cada total neto diario en bolívares dividido entre la tasa BCV de esa fecha">—</dd>
       </div>
       <div class="ventas__indicador">
         <dt>Tasa interna (Bs/USD)</dt>
@@ -167,7 +167,7 @@
       <div class="ventas__indicador">
         <dt>Promedio neto por venta en USD</dt>
         <dd id="ventas-promedio-usd"
-            title="Promedio neto por venta ÷ cada tasa">
+            title="Total convertido con tasas BCV diarias dividido entre ventas válidas; tasa interna vigente al consultar">
           <span id="ventas-promedio-usd-bcv">—</span>
           <span id="ventas-promedio-usd-interna">—</span>
         </dd>
@@ -181,9 +181,11 @@
       menos unidades netas en el período.
     </p>
     <p class="ventas__interpretacion" id="ventas-tasas-nota">
-      La tasa BCV se consulta en DolarAPI cada 15 minutos y la tasa interna
-      se lee de la base de datos (dbisam_tasa); el valor mostrado es el
-      vigente al consultar, no el del período.
+      La conversión BCV suma, para cada fecha de operación, el total neto
+      diario en bolívares dividido entre la tasa publicada para esa fecha.
+      La tasa BCV mostrada es solo referencia de la fecha final; en fines de
+      semana y feriados se usa la última tasa publicada anterior. La tasa
+      interna se lee de dbisam_tasa y corresponde al valor vigente al consultar.
     </p>
     <div class="reporte-descarga">
       <button class="btn-fipca btn-fipca--fantasma"

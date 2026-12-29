@@ -39,6 +39,7 @@ def test_ventas_postgres_equivalencia_resumen_y_avanzado(bases_de_prueba, tmp_pa
     assert est_pg["mas_vendidos"] == est_db["mas_vendidos"]
     assert est_pg["menos_vendidos"] == est_db["menos_vendidos"]
     assert est_pg["tendencia"] == est_db["tendencia"]
+    assert est_pg["totales_por_dia"] == est_db["totales_por_dia"]
 
     av_db = estadisticas_ventas.obtener_resumen_ventas_avanzado(desde, hasta)
     av_pg = ventas_postgres.obtener_resumen_ventas_avanzado(desde, hasta)

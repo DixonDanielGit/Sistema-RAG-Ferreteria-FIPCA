@@ -98,6 +98,7 @@ def test_modulo_muestra_filtros_y_navegacion_con_permiso(monkeypatch):
     assert 'id="ventas-promedio-usd-bcv"' in html
     assert 'id="ventas-promedio-usd-interna"' in html
     assert 'id="ventas-tasas-nota"' in html
+    assert "La conversión BCV suma, para cada fecha de operación" in html
 
 
 def test_tour_estadisticas_ancla_periodo_inicial_a_la_izquierda():

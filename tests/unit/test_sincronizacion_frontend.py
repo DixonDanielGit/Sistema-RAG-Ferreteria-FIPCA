@@ -38,7 +38,7 @@ def test_boton_sync_envia_post_y_reanuda_seguimiento_al_recargar():
     assert "if (seguimientoPendiente) {" in codigo
     assert "mostrarBarraSincronizacion();" in codigo
     assert "cerrarBarraSincronizacion();" in codigo
-    assert "rev=sync-alertas-5" in base
+    assert "rev=sync-alertas-6" in base
 
 
 def test_boton_sync_pide_password_y_la_envia_al_endpoint():
@@ -96,3 +96,25 @@ def test_panel_configuracion_sync_es_administrativo_y_permite_cancelar():
     assert "if (datos.en_curso) programarConsulta(5000);" in codigo
     assert 'data-tour="config-sync-incidencias"' in plantilla
     assert "config-sync-incidencias" in tour
+
+
+def test_menu_muestra_la_fecha_de_la_ultima_sincronizacion():
+    navbar = (RAIZ_PROYECTO / "templates" / "_navbar.html").read_text(
+        encoding="utf-8"
+    )
+    base = (RAIZ_PROYECTO / "templates" / "base.html").read_text(
+        encoding="utf-8"
+    )
+    codigo = (
+        RAIZ_PROYECTO
+        / "app"
+        / "static"
+        / "js"
+        / "sincronizacion-navbar.js"
+    ).read_text(encoding="utf-8")
+
+    assert "data-ultima-sincronizacion" in navbar
+    assert "sincronizacion-navbar.js" in base
+    assert '"/api/v1/sincronizacion/dbisam/ultima"' in codigo
+    assert 'new Intl.DateTimeFormat("es-VE"' in codigo
+    assert "fipca:sincronizacion-finalizada" in codigo

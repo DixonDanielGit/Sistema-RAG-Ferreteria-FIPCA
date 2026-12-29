@@ -189,6 +189,7 @@ def obtener_estadisticas(
     unidades_por_codigo: defaultdict[str, float] = defaultdict(float)
     operaciones_periodo: dict[tuple[int, int], float] = {}
     ventas_por_periodo: defaultdict[date, float] = defaultdict(float)
+    ventas_por_dia: defaultdict[date, float] = defaultdict(float)
     unidades_por_periodo: defaultdict[date, float] = defaultdict(float)
     lineas_por_operacion: defaultdict[
         tuple[int, int], list[dict[str, Any]]
@@ -252,6 +253,7 @@ def obtener_estadisticas(
         operaciones_periodo[clave] = total_neto
         periodo = _agrupar_por(fecha_operacion, agrupacion)
         ventas_por_periodo[periodo] += total_neto
+        ventas_por_dia[fecha_operacion] += total_neto
 
         for fila in lineas:
             codigo = _texto(fila["FDI_CODIGO"])
@@ -329,6 +331,10 @@ def obtener_estadisticas(
             ),
         },
         "tendencia": periodos,
+        "totales_por_dia": [
+            {"fecha": fecha, "total_neto": total}
+            for fecha, total in sorted(ventas_por_dia.items())
+        ],
         "mas_vendidos": mas_vendidos,
         "menos_vendidos": menos_vendidos,
         "fuente": "Copia DBISAM · SOperacionInv y SDetalleVenta",

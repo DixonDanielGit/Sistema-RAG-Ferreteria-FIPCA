@@ -36,6 +36,13 @@ class PuntoTendenciaVentas(BaseModel):
     unidades_netas: float = Field(allow_inf_nan=False)
 
 
+class TotalNetoDiarioVentas(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    fecha: date
+    total_neto: float = Field(allow_inf_nan=False)
+
+
 class ProductoRankingVentas(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -60,6 +67,13 @@ class TasasCambioEstadistica(BaseModel):
     interna: TasaCambioEstadistica
 
 
+class ConversionBCVDiaria(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    metodo: Literal["diaria"]
+    fechas_sin_tasa: list[date]
+
+
 class EstadoSnapshotDBISAM(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -76,9 +90,11 @@ class RespuestaEstadisticasVentas(BaseModel):
     agrupacion: Literal["dia", "semana", "mes"]
     resumen: ResumenVentas
     tendencia: list[PuntoTendenciaVentas]
+    totales_por_dia: list[TotalNetoDiarioVentas]
     mas_vendidos: list[ProductoRankingVentas]
     menos_vendidos: list[ProductoRankingVentas]
     tasas: TasasCambioEstadistica
+    conversion_bcv: ConversionBCVDiaria
     fuente: str
     snapshot: EstadoSnapshotDBISAM
     nota: str

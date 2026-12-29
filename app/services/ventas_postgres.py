@@ -203,10 +203,14 @@ def obtener_estadisticas(
         rag=True,
     )
     ventas_por_periodo: defaultdict[date, float] = defaultdict(float)
+    ventas_por_dia: dict[date, float] = {}
     unidades_por_periodo: defaultdict[date, float] = defaultdict(float)
     for fila in filas_tendencia:
-        p = _agrupar_por(fila["fecha_operacion"], agrupacion)
-        ventas_por_periodo[p] += float(fila["total_neto"] or 0)
+        fecha_venta = fila["fecha_operacion"]
+        total_diario = float(fila["total_neto"] or 0)
+        p = _agrupar_por(fecha_venta, agrupacion)
+        ventas_por_dia[fecha_venta] = total_diario
+        ventas_por_periodo[p] += total_diario
         unidades_por_periodo[p] += float(fila["unidades"] or 0)
 
     periodos: list[dict[str, Any]] = []
@@ -329,6 +333,10 @@ def obtener_estadisticas(
             "productos_sin_ventas": productos_sin_ventas,
         },
         "tendencia": periodos,
+        "totales_por_dia": [
+            {"fecha": fecha, "total_neto": total}
+            for fecha, total in sorted(ventas_por_dia.items())
+        ],
         "mas_vendidos": mas_vendidos,
         "menos_vendidos": menos_vendidos,
         "fuente": FUENTE_POSTGRES,

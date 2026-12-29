@@ -11,7 +11,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 
-from app.api.deps import requiere_admin
+from app.api.deps import requiere_admin, usuario_actual
 from app.api.v1.auth import _confirmar_identidad
 from app.config import get_settings
 from app.core.logging import registrar_evento
@@ -104,6 +104,27 @@ def _comprobar_fuente_con_timeout(
         detalle = (resultado.stdout or resultado.stderr or "").strip()
         return False, detalle or "La fuente DBISAM no está disponible en el servidor."
     return True, "Fuente DBISAM disponible."
+
+
+@router.get("/ultima", summary="Consultar la ultima sincronizacion completada")
+def ultima_sincronizacion(
+    _: dict[str, Any] = Depends(usuario_actual),
+) -> dict[str, Any]:
+    fila = consultar_uno(
+        """
+        SELECT fin, resultado
+          FROM dbisam_sync_ejecucion
+         WHERE resultado IN ('ok', 'parcial')
+           AND fin IS NOT NULL
+         ORDER BY fin DESC
+         LIMIT 1
+        """,
+        rag=True,
+    )
+    return {
+        "ultima_sincronizacion": fila["fin"].isoformat() if fila else None,
+        "resultado": fila["resultado"] if fila else None,
+    }
 
 
 @router.get("/estado", summary="Consultar estado de la sincronizacion DBISAM")
