@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from datetime import date
 
+import pytest
+
 from app.services import chat_dbisam, chat_intents
 
 
@@ -191,3 +193,109 @@ def test_medida_decimal_con_espacio_y_coma():
         assert det is not None
         assert det.clave == "ultima_compra_producto"
         assert [p["codigo"] for p in det.productos] == ["CBTRA-526"]
+
+
+@pytest.mark.parametrize(
+    "nombre_catalogo",
+    (
+        "CURVA ELEC PAVCO 3/4 X 90°",
+        "CURVA ELEC PAVCO 3/4x90°",
+        'CURVA ELEC PAVCO 3/4" X 90°',
+        "CURVA ELEC PAVCO 3/4 X 90 GRADOS",
+    ),
+)
+def test_proveedor_compra_con_curva_de_fraccion(nombre_catalogo):
+    productos = [
+        {
+            "codigo": "CURV-34",
+            "nombre": nombre_catalogo,
+            "categoria": "ELECTRICIDAD",
+            "marca": "",
+            "stock": 10.0,
+        }
+    ]
+    for pregunta in (
+        "a que proveedor le compramos las CURVA ELEC PAVCO 3/4x90°",
+        "a que proveedor le compramos la CURVA ELEC PAVCO 3/4 x 90",
+        "¿A qué proveedor nos vendió la CURVA ELEC PAVCO 3/4x90°?",
+    ):
+        det = chat_intents.detectar(pregunta, productos)
+        assert det is not None
+        assert det.clave == "proveedor_compra_periodo"
+        assert [p["codigo"] for p in det.productos] == ["CURV-34"]
+
+
+def test_proveedor_compra_acepta_sinonimo_elec_electrica():
+    productos = [
+        {
+            "codigo": "CURV-34",
+            "nombre": "CURVA ELECTRICA PAVCO 3/4 X 90°",
+            "categoria": "ELECTRICIDAD",
+            "marca": "",
+            "stock": 10.0,
+        }
+    ]
+    det = chat_intents.detectar(
+        "a que proveedor le compramos las CURVA ELEC PAVCO 3/4x90°",
+        productos,
+    )
+    assert det is not None
+    assert det.clave == "proveedor_compra_periodo"
+    assert [p["codigo"] for p in det.productos] == ["CURV-34"]
+
+
+def test_mencion_producto_con_fraccion_y_barra():
+    productos = [
+        {
+            "codigo": "CURV-34",
+            "nombre": "CURVA ELEC PAVCO 3/4 X 90°",
+            "categoria": "ELECTRICIDAD",
+            "marca": "",
+            "stock": 10.0,
+        }
+    ]
+    for pregunta in (
+        "cuantas ventas hubo de la CURVA ELEC PAVCO 3/4x90° este mes",
+        "cuantas CURVA ELEC PAVCO 3/4x90° hay",
+    ):
+        det = chat_intents.detectar(pregunta, productos)
+        assert det is not None
+        assert det.producto is not None
+        assert det.producto["codigo"] == "CURV-34"
+
+
+def test_precio_con_fracciones_unidades_y_sinonimos():
+    productos = [
+        {"codigo": "ES-71", "nombre": "ESMALTE EL PRO ALUMINIO 1/4 GL", "categoria": "PINTURAS", "marca": "", "stock": 4.0},
+        {"codigo": "TUB-1/2", "nombre": "TUBO PVC 1/2 PULG", "categoria": "PLOMERIA", "marca": "", "stock": 50.0},
+        {"codigo": "CT-I", "nombre": "CEMENTO GRIS SACO 42,5KG", "categoria": "FERRETERIA", "marca": "", "stock": 100.0},
+        {"codigo": "CBEST-126", "nombre": "CABILLA ESTRIADA 12MMx6M", "categoria": "FERRETERIA", "marca": "", "stock": 30.0},
+        {"codigo": "AR-1/2", "nombre": "ARANDELA PLANA 1/2 (95-105 PZS)", "categoria": "TORNILLOS", "marca": "", "stock": 15.0},
+        {"codigo": "AR-1-1/2", "nombre": "ARANDELA PLANA 1-1/2 (5-6 PZS)", "categoria": "TORNILLOS", "marca": "", "stock": 10.0},
+    ]
+    casos = {
+        "cuanto cuesta el esmalte de 1/4": "ES-71",
+        "cuanto cuesta el esmalte 1/4 gl": "ES-71",
+        "cuanto cuesta el esmalte de 1/4 de galon": "ES-71",
+        "cuanto cuesta el esmalte de cuarto de galon": "ES-71",
+        "cuanto cuesta el esmalte de un cuarto de galon": "ES-71",
+        "cuanto sale el esmalte de 1/4": "ES-71",
+        "a como esta el esmalte de 1/4": "ES-71",
+        "cuanto cuesta el tubo de 1/2 pulgada": "TUB-1/2",
+        "cuanto cuesta el tubo de media pulgada": "TUB-1/2",
+        "cuanto cuesta la arandela de media pulgada": "AR-1/2",
+        "cuanto cuesta la arandela de una pulgada y media": "AR-1-1/2",
+        "cuanto cuesta el cemento de 42.5 kilos": "CT-I",
+        "cuanto cuesta la cabilla de 12 milimetros": "CBEST-126",
+    }
+    for pregunta, codigo in casos.items():
+        det = chat_intents.detectar(pregunta, productos)
+        assert det is not None, pregunta
+        assert det.clave == "precio_producto", pregunta
+        assert [p["codigo"] for p in det.productos] == [codigo], pregunta
+
+
+def test_medida_fraccionada_con_unidad_no_se_recorta():
+    assert chat_intents._extraer_medidas_exactas("esmalte de 1/4 gl") == ("1/4",)
+    assert chat_intents._extraer_medidas_exactas("tubo de 1/2 pulg") == ("1/2",)
+    assert chat_intents._extraer_medidas_exactas("cabilla de 12 mm") == ("12mm",)

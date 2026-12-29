@@ -828,6 +828,8 @@ _PALABRAS_RUIDO_BUSQUEDA = frozenset(
         "cuesta",
         "cuestan",
         "dame",
+        "sale",
+        "salen",
         "datos",
         "de",
         "del",
@@ -1050,6 +1052,9 @@ _GRUPOS_SINONIMOS: tuple[frozenset[str], ...] = (
     frozenset({"silicon", "silicona"}),
     frozenset({"esmeril", "esmeriles", "esmeriladora", "pulidora", "pulidoras"}),
     frozenset({"cerradura", "cerraduras", "chapa", "chapas"}),
+    frozenset({"elec", "elect", "electrica", "electricas", "electrico", "electricos"}),
+    frozenset({"hex", "hexagonal", "hexagonales"}),
+    frozenset({"galv", "galvanizada", "galvanizadas", "galvanizado", "galvanizados"}),
 )
 
 _MAPA_SINONIMOS: dict[str, frozenset[str]] = {
@@ -1058,13 +1063,83 @@ _MAPA_SINONIMOS: dict[str, frozenset[str]] = {
     for termino in grupo
 }
 
+_UNIDADES_MEDIDA_PATRON = (
+    r"mm|cm|kg|gr|gl|gal|lt|ml|pulg|m|g|l|w|v|amp|a"
+)
+
 _PATRON_ESPACIO_MEDIDA = re.compile(
-    r"(\d+(?:[.,]\d+)?)\s+(mm|cm|m|kg|gr|g|gl|gal|lt|l|ml|w|v|amp|a|pulg)\b",
+    rf"(?<![\d/.,-])("
+    rf"\d+-\d+/\d+|\d+/\d+|\d+(?:[.,]\d+)?"
+    rf")\s+({_UNIDADES_MEDIDA_PATRON})\b",
+    re.IGNORECASE,
+)
+_PATRON_SEPARADOR_X = re.compile(
+    r"(?<![\d/.,-])("
+    r"\d+-\d+/\d+|\d+/\d+|\d+(?:\.\d+)?[a-z]*"
+    r")\s*x\s*(?=\d)",
     re.IGNORECASE,
 )
 _PATRON_MEDIDA_EXACTA = re.compile(
-    r"(?<![a-z0-9-])(?:\d+-\d+/\d+|\d+/\d+|\d+(?:[.,]\d+)?(?:mm|cm|m|kg|gr|g|gl|gal|lt|l|ml|w|v|amp|a|pulg))(?![a-z0-9/])",
+    rf"(?<![a-z0-9/.\-])(?:"
+    rf"(?:\d+-\d+/\d+|\d+/\d+)x\d+(?:\.\d+)?(?:{_UNIDADES_MEDIDA_PATRON})?|"
+    rf"\d+(?:\.\d+)?x\d+(?:\.\d+)?(?:{_UNIDADES_MEDIDA_PATRON})?|"
+    rf"\d+(?:\.\d+)?(?:{_UNIDADES_MEDIDA_PATRON})x\d+(?:\.\d+)?"
+    rf"(?:{_UNIDADES_MEDIDA_PATRON})?|"
+    rf"\d+-\d+/\d+(?:{_UNIDADES_MEDIDA_PATRON})?|"
+    rf"\d+/\d+(?:{_UNIDADES_MEDIDA_PATRON})?|"
+    rf"\d+(?:\.\d+)?(?:{_UNIDADES_MEDIDA_PATRON})"
+    rf")(?![a-z0-9/])",
     re.IGNORECASE,
+)
+_REEMPLAZOS_FRACCIONES = (
+    (r"\btres\s+cuartos\b", "3/4"),
+    (r"\bun\s+cuarto\b", "1/4"),
+    (
+        r"\b(?:un|una|uno)\s+(pulgadas?|pulg|plg)\s+y\s+media\b",
+        r"1-1/2 \1",
+    ),
+    (
+        r"\b(\d+)\s+(pulgadas?|pulg|plg)\s+y\s+media\b",
+        r"\1-1/2 \2",
+    ),
+    (
+        r"\bcuarto\s+de\s+(?=(?:galon(?:es)?|gl|litro?s?|lt|"
+        r"pulgada?s?|pulg|plg)\b)",
+        "1/4 de ",
+    ),
+    (r"\btres\s+octavos\b", "3/8"),
+    (r"\bun\s+octavo\b", "1/8"),
+    (r"\bun\s+medio\b", "1/2"),
+    (
+        r"\bmedio\s+(?=(?:galon(?:es)?|gl|litro?s?|lt|kilo(?:s|gramos?)?|"
+        r"kg|gr|metro?s?|mts?|mm|cm|pulgada?s?|pulg|plg)\b)",
+        "1/2 ",
+    ),
+    (
+        r"\bmedia\s+(?=(?:pulgada?s?|pulg|plg|galon(?:es)?|gl|"
+        r"litro?s?|lt)\b)",
+        "1/2 ",
+    ),
+    (r"\bde\s+(?:media|medio)\b", "de 1/2"),
+)
+_REEMPLAZOS_UNIDADES = (
+    (r"(?<![a-z])milimetros?(?![a-z])", "mm"),
+    (r"(?<![a-z])centimetros?(?![a-z])", "cm"),
+    (r"(?<![a-z])kilogramos?(?![a-z])", "kg"),
+    (r"(?<![a-z])kilos?(?![a-z])", "kg"),
+    (r"(?<![a-z])gramos?(?![a-z])", "gr"),
+    (r"(?<![a-z])mililitros?(?![a-z])", "ml"),
+    (r"(?<![a-z])litros?(?![a-z])", "lt"),
+    (r"(?<![a-z])galones?(?![a-z])", "gl"),
+    (r"(?<![a-z])gal(?![a-z])", "gl"),
+    (r"(?<![a-z])pulgadas?(?![a-z])", "pulg"),
+    (r"(?<![a-z])plg(?![a-z])", "pulg"),
+    (r"(?<![a-z])metros?(?![a-z])", "m"),
+    (r"(?<![a-z])mts?(?![a-z])", "m"),
+    (r"(?<![a-z])watts?(?![a-z])", "w"),
+    (r"(?<![a-z])vatios?(?![a-z])", "w"),
+    (r"(?<![a-z])voltios?(?![a-z])", "v"),
+    (r"(?<![a-z])amperios?(?![a-z])", "amp"),
 )
 _ACCESORIOS_PINTURA = frozenset(
     {"brocha", "brochas", "espatula", "espatulas", "rodillo", "rodillos", "funda", "fundas", "bandeja", "bandejas", "mgo"}
@@ -1075,14 +1150,33 @@ def _normalizar_medidas_texto(texto: str) -> str:
     sin_acentos = unicodedata.normalize("NFKD", texto or "")
     limpio = "".join(c for c in sin_acentos if not unicodedata.combining(c)).lower()
     limpio = re.sub(r"\b\d{1,2}[/-]\d{1,2}[/-]\d{2,4}\b", " ", limpio)
+    for patron, reemplazo in _REEMPLAZOS_FRACCIONES:
+        limpio = re.sub(patron, reemplazo, limpio)
+    for patron, reemplazo in _REEMPLAZOS_UNIDADES:
+        limpio = re.sub(patron, reemplazo, limpio)
     limpio = limpio.replace(",", ".")
-    return _PATRON_ESPACIO_MEDIDA.sub(r"\1\2", limpio)
+    limpio = re.sub(r"(\d)\s*[\"']\s*(?=x\s*\d)", r"\1", limpio)
+    limpio = _PATRON_ESPACIO_MEDIDA.sub(r"\1\2", limpio)
+    limpio = _PATRON_SEPARADOR_X.sub(r"\1x", limpio)
+    return limpio
+
+
+def _canonicalizar_medida(medida: str) -> str:
+    limpio = medida.lower().replace('"', "").replace("'", "")
+    if "x" not in limpio and "/" in limpio:
+        limpio = re.sub(r"[a-z]+$", "", limpio)
+    return limpio
 
 
 def _extraer_medidas_exactas(texto: str) -> tuple[str, ...]:
     """Extrae medidas fraccionarias (1/2, 1-1/2) y con unidad (7mm, 5.2mm) exactas."""
     limpio = _normalizar_medidas_texto(texto)
-    return tuple(dict.fromkeys(_PATRON_MEDIDA_EXACTA.findall(limpio)))
+    return tuple(
+        dict.fromkeys(
+            _canonicalizar_medida(coincidencia.group(0))
+            for coincidencia in _PATRON_MEDIDA_EXACTA.finditer(limpio)
+        )
+    )
 
 
 def _producto_cumple_medidas(producto: dict[str, Any], medidas: tuple[str, ...]) -> bool:
@@ -1090,7 +1184,10 @@ def _producto_cumple_medidas(producto: dict[str, Any], medidas: tuple[str, ...])
         return True
     limpio = _normalizar_medidas_texto(producto.get("nombre", ""))
     for medida in medidas:
-        patron = rf"(?<![a-z0-9-]){re.escape(medida)}(?=$|[^a-z0-9/]|x\d|\*\d)"
+        patron = (
+            rf"(?<![a-z0-9/.\-]){re.escape(medida)}"
+            rf"(?=$|[^a-z0-9/]|x\d|\*\d|(?:{_UNIDADES_MEDIDA_PATRON})\b)"
+        )
         if not re.search(patron, limpio):
             return False
     return True
@@ -1152,16 +1249,26 @@ _FRASES_CATALOGO = (
 
 
 def _normalizar_frases_catalogo(texto: str) -> str:
-    resultado = _PATRON_ESPACIO_MEDIDA.sub(r"\1\2", texto)
+    resultado = texto
     for patron, reemplazo in _FRASES_CATALOGO:
         resultado = patron.sub(reemplazo, resultado)
     return resultado
 
 
+def _normalizar_consulta_catalogo(texto: str) -> str:
+    sin_medidas = _PATRON_MEDIDA_EXACTA.sub(
+        " ", _normalizar_medidas_texto(texto)
+    )
+    return _normalizar_frases_catalogo(normalizar(sin_medidas))
+
+
+def _normalizar_mencion(texto: str) -> str:
+    return normalizar(_normalizar_medidas_texto(texto))
+
+
 def extraer_terminos_producto(pregunta: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """Separa sustantivos principales y modificadores de una consulta."""
-    sin_medidas = _PATRON_MEDIDA_EXACTA.sub(" ", _normalizar_medidas_texto(pregunta))
-    consulta = _normalizar_frases_catalogo(normalizar(sin_medidas))
+    consulta = _normalizar_consulta_catalogo(pregunta)
     primarios: list[str] = []
     secundarios: list[str] = []
     for token in consulta.split():
@@ -1180,12 +1287,12 @@ def buscar_productos_confiables(
     pregunta: str, productos: list[dict[str, Any]]
 ) -> list[dict[str, Any]]:
     """Busca productos exigiendo coincidencia del sustantivo principal."""
-    consulta = normalizar(pregunta)
+    consulta = _normalizar_mencion(pregunta)
     por_codigo_o_nombre = [
         producto
         for producto in productos
         if _frase_en_consulta(normalizar(producto["codigo"]), consulta)
-        or _frase_en_consulta(normalizar(producto["nombre"]), consulta)
+        or _frase_en_consulta(_normalizar_mencion(producto["nombre"]), consulta)
     ]
     if por_codigo_o_nombre:
         return sorted(
@@ -1331,9 +1438,9 @@ def _buscar_producto(
     coincidencias = buscar_productos_confiables(pregunta, productos)
     if not coincidencias:
         return None
-    consulta = normalizar(pregunta)
+    consulta = _normalizar_mencion(pregunta)
     for producto in coincidencias:
-        nombre = normalizar(producto["nombre"])
+        nombre = _normalizar_mencion(producto["nombre"])
         codigo = normalizar(producto["codigo"])
         if _frase_en_consulta(codigo, consulta) or _frase_en_consulta(nombre, consulta):
             return producto
@@ -1343,12 +1450,12 @@ def _buscar_producto(
 def _buscar_productos_mencionados(
     pregunta: str, productos: list[dict[str, Any]]
 ) -> tuple[dict[str, Any], ...]:
-    consulta = normalizar(pregunta)
+    consulta = _normalizar_mencion(pregunta)
     coincidencias = [
         producto
         for producto in productos
         if _frase_en_consulta(normalizar(producto["codigo"]), consulta)
-        or _frase_en_consulta(normalizar(producto["nombre"]), consulta)
+        or _frase_en_consulta(_normalizar_mencion(producto["nombre"]), consulta)
     ]
     return tuple(
         sorted(
@@ -1529,7 +1636,7 @@ _PALABRAS_IGNORADAS_VENTAS = frozenset(
 def _terminos_filtro_ventas(consulta: str) -> tuple[str, ...]:
     return tuple(
         palabra
-        for palabra in _normalizar_frases_catalogo(normalizar(consulta)).split()
+        for palabra in _normalizar_consulta_catalogo(consulta).split()
         if palabra not in _PALABRAS_IGNORADAS_VENTAS
         and not palabra.isdigit()
         and len(palabra) > 1
@@ -1615,9 +1722,12 @@ def _corregir_terminos_catalogo(
 def _producto_mencionado_explicito(
     consulta: str, productos: list[dict[str, Any]]
 ) -> bool:
+    consulta_normalizada = _normalizar_mencion(consulta)
     return any(
-        _frase_en_consulta(normalizar(producto["codigo"]), consulta)
-        or _frase_en_consulta(normalizar(producto["nombre"]), consulta)
+        _frase_en_consulta(normalizar(producto["codigo"]), consulta_normalizada)
+        or _frase_en_consulta(
+            _normalizar_mencion(producto["nombre"]), consulta_normalizada
+        )
         for producto in productos
     )
 
@@ -1879,7 +1989,7 @@ def _detectar_proveedor_compra_periodo(
         return None
     terminos = tuple(
         termino
-        for termino in _terminos_filtro_ventas(consulta)
+        for termino in _terminos_filtro_ventas(pregunta)
         if termino not in _PALABRAS_FOCO_COMPRA_PROVEEDOR
     )
     if not terminos:
@@ -2236,11 +2346,24 @@ def detectar(
     ):
         return DeteccionIntent("productos_iva", terminos_corregidos=corregidos)
 
-    if _coincide(
+    patron_precio = _coincide(
         consulta,
-        r"\b(cuesta|cuestan|precio|precios|vale|valen|iva|impuesto)\b",
+        r"\b(cuesta|cuestan|precio|precios|vale|valen|sale|salen|iva|impuesto)\b",
         r"\bcuanto esta\b",
+        r"\ba\s+como\s+(?:esta|estan|sale|salen)\b",
+        r"\ba\s+cuanto\s+(?:esta|estan|sale|salen)\b",
+    )
+    if (
+        not patron_precio
+        and re.search(r"\bcuanto\s+es\b", consulta)
+        and not _coincide(
+            consulta,
+            r"\b(stock|existencias?|quedan?|queda|hay|unidades|"
+            r"vend\w*|ventas?)\b",
+        )
     ):
+        patron_precio = True
+    if patron_precio:
         codigos = _extraer_codigos_explicitos(pregunta)
         coincidencias = buscar_productos_confiables(pregunta, productos)
         primarios, _ = extraer_terminos_producto(pregunta)
@@ -2373,7 +2496,7 @@ def detectar(
             terminos_corregidos=corregidos,
         )
 
-    terminos_filtro = _terminos_filtro_ventas(consulta)
+    terminos_filtro = _terminos_filtro_ventas(pregunta)
     if (
         terminos_filtro
         and _menciona_periodo(consulta)
@@ -2714,7 +2837,7 @@ def detectar(
                         prods_filtro = prods_cat
                         filtro_texto = cat_cand
                 if not prods_filtro:
-                    terminos_tx = _terminos_filtro_ventas(consulta)
+                    terminos_tx = _terminos_filtro_ventas(pregunta)
                     if terminos_tx:
                         prods_cat = tuple(
                             productos_por_categoria(" ".join(terminos_tx), productos)
