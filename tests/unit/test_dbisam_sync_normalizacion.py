@@ -37,6 +37,30 @@ def test_normalizar_cabecera_1899_y_visible_nulo():
     assert reg["id_usuario"] == 42
 
 
+def test_normalizar_cabecera_limpia_nul_del_contacto_y_registra_incidencia():
+    reg, incs = normalizar_venta_cabecera(
+        {
+            "FTI_AUTOINCREMENT": 101,
+            "FTI_TIPO": 11,
+            "FTI_PERSONACONTACTO": "María\x00   Pérez",
+        }
+    )
+
+    assert reg is not None
+    assert reg["cliente"] == "María Pérez"
+    assert incs == [
+        {
+            "tabla": "dbisam_venta",
+            "clave": "101:11",
+            "motivo": "caracter_nul_normalizado",
+            "datos": {
+                "campo": "FTI_PERSONACONTACTO",
+                "ocurrencias": 1,
+            },
+        }
+    ]
+
+
 def test_normalizar_linea_nan_y_sin_id():
     reg_none, incs_none = normalizar_venta_linea({"FDI_AUTOINCREMENT": None})
     assert reg_none is None

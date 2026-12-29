@@ -124,6 +124,22 @@ def normalizar_venta_cabecera(fila: dict[str, Any]) -> tuple[dict[str, Any] | No
     if fila.get("FTI_FACTORREFERENCIA") is not None and factor_ref is None:
         incidencias.append(_incidencia("dbisam_venta", clave, "cantidad_invalida", {"campo": "FTI_FACTORREFERENCIA"}))
 
+    cliente = _texto(fila.get("FTI_PERSONACONTACTO"), 200)
+    cantidad_nulos = cliente.count("\x00")
+    if cantidad_nulos:
+        cliente = " ".join(cliente.replace("\x00", " ").split())
+        incidencias.append(
+            _incidencia(
+                "dbisam_venta",
+                clave,
+                "caracter_nul_normalizado",
+                {
+                    "campo": "FTI_PERSONACONTACTO",
+                    "ocurrencias": cantidad_nulos,
+                },
+            )
+        )
+
     registro = {
         "id_operacion": id_op,
         "tipo": tipo,
@@ -137,7 +153,7 @@ def normalizar_venta_cabecera(fila: dict[str, Any]) -> tuple[dict[str, Any] | No
         "emitida_en": emitida_en,
         "fecha_factura": fecha_factura,
         "deposito_origen": _entero(fila.get("FTI_DEPOSITOSOURCE")),
-        "cliente": _texto(fila.get("FTI_PERSONACONTACTO"), 200),
+        "cliente": cliente,
         "id_usuario": _entero(fila.get("FTI_USER")),
     }
     return registro, incidencias
