@@ -38,7 +38,7 @@ def test_boton_sync_envia_post_y_reanuda_seguimiento_al_recargar():
     assert "if (seguimientoPendiente) {" in codigo
     assert "mostrarBarraSincronizacion();" in codigo
     assert "cerrarBarraSincronizacion();" in codigo
-    assert "rev=sync-alertas-6" in base
+    assert "rev=sync-alertas-7" in base
 
 
 def test_boton_sync_pide_password_y_la_envia_al_endpoint():
@@ -96,6 +96,35 @@ def test_panel_configuracion_sync_es_administrativo_y_permite_cancelar():
     assert "if (datos.en_curso) programarConsulta(5000);" in codigo
     assert 'data-tour="config-sync-incidencias"' in plantilla
     assert "config-sync-incidencias" in tour
+
+
+def test_mensajes_de_sincronizacion_indican_estado_y_siguiente_paso():
+    comun = (
+        RAIZ_PROYECTO / "app" / "static" / "js" / "comun.js"
+    ).read_text(encoding="utf-8")
+    configuracion = (
+        RAIZ_PROYECTO
+        / "app"
+        / "static"
+        / "js"
+        / "sincronizacion-configuracion.js"
+    ).read_text(encoding="utf-8")
+
+    for texto in (
+        "Ya hay una sincronización en curso.",
+        "No se pudo comprobar la fuente de datos o iniciar la sincronización.",
+        "La sincronización terminó parcialmente.",
+        "Los datos podrían estar parcialmente actualizados.",
+        "No se pudo acceder a los archivos de origen.",
+    ):
+        assert texto in comun
+
+    assert "algunos conjuntos podrían haberse actualizado antes del error" in configuracion
+    assert "Revisa las incidencias" in configuracion
+    assert "error.message + " not in configuracion
+    assert 'return etiquetas[motivo] || "Dato que requiere revisión."' in configuracion
+    assert "El importe o la cantidad no es válida" in configuracion
+    assert "mensajeErrorAccion(error)" in configuracion
 
 
 def test_menu_muestra_la_fecha_de_la_ultima_sincronizacion():

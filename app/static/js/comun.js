@@ -739,6 +739,37 @@
     cerrarBarraSincronizacion();
   }
 
+  function mensajeAmigableErrorSincronizacion(error, accion) {
+    if (error && error.estado === 409) {
+      return "Ya hay una sincronización en curso. Espera a que termine antes de iniciar otra.";
+    }
+    if (error && error.estado === 503) {
+      return (
+        "No se pudo comprobar la fuente de datos o iniciar la sincronización. " +
+        "Verifica que la carpeta de datos esté disponible y vuelve a intentarlo. " +
+        "Si continúa, contacta al administrador."
+      );
+    }
+    if (error && error.estado === 403) {
+      return "No se pudo confirmar la acción. Verifica tu contraseña y que tengas permiso para sincronizar.";
+    }
+    if (error && error.estado === 401) {
+      return "Tu sesión venció. Inicia sesión de nuevo antes de continuar.";
+    }
+    if (
+      error &&
+      error.message === "Ya hay una sincronización en curso."
+    ) {
+      return "Ya hay una sincronización en curso. Espera a que termine antes de iniciar otra.";
+    }
+    if (error && error.message === "No se pudo contactar con el servidor. Verifique su conexion.") {
+      return "No se pudo contactar con el servidor. Verifica tu conexión y vuelve a intentarlo.";
+    }
+    return accion === "cancelar"
+      ? "No se pudo cancelar la sincronización. Actualiza el estado antes de volver a intentarlo."
+      : "No se pudo iniciar la sincronización. Verifica la conexión y vuelve a intentarlo.";
+  }
+
   async function solicitarCancelacionSincronizacion() {
     if (cancelacionEnCurso) return;
     var passwordConfirmacion;
@@ -770,14 +801,22 @@
           cuerpo: { password_confirmacion: passwordConfirmacion },
         }
       );
-      finalizarSeguimientoSincronizacion();
-      notificarSincronizacion(
-        (respuesta && respuesta.mensaje) || "Sincronización cancelada.",
-        "info"
-      );
+      if (respuesta && respuesta.cancelada) {
+        finalizarSeguimientoSincronizacion();
+        notificarSincronizacion(
+          "Sincronización cancelada. Es posible que algunos datos no se hayan actualizado.",
+          "info"
+        );
+      } else {
+        notificarSincronizacion(
+          "No había una sincronización en curso.",
+          "info"
+        );
+      }
     } catch (error) {
+      console.error("No se pudo cancelar la sincronización.", error);
       notificarSincronizacion(
-        (error && error.message) || "No se pudo cancelar la sincronización.",
+        mensajeAmigableErrorSincronizacion(error, "cancelar"),
         "error"
       );
     } finally {
@@ -816,7 +855,7 @@
       .catch(function (error) {
         botonSync.disabled = false;
         notificarSincronizacion(
-          (error && error.message) || "No se pudo iniciar la sincronización.",
+          mensajeAmigableErrorSincronizacion(error, "iniciar"),
           "error"
         );
       });
@@ -851,25 +890,30 @@
       var escritas = ejecucion.filas_escritas || 0;
       notificarSincronizacion(
         escritas > 0
-          ? "Sincronización terminada: " + escritas + " cambios guardados."
-          : "Sincronización terminada: no había cambios.",
+          ? "Sincronización completada. Se actualizaron " +
+            escritas +
+            " registros."
+          : "Sincronización completada. Los datos ya estaban actualizados.",
         "success"
       );
     } else if (ejecucion.resultado === "parcial") {
       notificarSincronizacion(
-        "Sincronización terminada parcialmente. Revisa el estado y las incidencias.",
+        "La sincronización terminó parcialmente. Algunos datos se actualizaron y otros requieren revisión. Consulta Configuración > Sincronización antes de volver a intentarlo.",
         "warning"
       );
     } else if (ejecucion.resultado === "cancelada") {
       notificarSincronizacion(
-        ejecucion.mensaje || "La sincronización fue cancelada.",
+        "Sincronización cancelada. Es posible que algunos datos no se hayan actualizado.",
         "info"
       );
     } else if (ejecucion.resultado === "no_disponible") {
-      notificarSincronizacion("No se pudo sincronizar: la fuente DBISAM no está disponible.", "warning");
+      notificarSincronizacion(
+        "No se pudo acceder a los archivos de origen. Verifica que la carpeta de datos esté disponible e inténtalo de nuevo.",
+        "warning"
+      );
     } else {
       notificarSincronizacion(
-        ejecucion.mensaje || "La sincronización terminó con errores.",
+        "No se pudo completar la sincronización. Los datos podrían estar parcialmente actualizados. Revisa Configuración > Sincronización o contacta al administrador.",
         "error"
       );
     }
