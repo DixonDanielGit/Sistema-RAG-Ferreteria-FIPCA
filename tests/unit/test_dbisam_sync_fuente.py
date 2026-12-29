@@ -27,6 +27,30 @@ def test_comprobar_fuente_rechaza_ruta_ausente(tmp_path):
     assert "no esta disponible" in mensaje
 
 
+def test_detecta_cambio_de_archivo_opcional_sin_releer_archivo_igual(tmp_path):
+    ruta = tmp_path / "SDetalleCompra.dat"
+    ruta.write_bytes(b"compras")
+    marca = sync._marca_fuente(ruta)
+    assert marca is not None
+
+    assert (
+        sync._fuente_cambio(
+            ruta, "SDetalleCompra.dat", {"SDetalleCompra.dat": marca}
+        )
+        is False
+    )
+    assert sync._fuente_cambio(ruta, "SDetalleCompra.dat", {}) is True
+    assert sync._fuente_cambio(None, "SDetalleCompra.dat", {}) is False
+
+    ruta.write_bytes(b"compras actualizadas")
+    assert (
+        sync._fuente_cambio(
+            ruta, "SDetalleCompra.dat", {"SDetalleCompra.dat": marca}
+        )
+        is True
+    )
+
+
 def test_configuracion_valida_timeout_y_preflight(monkeypatch):
     monkeypatch.setenv("FUENTE_VENTAS", "postgres")
     monkeypatch.setenv("FUENTE_CATALOGO", "postgres")

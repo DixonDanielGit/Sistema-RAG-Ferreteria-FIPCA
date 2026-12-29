@@ -150,6 +150,18 @@ def _fuente_sin_cambios(
     return marca is not None and marcas.get(clave) == marca
 
 
+def _fuente_cambio(
+    ruta: Path | None,
+    clave: str,
+    marcas: dict[str, str],
+) -> bool:
+    return (
+        ruta is not None
+        and ruta.is_file()
+        and not _fuente_sin_cambios(ruta, clave, marcas)
+    )
+
+
 def _obtener_codigos_catalogo(cur) -> set[str]:
     cur.execute(
         "SELECT codigo FROM dbisam_producto WHERE presente_origen"
@@ -1687,14 +1699,24 @@ def sincronizar(
                     or marca_actual is None
                     or usuarios_cambiaron
                 )
+                cabeceras_cambiaron = not _fuente_sin_cambios(
+                    ruta_cab, "SOperacionInv.dat", marcas_vn
+                )
+                lineas_venta_cambiaron = not _fuente_sin_cambios(
+                    ruta_lin, "SDetalleVenta.dat", marcas_vn
+                )
+                leer_comp = (
+                    es_completa
+                    or cabeceras_cambiaron
+                    or _fuente_cambio(
+                        ruta_comp, "SDetalleCompra.dat", marcas_vn
+                    )
+                )
                 leer_ventas = (
                     es_completa
-                    or not _fuente_sin_cambios(ruta_cab, "SOperacionInv.dat", marcas_vn)
-                    or not _fuente_sin_cambios(ruta_lin, "SDetalleVenta.dat", marcas_vn)
-                    or (
-                        ruta_comp.is_file()
-                        and not _fuente_sin_cambios(ruta_comp, "SDetalleCompra.dat", marcas_vn)
-                    )
+                    or cabeceras_cambiaron
+                    or lineas_venta_cambiaron
+                    or leer_comp
                 )
 
                 if leer_ventas:
@@ -1732,10 +1754,14 @@ def sincronizar(
                         ),
                     )
                     est_lin, cr_lin = _leer_tabla_estable(ruta_lin, campos_detalle)
-                    est_comp, cr_comp = _leer_tabla_estable(
-                        ruta_comp,
-                        (*campos_detalle, "FDI_CLIENTEPROVEEDOR"),
-                        opcional=True,
+                    est_comp, cr_comp = (
+                        _leer_tabla_estable(
+                            ruta_comp,
+                            (*campos_detalle, "FDI_CLIENTEPROVEEDOR"),
+                            opcional=True,
+                        )
+                        if leer_comp
+                        else ("ok", [])
                     )
                     est_usuarios, cr_usuarios = _leer_tabla_estable(
                         ruta_usuarios, ("Code", "Nombre")
@@ -1911,15 +1937,16 @@ def sincronizar(
                     with con.cursor() as cur:
                         marcas_actualizadas = dict(marcas_vn)
                         if leer_ventas and lectura_estable:
-                            for ruta, clave in (
-                                (ruta_cab, "SOperacionInv.dat"),
-                                (ruta_lin, "SDetalleVenta.dat"),
-                                (ruta_comp, "SDetalleCompra.dat"),
-                                (ruta_usuarios, "Susuarios.dat"),
+                            for ruta, clave, leida in (
+                                (ruta_cab, "SOperacionInv.dat", True),
+                                (ruta_lin, "SDetalleVenta.dat", True),
+                                (ruta_comp, "SDetalleCompra.dat", leer_comp),
+                                (ruta_usuarios, "Susuarios.dat", True),
                             ):
-                                marca = _marca_fuente(ruta)
-                                if marca is not None:
-                                    marcas_actualizadas[clave] = marca
+                                if leida:
+                                    marca = _marca_fuente(ruta)
+                                    if marca is not None:
+                                        marcas_actualizadas[clave] = marca
                         _guardar_estado_conjunto(
                             cur,
                             conj,

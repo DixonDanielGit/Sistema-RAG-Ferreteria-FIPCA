@@ -55,20 +55,26 @@ def _tamano_campo(tipo: int, longitud: int) -> int:
     return tamano
 
 
-def _decodificar_valor(fila: memoryview, nombre: str, campo: _Campo) -> Any:
-    inicio = campo.desplazamiento
-    datos = fila[inicio : inicio + campo.tamano]
+def _decodificar_valor(
+    datos: memoryview,
+    inicio_fila: int,
+    nombre: str,
+    campo: _Campo,
+) -> Any:
+    inicio = inicio_fila + campo.desplazamiento
+    fin = inicio + campo.tamano
 
-    if len(datos) != campo.tamano:
+    if fin > len(datos):
         raise FormatoDBISAMInvalido(f"El campo {nombre} excede el tamaño de fila")
 
-    if campo.tipo != 4 and fila[inicio - 1] == 0:
+    if campo.tipo != 4 and datos[inicio - 1] == 0:
         return None
 
     if campo.tipo == 1:
-        return bytes(datos).decode("cp1252", errors="replace").rstrip("\x00")
+        texto = bytes(datos[inicio:fin]).decode("cp1252", errors="replace")
+        return texto.rstrip("\x00")
     if campo.tipo == 2:
-        dias = struct.unpack("<i", datos)[0]
+        dias = struct.unpack_from("<i", datos, inicio)[0]
         if dias <= 0:
             return None
         try:
@@ -79,15 +85,15 @@ def _decodificar_valor(fila: memoryview, nombre: str, campo: _Campo) -> Any:
             return None
         return fecha
     if campo.tipo == 4:
-        return datos[0] != 0
+        return datos[inicio] != 0
     if campo.tipo == 5:
-        return struct.unpack("<h", datos)[0]
+        return struct.unpack_from("<h", datos, inicio)[0]
     if campo.tipo == 6:
-        return struct.unpack("<i", datos)[0]
+        return struct.unpack_from("<i", datos, inicio)[0]
     if campo.tipo in {7, 5383}:
-        return struct.unpack("<d", datos)[0]
+        return struct.unpack_from("<d", datos, inicio)[0]
     if campo.tipo == 10:
-        ms = struct.unpack("<I", datos)[0]
+        ms = struct.unpack_from("<I", datos, inicio)[0]
         if ms >= 86_400_000:
             return None
         segundos_totales, ms_resto = divmod(ms, 1000)
@@ -95,7 +101,7 @@ def _decodificar_valor(fila: memoryview, nombre: str, campo: _Campo) -> Any:
         minutos, segundos = divmod(resto, 60)
         return dt.time(horas, minutos, segundos, ms_resto * 1000)
     if campo.tipo == 11:
-        ms = struct.unpack("<d", datos)[0]
+        ms = struct.unpack_from("<d", datos, inicio)[0]
         if not math.isfinite(ms) or ms <= 0 or ms >= 3e14:
             return None
         try:
@@ -103,7 +109,7 @@ def _decodificar_valor(fila: memoryview, nombre: str, campo: _Campo) -> Any:
         except (OverflowError, ValueError):
             return None
     if campo.tipo == 7430:
-        return struct.unpack("<I", datos)[0]
+        return struct.unpack_from("<I", datos, inicio)[0]
     raise FormatoDBISAMInvalido(f"Tipo DBISAM no compatible: {campo.tipo}")
 
 
@@ -169,14 +175,14 @@ def leer_tabla_dbisam(ruta: Path, campos_solicitados: Sequence[str]) -> list[dic
 
     resultado = []
     total_filas = filas_activas + filas_borradas
+    vista_datos = memoryview(datos)
     for indice in range(total_filas):
         inicio = inicio_datos + indice * tamano_fila
-        fila = memoryview(datos)[inicio : inicio + tamano_fila]
-        if fila[0] != 0:
+        if vista_datos[inicio] != 0:
             continue
         resultado.append(
             {
-                nombre: _decodificar_valor(fila, nombre, campo)
+                nombre: _decodificar_valor(vista_datos, inicio, nombre, campo)
                 for nombre, campo in campos.items()
             }
         )

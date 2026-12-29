@@ -86,6 +86,13 @@ hash del contenido.**
 - Las marcas se avanzan solo después de una lectura estable. Si no hubo cambios
   de origen, todavía se puede actualizar el estado de la ejecución y del
   conjunto, aunque no se relean ni se vuelvan a escribir las filas de datos.
+- La incrementalidad de ventas reduce qué operaciones se escriben, no qué
+  bytes se leen: cuando cambian las cabeceras o las líneas de venta, se releen
+  completos esos archivos y después se aplica la ventana temporal. Las líneas
+  de compra se releen cuando cambian ellas, cambian las cabeceras compartidas
+  o toca una carga completa; no se vuelven a leer solo porque cambió el archivo
+  de líneas de venta. La reconciliación periódica y una carga inicial también
+  procesan ventas completas.
 
 Los conjuntos de catálogo, existencias, precios, proveedores, tasas y
 anulaciones usan esta comparación por archivo. Para ventas, una marca de
@@ -113,6 +120,37 @@ Los valores se pueden ajustar mediante `DBISAM_SYNC_SOLAPE_DIAS`,
 `DBISAM_SYNC_RECONCILIACION_HORAS`. Las incidencias —por ejemplo, una línea
 sin cabecera— se registran para revisión; la aplicación no repara los datos de
 origen.
+
+El proyecto no dispone de un registro de cambios de DBSYS ni de un campo por
+fila que identifique de forma fiable actualizaciones y borrados. Los IDs
+autoincrementales y las fechas de operación no bastan para detectar cambios en
+registros antiguos. Por ello, no se usa un cursor de último ID para omitir filas
+del origen: primero habría que confirmar con el proveedor de DBSYS una interfaz
+de cambios consultable en solo lectura. Si se incorpora, el cursor debe
+persistirse en PostgreSQL y conservarse una reconciliación completa periódica.
+
+### Diagnóstico de duración
+
+El estado de sincronización informa `duracion_ms`, `filas_leidas` y
+`filas_escritas` por conjunto. Compara varias ejecuciones: un conjunto de
+ventas con muchas filas leídas y pocas escritas suele indicar el costo de
+releer el historial completo cuando cambian los archivos fuente. Un conjunto
+que tarda mucho sin filas leídas puede señalar latencia de PostgreSQL, estado
+del proceso o acceso lento al sistema de archivos. Una ejecución `dry-run`
+omite las escrituras de datos y ayuda a comparar el costo de lectura y
+normalización, aunque conserva la conexión a PostgreSQL para consultar las
+marcas y el estado.
+
+Antes de aumentar el intervalo de sincronización, revisa el tamaño y el tiempo
+de lectura de `SOperacionInv.dat`, `SDetalleVenta.dat` y
+`SDetalleCompra.dat`, además del rendimiento de la carpeta de red montada en
+`/dbisam`. Si la red es el cuello de botella, la mejora más efectiva es ejecutar
+el sincronizador en un host cercano a la fuente y mantener el montaje de DBISAM
+en solo lectura; PostgreSQL puede seguir siendo remoto. Copiar todos los
+archivos por la red antes de cada corrida no elimina ese costo y nunca se deben
+leer archivos mientras A2 los está modificando. El lector procesa registros
+secuencialmente y en memoria, por lo que la duración también depende del tamaño
+de los archivos y de la CPU disponible.
 
 ## Qué escribe y dónde
 
