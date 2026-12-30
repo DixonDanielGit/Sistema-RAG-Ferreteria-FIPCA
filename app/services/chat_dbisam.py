@@ -3294,7 +3294,11 @@ def _responder_ultima_compra_producto(
         partes.append(f"costo unitario {_formatear_usd(reg['costo_ext'])}")
     elif reg.get("precio_con_descuento") is not None and reg["precio_con_descuento"] > 0:
         partes.append(f"costo unitario {_formatear_usd(reg['precio_con_descuento'])}")
-    texto = ", ".join(partes) + "."
+    texto = (
+        ", ".join(partes)
+        + ".\nSi desea consultar una compra específica, indique la fecha "
+        "o el período para filtrar."
+    )
     nota = _nota_corte_datos(datos_catalogo)
     return texto + nota, True
 

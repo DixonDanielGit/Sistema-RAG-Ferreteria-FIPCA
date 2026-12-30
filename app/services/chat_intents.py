@@ -1053,6 +1053,7 @@ _GRUPOS_SINONIMOS: tuple[frozenset[str], ...] = (
     frozenset({"esmeril", "esmeriles", "esmeriladora", "pulidora", "pulidoras"}),
     frozenset({"cerradura", "cerraduras", "chapa", "chapas"}),
     frozenset({"elec", "elect", "electrica", "electricas", "electrico", "electricos"}),
+    frozenset({"curva", "curvas", "codo", "codos"}),
     frozenset({"hex", "hexagonal", "hexagonales"}),
     frozenset({"galv", "galvanizada", "galvanizadas", "galvanizado", "galvanizados"}),
 )
@@ -1507,6 +1508,8 @@ _PALABRAS_IGNORADAS_VENTAS = frozenset(
         "fueron",
         "grupo",
         "grupos",
+        "grado",
+        "grados",
         "hacer",
         "hace",
         "hasta",
@@ -1973,7 +1976,7 @@ def _detectar_proveedor_compra_periodo(
     productos: list[dict[str, Any]],
     corregidos: tuple[tuple[str, str], ...],
 ) -> DeteccionIntent | None:
-    """Detecta a quien se le compro (o quien nos vendio) en un periodo."""
+    """Detecta a quien se compro o quien nos vendio un producto."""
     if not _coincide(
         consulta,
         r"\b(?:(?:a|de|para)\s+)?(?:quien(?:es)?|"
@@ -1997,6 +2000,16 @@ def _detectar_proveedor_compra_periodo(
             "proveedor_compra_periodo",
             terminos_corregidos=corregidos,
         )
+    consulta_sin_ultima_compra = re.sub(
+        r"\b(?:la\s+)?ultim[oa]\s+(?:vez|compra(?:\s+registrada)?)\b",
+        " ",
+        consulta,
+    )
+    clave = (
+        "proveedor_compra_periodo"
+        if _menciona_periodo(consulta_sin_ultima_compra)
+        else "ultima_compra_producto"
+    )
     terminos = _corregir_terminos_catalogo(terminos, productos)
     coincidencias = _buscar_productos_por_terminos(
         terminos, productos, pregunta=pregunta
@@ -2006,7 +2019,7 @@ def _detectar_proveedor_compra_periodo(
             terminos, productos, pregunta=" ".join(terminos)
         )
     return DeteccionIntent(
-        "proveedor_compra_periodo",
+        clave,
         producto=coincidencias[0] if len(coincidencias) == 1 else None,
         productos=tuple(coincidencias),
         terminos_corregidos=corregidos,

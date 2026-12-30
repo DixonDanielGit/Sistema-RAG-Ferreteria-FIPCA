@@ -221,7 +221,7 @@ def test_proveedor_compra_con_curva_de_fraccion(nombre_catalogo):
     ):
         det = chat_intents.detectar(pregunta, productos)
         assert det is not None
-        assert det.clave == "proveedor_compra_periodo"
+        assert det.clave == "ultima_compra_producto"
         assert [p["codigo"] for p in det.productos] == ["CURV-34"]
 
 
@@ -240,8 +240,37 @@ def test_proveedor_compra_acepta_sinonimo_elec_electrica():
         productos,
     )
     assert det is not None
+    assert det.clave == "ultima_compra_producto"
+    assert [p["codigo"] for p in det.productos] == ["CURV-34"]
+
+
+def test_proveedor_compra_con_codo_sinonimo_y_periodo_explicito():
+    productos = [
+        {
+            "codigo": "CURV-34",
+            "nombre": "CURVA ELEC PAVCO 3/4 X 90°",
+            "categoria": "ELECTRICIDAD",
+            "marca": "",
+            "stock": 10.0,
+        }
+    ]
+
+    det = chat_intents.detectar(
+        "quien nos vendio el codo electrico pavco de 3/4 x 90 grados este mes",
+        productos,
+    )
+
+    assert det is not None
     assert det.clave == "proveedor_compra_periodo"
     assert [p["codigo"] for p in det.productos] == ["CURV-34"]
+
+    ultima = chat_intents.detectar(
+        "a que proveedor le compramos el codo electrico pavco 3/4x90 la ultima vez",
+        productos,
+    )
+    assert ultima is not None
+    assert ultima.clave == "ultima_compra_producto"
+    assert [p["codigo"] for p in ultima.productos] == ["CURV-34"]
 
 
 def test_mencion_producto_con_fraccion_y_barra():

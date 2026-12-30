@@ -144,6 +144,58 @@ def test_ultima_compra_de_producto_no_se_confunde_con_proveedor():
     assert sensa.clave == "ultima_compra_producto"
 
 
+def test_pregunta_proveedor_de_producto_sin_periodo_responde_ultima_compra(
+    monkeypatch,
+):
+    producto = {
+        "codigo": "CURV-34",
+        "nombre": "CURVA ELEC PAVCO 3/4 X 90°",
+        "categoria": "ELECTRICIDAD",
+        "marca": "",
+        "stock": 10.0,
+    }
+    datos = {**_datos_catalogo(), "productos": [producto]}
+    codigos_consultados = []
+
+    def fake_ultima_compra(codigos):
+        codigos_consultados.extend(codigos)
+        return {
+            "registro": {
+                "codigo": "CURV-34",
+                "descripcion": producto["nombre"],
+                "fecha": date(2026, 12, 4),
+                "documento": "04122026",
+                "cantidad": 12.0,
+                "proveedor": "PAVCO DISTRIBUIDORA CA",
+                "costo_ext": None,
+                "precio_con_descuento": None,
+            },
+            "lineas_totales": 1,
+            "cabeceras_compra": 1,
+        }
+
+    monkeypatch.setattr(chat_dbisam, "_cargar_datos", lambda: datos)
+    monkeypatch.setattr(
+        estadisticas_ventas,
+        "obtener_ultima_compra_producto",
+        fake_ultima_compra,
+    )
+
+    respuesta = chat_dbisam.responder(
+        "a que proveedor le compramos el codo electrico pavco 3/4x90°"
+    )
+
+    assert respuesta["intencion"] == "ultima_compra_producto"
+    assert codigos_consultados == ["CURV-34"]
+    assert "PAVCO DISTRIBUIDORA CA" in respuesta["respuesta"]
+    assert "La última compra registrada" in respuesta["respuesta"]
+    assert (
+        "Si desea consultar una compra específica, indique la fecha "
+        "o el período para filtrar."
+        in respuesta["respuesta"]
+    )
+
+
 def test_pregunta_sugerida_ultimo_producto_comprado_a_abreu(monkeypatch):
     monkeypatch.setattr(chat_dbisam, "_cargar_datos", _datos_catalogo)
     categorias = chat_dbisam.preguntas_sugeridas()
