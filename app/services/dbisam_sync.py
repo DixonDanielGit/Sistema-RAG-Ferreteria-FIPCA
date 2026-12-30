@@ -6,6 +6,7 @@ import datetime as dt
 import json
 import os
 import time
+from contextlib import closing
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Sequence
@@ -15,7 +16,11 @@ import psycopg2
 import psycopg2.extras
 
 from app.config import get_settings
-from app.services.dbisam_lector import FormatoDBISAMInvalido, leer_tabla_dbisam
+from app.services.dbisam_lector import (
+    FormatoDBISAMInvalido,
+    iterar_tabla_dbisam,
+    leer_tabla_dbisam,
+)
 from app.services.dbisam_sync_normalizacion import (
     normalizar_anulacion,
     normalizar_categoria,
@@ -191,6 +196,115 @@ def _leer_tabla_estable(
             time.sleep(0.2)
 
     return "inestable", filas
+
+
+def _leer_tabla_estable_normalizada(
+    ruta: Path | None,
+    campos: Sequence[str],
+    normalizar: Callable[
+        [dict[str, Any]], tuple[dict[str, Any] | None, list[dict[str, Any]]]
+    ],
+    clave_fn: Callable[[dict[str, Any]], Any],
+    tabla: str,
+    incidencias: list[dict[str, Any]],
+    *,
+    opcional: bool = False,
+    recolectar_incidencias: bool = True,
+) -> tuple[str, list[dict[str, Any]], int]:
+    """Lee, normaliza y deduplica por streaming validando la marca del archivo."""
+    if ruta is None or not ruta.is_file():
+        if opcional:
+            return "no_disponible", [], 0
+        raise FileNotFoundError(f"No existe el archivo DBISAM requerido: {ruta}")
+
+    for intento in range(2):
+        marca_antes = _marca_archivo(ruta)
+        por_pk: dict[Any, dict[str, Any]] = {}
+        incs_normalizacion: list[dict[str, Any]] = []
+        incs_duplicados: list[dict[str, Any]] = []
+        total = 0
+        with closing(iterar_tabla_dbisam(ruta, campos)) as filas:
+            for fila in filas:
+                total += 1
+                registro, incs = normalizar(fila)
+                if recolectar_incidencias:
+                    incs_normalizacion.extend(incs)
+                if registro is None:
+                    continue
+                pk = clave_fn(registro)
+                if pk in por_pk and recolectar_incidencias:
+                    incs_duplicados.append(
+                        {
+                            "tabla": tabla,
+                            "clave": str(pk),
+                            "motivo": "clave_duplicada",
+                            "datos": {},
+                        }
+                    )
+                por_pk[pk] = registro
+
+        marca_despues = _marca_archivo(ruta)
+        if marca_antes == marca_despues:
+            if recolectar_incidencias:
+                incidencias.extend(incs_normalizacion)
+                incidencias.extend(incs_duplicados)
+            return "ok", list(por_pk.values()), total
+        if intento == 0:
+            time.sleep(0.2)
+
+    if recolectar_incidencias:
+        incidencias.extend(incs_normalizacion)
+        incidencias.extend(incs_duplicados)
+    return "inestable", list(por_pk.values()), total
+
+
+def _planificar_lectura_ventas(
+    *,
+    modo: str,
+    destino_vacio: bool,
+    marca_actual: dt.datetime | None,
+    reconciliacion_vencida: bool,
+    usuarios_cambiaron: bool,
+    cabeceras_cambiaron: bool,
+    lineas_venta_cambiaron: bool,
+    compras_cambiaron: bool,
+) -> dict[str, bool]:
+    """Decide qué archivos de ventas/compras deben releerse en esta corrida."""
+    es_reconciliacion = modo == "reconciliacion"
+    if (
+        modo in {"auto", "ventas"}
+        and not destino_vacio
+        and marca_actual is not None
+        and reconciliacion_vencida
+    ):
+        es_reconciliacion = True
+
+    carga_completa = (
+        es_reconciliacion
+        or modo == "completa"
+        or destino_vacio
+        or marca_actual is None
+    )
+    es_completa = carga_completa or usuarios_cambiaron
+    procesar_ventas = es_completa or cabeceras_cambiaron or lineas_venta_cambiaron
+    # Un cambio de usuario solo afecta las cabeceras de venta: no obliga a
+    # releer SDetalleCompra si ese archivo y las cabeceras no cambiaron.
+    procesar_compras = (
+        carga_completa or cabeceras_cambiaron or compras_cambiaron
+    )
+    return {
+        "es_reconciliacion": es_reconciliacion,
+        "carga_completa": carga_completa,
+        "es_completa": es_completa,
+        "procesar_ventas": procesar_ventas,
+        "procesar_compras": procesar_compras,
+        # Las cabeceras sirven como contexto para la ventana de compras aunque
+        # no se vayan a reescribir las ventas.
+        "leer_cabeceras": procesar_ventas or procesar_compras,
+        "leer_lineas_venta": procesar_ventas,
+        "leer_compras": procesar_compras,
+        "leer_usuarios": procesar_ventas,
+    }
 
 
 def _deduplicar(
@@ -1205,23 +1319,21 @@ def sincronizar(
                     "Anulaciones/SOperacionInv.dat",
                     marcas_anul,
                 )
-                estado_arch, crudas = (
-                    _leer_tabla_estable(
-                        ruta_anul, ("FTI_AUTOINCREMENT", "FTI_TIPO", "FTI_DOCUMENTO", "FTI_FECHAEMISION"), opcional=True
+                if leer_anul:
+                    estado_arch, norm, total_anul = _leer_tabla_estable_normalizada(
+                        ruta_anul,
+                        ("FTI_AUTOINCREMENT", "FTI_TIPO", "FTI_DOCUMENTO", "FTI_FECHAEMISION"),
+                        normalizar_anulacion,
+                        lambda r: (r["id_operacion"], r["tipo"]),
+                        "dbisam_anulacion",
+                        inc_anul,
+                        opcional=True,
                     )
-                    if leer_anul
-                    else ("ok", [])
-                )
+                else:
+                    estado_arch, norm, total_anul = "ok", [], 0
                 if estado_arch == "no_disponible":
                     conj = ResultadoConjunto("anulaciones", "no_disponible", mensaje="Archivo ausente")
                 else:
-                    norm = []
-                    for f in crudas:
-                        r, incs = normalizar_anulacion(f)
-                        inc_anul.extend(incs)
-                        if r is not None:
-                            norm.append(r)
-                    norm = _deduplicar(norm, lambda r: (r["id_operacion"], r["tipo"]), "dbisam_anulacion", inc_anul)
                     estable = estado_arch == "ok"
                     escritas = 0
                     if not dry_run:
@@ -1231,7 +1343,7 @@ def sincronizar(
                     conj = ResultadoConjunto(
                         "anulaciones",
                         "ok" if estable else "parcial",
-                        len(crudas),
+                        total_anul,
                         escritas,
                         len(inc_anul),
                         int((time.monotonic() - t0) * 1000),
@@ -1273,46 +1385,42 @@ def sincronizar(
                 leer_prod = not _fuente_sin_cambios(ruta_prod, "Sinventario.dat", marcas_cat)
                 leer_dep = not _fuente_sin_cambios(ruta_dep, "Sdepositos.dat", marcas_cat)
 
-                est_c, cr_c = (
-                    _leer_tabla_estable(ruta_cat, ("FD_CODIGO", "FD_DESCRIPCION", "FD_STATUS"))
-                    if leer_cat
-                    else ("ok", [])
-                )
-                est_p, cr_p = (
-                    _leer_tabla_estable(ruta_prod, ("FI_CODIGO", "FI_DESCRIPCION", "FI_CATEGORIA", "FI_MARCA", "FI_STATUS"))
-                    if leer_prod
-                    else ("ok", [])
-                )
-                est_d, cr_d = (
-                    _leer_tabla_estable(ruta_dep, ("FDP_CODIGO", "FDP_DESCRIPCION", "FDP_STATUS"))
-                    if leer_dep
-                    else ("ok", [])
-                )
+                if leer_cat:
+                    est_c, cats, total_c = _leer_tabla_estable_normalizada(
+                        ruta_cat,
+                        ("FD_CODIGO", "FD_DESCRIPCION", "FD_STATUS"),
+                        normalizar_categoria,
+                        lambda r: r["codigo"],
+                        "dbisam_categoria",
+                        inc_cat,
+                    )
+                else:
+                    est_c, cats, total_c = "ok", [], 0
+                if leer_prod:
+                    est_p, prods, total_p = _leer_tabla_estable_normalizada(
+                        ruta_prod,
+                        ("FI_CODIGO", "FI_DESCRIPCION", "FI_CATEGORIA", "FI_MARCA", "FI_STATUS"),
+                        normalizar_producto,
+                        lambda r: r["codigo"],
+                        "dbisam_producto",
+                        inc_cat,
+                    )
+                else:
+                    est_p, prods, total_p = "ok", [], 0
+                if leer_dep:
+                    est_d, deps, total_d = _leer_tabla_estable_normalizada(
+                        ruta_dep,
+                        ("FDP_CODIGO", "FDP_DESCRIPCION", "FDP_STATUS"),
+                        normalizar_deposito,
+                        lambda r: r["codigo"],
+                        "dbisam_deposito",
+                        inc_cat,
+                    )
+                else:
+                    est_d, deps, total_d = "ok", [], 0
 
-                cats = []
-                for f in cr_c:
-                    r, incs = normalizar_categoria(f)
-                    inc_cat.extend(incs)
-                    if r is not None:
-                        cats.append(r)
-                cats = _deduplicar(cats, lambda r: r["codigo"], "dbisam_categoria", inc_cat)
-
-                prods = []
-                for f in cr_p:
-                    r, incs = normalizar_producto(f)
-                    inc_cat.extend(incs)
-                    if r is not None:
-                        prods.append(r)
-                prods = _deduplicar(prods, lambda r: r["codigo"], "dbisam_producto", inc_cat)
-                codigos_catalogo_leidos = {p["codigo"] for p in prods}
-
-                deps = []
-                for f in cr_d:
-                    r, incs = normalizar_deposito(f)
-                    inc_cat.extend(incs)
-                    if r is not None:
-                        deps.append(r)
-                deps = _deduplicar(deps, lambda r: r["codigo"], "dbisam_deposito", inc_cat)
+                if leer_prod:
+                    codigos_catalogo_leidos = {p["codigo"] for p in prods}
 
                 estable = est_c == "ok" and est_p == "ok" and est_d == "ok"
                 escritas = 0
@@ -1326,7 +1434,7 @@ def sincronizar(
                 conj = ResultadoConjunto(
                     "catalogo",
                     "ok" if estable else "parcial",
-                    (len(cr_c) + len(cr_p) + len(cr_d)) if (leer_cat or leer_prod or leer_dep) else 0,
+                    (total_c + total_p + total_d) if (leer_cat or leer_prod or leer_dep) else 0,
                     escritas,
                     len(inc_cat),
                     int((time.monotonic() - t0) * 1000),
@@ -1367,21 +1475,17 @@ def sincronizar(
                 with con.cursor() as cur:
                     marcas_ex = _obtener_marcas_fuente(cur, "existencias")
                 leer_ex = not _fuente_sin_cambios(ruta_ex, "SinvDep.dat", marcas_ex)
-                est_ex, cr_ex = (
-                    _leer_tabla_estable(
+                if leer_ex:
+                    est_ex, exs, total_ex = _leer_tabla_estable_normalizada(
                         ruta_ex,
                         ("FT_CODIGOPRODUCTO", "FT_CODIGODEPOSITO", "FT_LOTE", "FT_EXISTENCIA", "FT_TIPO", "FT_STATUS", "FT_VISIBLE"),
+                        normalizar_existencia,
+                        lambda r: (r["codigo"], r["deposito"], r["lote"]),
+                        "dbisam_existencia",
+                        inc_ex,
                     )
-                    if leer_ex
-                    else ("ok", [])
-                )
-                exs = []
-                for f in cr_ex:
-                    r, incs = normalizar_existencia(f)
-                    inc_ex.extend(incs)
-                    if r is not None:
-                        exs.append(r)
-                exs = _deduplicar(exs, lambda r: (r["codigo"], r["deposito"], r["lote"]), "dbisam_existencia", inc_ex)
+                else:
+                    est_ex, exs, total_ex = "ok", [], 0
                 estable = est_ex == "ok"
                 escritas = 0
                 if not dry_run:
@@ -1391,7 +1495,7 @@ def sincronizar(
                 conj = ResultadoConjunto(
                     "existencias",
                     "ok" if estable else "parcial",
-                    len(cr_ex) if leer_ex else 0,
+                    total_ex if leer_ex else 0,
                     escritas,
                     len(inc_ex),
                     int((time.monotonic() - t0) * 1000),
@@ -1427,8 +1531,8 @@ def sincronizar(
                 with con.cursor() as cur:
                     marcas_pr = _obtener_marcas_fuente(cur, "precios")
                 leer_pr = not _fuente_sin_cambios(ruta_pr, "a2InvCostosPrecios.dat", marcas_pr)
-                est_pr, cr_pr = (
-                    _leer_tabla_estable(
+                if leer_pr:
+                    est_pr, prs, total_pr = _leer_tabla_estable_normalizada(
                         ruta_pr,
                         (
                             "FIC_CODEITEM",
@@ -1440,11 +1544,14 @@ def sincronizar(
                             "FIC_IMP01EXENTO",
                             "FIC_IMP01MONTO",
                         ),
+                        normalizar_precio,
+                        lambda r: r["codigo"],
+                        "dbisam_precio",
+                        inc_pr,
                         opcional=True,
                     )
-                    if leer_pr
-                    else ("ok", [])
-                )
+                else:
+                    est_pr, prs, total_pr = "ok", [], 0
                 if est_pr == "no_disponible":
                     conj = ResultadoConjunto("precios", "no_disponible", mensaje="Archivo ausente")
                     if not dry_run:
@@ -1452,13 +1559,6 @@ def sincronizar(
                             _guardar_estado_conjunto(cur, conj, modo=modo, reconciliado=False, avanzar_marca=False)
                         con.commit()
                 else:
-                    prs = []
-                    for f in cr_pr:
-                        r, incs = normalizar_precio(f)
-                        inc_pr.extend(incs)
-                        if r is not None:
-                            prs.append(r)
-                    prs = _deduplicar(prs, lambda r: r["codigo"], "dbisam_precio", inc_pr)
                     estable = est_pr == "ok"
                     escritas = 0
                     if not dry_run:
@@ -1468,7 +1568,7 @@ def sincronizar(
                     conj = ResultadoConjunto(
                         "precios",
                         "ok" if estable else "parcial",
-                        len(cr_pr) if leer_pr else 0,
+                        total_pr if leer_pr else 0,
                         escritas,
                         len(inc_pr),
                         int((time.monotonic() - t0) * 1000),
@@ -1506,22 +1606,30 @@ def sincronizar(
                     marcas_pv = _obtener_marcas_fuente(cur, "proveedores")
                 leer_pv = not _fuente_sin_cambios(ruta_pv, "Sproveedor.dat", marcas_pv)
                 leer_pp = not _fuente_sin_cambios(ruta_pp, "Sprovinvent.dat", marcas_pv)
-                est_pv, cr_pv = (
-                    _leer_tabla_estable(
+                if leer_pv:
+                    est_pv, provs, total_pv = _leer_tabla_estable_normalizada(
                         ruta_pv,
                         ("FP_CODIGO", "FP_DESCRIPCION", "FP_TELEFONO", "FP_EMAIL", "FP_CONTACTO", "FP_RIF", "FP_STATUS"),
+                        normalizar_proveedor,
+                        lambda r: r["codigo"],
+                        "dbisam_proveedor",
+                        inc_pv,
                         opcional=True,
                     )
-                    if leer_pv
-                    else ("ok", [])
-                )
-                est_pp, cr_pp = (
-                    _leer_tabla_estable(
-                        ruta_pp, ("FTP_CODEPRODUCTO", "FTP_CODPROVEEDOR"), opcional=True
+                else:
+                    est_pv, provs, total_pv = "ok", [], 0
+                if leer_pp:
+                    est_pp, rels, total_pp = _leer_tabla_estable_normalizada(
+                        ruta_pp,
+                        ("FTP_CODEPRODUCTO", "FTP_CODPROVEEDOR"),
+                        normalizar_producto_proveedor,
+                        lambda r: (r["codigo_producto"], r["codigo_proveedor"]),
+                        "dbisam_producto_proveedor",
+                        inc_pv,
+                        opcional=True,
                     )
-                    if leer_pp
-                    else ("ok", [])
-                )
+                else:
+                    est_pp, rels, total_pp = "ok", [], 0
                 if est_pv == "no_disponible" or est_pp == "no_disponible":
                     conj = ResultadoConjunto("proveedores", "no_disponible", mensaje="Archivo ausente")
                     if not dry_run:
@@ -1529,24 +1637,6 @@ def sincronizar(
                             _guardar_estado_conjunto(cur, conj, modo=modo, reconciliado=False, avanzar_marca=False)
                         con.commit()
                 else:
-                    provs = []
-                    for f in cr_pv:
-                        r, incs = normalizar_proveedor(f)
-                        inc_pv.extend(incs)
-                        if r is not None:
-                            provs.append(r)
-                    provs = _deduplicar(provs, lambda r: r["codigo"], "dbisam_proveedor", inc_pv)
-
-                    rels = []
-                    for f in cr_pp:
-                        r, incs = normalizar_producto_proveedor(f)
-                        inc_pv.extend(incs)
-                        if r is not None:
-                            rels.append(r)
-                    rels = _deduplicar(
-                        rels, lambda r: (r["codigo_producto"], r["codigo_proveedor"]), "dbisam_producto_proveedor", inc_pv
-                    )
-
                     estable = est_pv == "ok" and est_pp == "ok"
                     escritas = 0
                     if not dry_run:
@@ -1562,7 +1652,7 @@ def sincronizar(
                     conj = ResultadoConjunto(
                         "proveedores",
                         "ok" if estable else "parcial",
-                        (len(cr_pv) + len(cr_pp)) if (leer_pv or leer_pp) else 0,
+                        (total_pv + total_pp) if (leer_pv or leer_pp) else 0,
                         escritas,
                         len(inc_pv),
                         int((time.monotonic() - t0) * 1000),
@@ -1602,13 +1692,18 @@ def sincronizar(
                 with con.cursor() as cur:
                     marcas_ts = _obtener_marcas_fuente(cur, "tasas")
                 leer_ts = not _fuente_sin_cambios(ruta_ts, "Smoneda.dat", marcas_ts)
-                est_ts, cr_ts = (
-                    _leer_tabla_estable(
-                        ruta_ts, ("FM_CODE", "FM_DESCRIPCION", "FM_FACTOR", "FM_STATUS"), opcional=True
+                if leer_ts:
+                    est_ts, tasas, total_ts = _leer_tabla_estable_normalizada(
+                        ruta_ts,
+                        ("FM_CODE", "FM_DESCRIPCION", "FM_FACTOR", "FM_STATUS"),
+                        normalizar_tasa,
+                        lambda r: r["codigo"],
+                        "dbisam_tasa",
+                        inc_ts,
+                        opcional=True,
                     )
-                    if leer_ts
-                    else ("ok", [])
-                )
+                else:
+                    est_ts, tasas, total_ts = "ok", [], 0
                 if est_ts == "no_disponible":
                     conj = ResultadoConjunto("tasas", "no_disponible", mensaje="Archivo ausente")
                     if not dry_run:
@@ -1616,13 +1711,6 @@ def sincronizar(
                             _guardar_estado_conjunto(cur, conj, modo=modo, reconciliado=False, avanzar_marca=False)
                         con.commit()
                 else:
-                    tasas = []
-                    for f in cr_ts:
-                        r, incs = normalizar_tasa(f)
-                        inc_ts.extend(incs)
-                        if r is not None:
-                            tasas.append(r)
-                    tasas = _deduplicar(tasas, lambda r: r["codigo"], "dbisam_tasa", inc_ts)
                     estable = est_ts == "ok"
                     escritas = 0
                     if not dry_run:
@@ -1632,7 +1720,7 @@ def sincronizar(
                     conj = ResultadoConjunto(
                         "tasas",
                         "ok" if estable else "parcial",
-                        len(cr_ts) if leer_ts else 0,
+                        total_ts if leer_ts else 0,
                         escritas,
                         len(inc_ts),
                         int((time.monotonic() - t0) * 1000),
@@ -1683,21 +1771,10 @@ def sincronizar(
                     ruta_usuarios, "Susuarios.dat", marcas_vn
                 )
 
-                es_reconciliacion = modo == "reconciliacion"
-                if modo in {"auto", "ventas"} and not destino_vacio and marca_actual is not None:
-                    if requiere_reconciliacion(
-                        ultima_rec,
-                        _ahora_utc(),
-                        settings.dbisam_sync_reconciliacion_horas,
-                    ):
-                        es_reconciliacion = True
-
-                es_completa = (
-                    es_reconciliacion
-                    or modo == "completa"
-                    or destino_vacio
-                    or marca_actual is None
-                    or usuarios_cambiaron
+                reconciliacion_vencida = requiere_reconciliacion(
+                    ultima_rec,
+                    _ahora_utc(),
+                    settings.dbisam_sync_reconciliacion_horas,
                 )
                 cabeceras_cambiaron = not _fuente_sin_cambios(
                     ruta_cab, "SOperacionInv.dat", marcas_vn
@@ -1705,37 +1782,45 @@ def sincronizar(
                 lineas_venta_cambiaron = not _fuente_sin_cambios(
                     ruta_lin, "SDetalleVenta.dat", marcas_vn
                 )
-                leer_comp = (
-                    es_completa
-                    or cabeceras_cambiaron
-                    or _fuente_cambio(
-                        ruta_comp, "SDetalleCompra.dat", marcas_vn
-                    )
+                compras_cambiaron = _fuente_cambio(
+                    ruta_comp, "SDetalleCompra.dat", marcas_vn
                 )
-                leer_ventas = (
-                    es_completa
-                    or cabeceras_cambiaron
-                    or lineas_venta_cambiaron
-                    or leer_comp
+                plan = _planificar_lectura_ventas(
+                    modo=modo,
+                    destino_vacio=destino_vacio,
+                    marca_actual=marca_actual,
+                    reconciliacion_vencida=reconciliacion_vencida,
+                    usuarios_cambiaron=usuarios_cambiaron,
+                    cabeceras_cambiaron=cabeceras_cambiaron,
+                    lineas_venta_cambiaron=lineas_venta_cambiaron,
+                    compras_cambiaron=compras_cambiaron,
                 )
+                es_reconciliacion = plan["es_reconciliacion"]
+                es_completa = plan["es_completa"]
+                procesar_ventas = plan["procesar_ventas"]
+                procesar_compras = plan["procesar_compras"]
+                leer_cabeceras = plan["leer_cabeceras"]
+                leer_lineas_venta = plan["leer_lineas_venta"]
+                leer_compras = plan["leer_compras"]
+                leer_usuarios = plan["leer_usuarios"]
 
-                if leer_ventas:
-                    campos_detalle = (
-                        "FDI_AUTOINCREMENT",
-                        "FDI_OPERACION_AUTOINCREMENT",
-                        "FDI_LINEA",
-                        "FDI_DOCUMENTO",
-                        "FDI_TIPOOPERACION",
-                        "FDI_STATUS",
-                        "FDI_VISIBLE",
-                        "FDI_CODIGO",
-                        "FDI_CANTIDAD",
-                        "FDI_FECHAOPERACION",
-                        "FDI_PRECIOCONDESCUENTO",
-                        "FDI_PRECIOSINDESCUENTO",
-                        "FDI_COSTOACTUALEXT",
-                    )
-                    est_cab, cr_cab = _leer_tabla_estable(
+                campos_detalle = (
+                    "FDI_AUTOINCREMENT",
+                    "FDI_OPERACION_AUTOINCREMENT",
+                    "FDI_LINEA",
+                    "FDI_DOCUMENTO",
+                    "FDI_TIPOOPERACION",
+                    "FDI_STATUS",
+                    "FDI_VISIBLE",
+                    "FDI_CODIGO",
+                    "FDI_CANTIDAD",
+                    "FDI_FECHAOPERACION",
+                    "FDI_PRECIOCONDESCUENTO",
+                    "FDI_PRECIOSINDESCUENTO",
+                    "FDI_COSTOACTUALEXT",
+                )
+                if leer_cabeceras:
+                    est_cab, cabs_norm, total_cab = _leer_tabla_estable_normalizada(
                         ruta_cab,
                         (
                             "FTI_AUTOINCREMENT",
@@ -1752,94 +1837,94 @@ def sincronizar(
                             "FTI_PERSONACONTACTO",
                             "FTI_USER",
                         ),
+                        normalizar_venta_cabecera,
+                        lambda r: (r["id_operacion"], r["tipo"]),
+                        "dbisam_venta",
+                        inc_vn,
+                        recolectar_incidencias=procesar_ventas,
                     )
-                    est_lin, cr_lin = _leer_tabla_estable(ruta_lin, campos_detalle)
-                    est_comp, cr_comp = (
-                        _leer_tabla_estable(
-                            ruta_comp,
-                            (*campos_detalle, "FDI_CLIENTEPROVEEDOR"),
-                            opcional=True,
-                        )
-                        if leer_comp
-                        else ("ok", [])
+                else:
+                    est_cab, cabs_norm, total_cab = "ok", [], 0
+
+                if leer_lineas_venta:
+                    est_lin, lins_norm, total_lin = _leer_tabla_estable_normalizada(
+                        ruta_lin,
+                        campos_detalle,
+                        normalizar_venta_linea,
+                        lambda r: r["id_linea"],
+                        "dbisam_venta_linea",
+                        inc_vn,
                     )
+                else:
+                    est_lin, lins_norm, total_lin = "ok", [], 0
+
+                if leer_compras:
+                    est_comp, comp_norm, total_comp = _leer_tabla_estable_normalizada(
+                        ruta_comp,
+                        (*campos_detalle, "FDI_CLIENTEPROVEEDOR"),
+                        lambda f: normalizar_venta_linea(f, tabla="dbisam_compra_linea"),
+                        lambda r: r["id_linea"],
+                        "dbisam_compra_linea",
+                        inc_vn,
+                        opcional=True,
+                    )
+                else:
+                    est_comp, comp_norm, total_comp = "ok", [], 0
+
+                if leer_usuarios:
                     est_usuarios, cr_usuarios = _leer_tabla_estable(
                         ruta_usuarios, ("Code", "Nombre")
                     )
+                    total_usuarios = len(cr_usuarios)
                 else:
-                    est_cab, cr_cab = "ok", []
-                    est_lin, cr_lin = "ok", []
-                    est_comp, cr_comp = "ok", []
                     est_usuarios, cr_usuarios = "ok", []
-
-                cabs_norm: list[dict[str, Any]] = []
-                for f in cr_cab:
-                    r, incs = normalizar_venta_cabecera(f)
-                    inc_vn.extend(incs)
-                    if r is not None:
-                        cabs_norm.append(r)
-                cabs_norm = _deduplicar(cabs_norm, lambda r: (r["id_operacion"], r["tipo"]), "dbisam_venta", inc_vn)
+                    total_usuarios = 0
 
                 usuarios_por_id: dict[int, str] = {}
-                for fila_usuario in cr_usuarios:
-                    valor_id_usuario = fila_usuario.get("Code")
-                    id_usuario = (
-                        valor_id_usuario
-                        if isinstance(valor_id_usuario, int)
-                        and not isinstance(valor_id_usuario, bool)
-                        else None
-                    )
-                    nombre_usuario = str(fila_usuario.get("Nombre") or "").strip()
-                    if id_usuario is None or not nombre_usuario:
-                        inc_vn.append(
-                            {
-                                "tabla": "dbisam_venta",
-                                "clave": None,
-                                "motivo": "usuario_origen_invalido",
-                                "datos": {},
-                            }
+                if procesar_ventas:
+                    for fila_usuario in cr_usuarios:
+                        valor_id_usuario = fila_usuario.get("Code")
+                        id_usuario = (
+                            valor_id_usuario
+                            if isinstance(valor_id_usuario, int)
+                            and not isinstance(valor_id_usuario, bool)
+                            else None
                         )
-                        continue
-                    if id_usuario in usuarios_por_id:
-                        inc_vn.append(
-                            {
-                                "tabla": "dbisam_venta",
-                                "clave": str(id_usuario),
-                                "motivo": "usuario_origen_duplicado",
-                                "datos": {},
-                            }
-                        )
-                        continue
-                    usuarios_por_id[id_usuario] = nombre_usuario
+                        nombre_usuario = str(fila_usuario.get("Nombre") or "").strip()
+                        if id_usuario is None or not nombre_usuario:
+                            inc_vn.append(
+                                {
+                                    "tabla": "dbisam_venta",
+                                    "clave": None,
+                                    "motivo": "usuario_origen_invalido",
+                                    "datos": {},
+                                }
+                            )
+                            continue
+                        if id_usuario in usuarios_por_id:
+                            inc_vn.append(
+                                {
+                                    "tabla": "dbisam_venta",
+                                    "clave": str(id_usuario),
+                                    "motivo": "usuario_origen_duplicado",
+                                    "datos": {},
+                                }
+                            )
+                            continue
+                        usuarios_por_id[id_usuario] = nombre_usuario
 
-                for cabecera in cabs_norm:
-                    id_usuario = cabecera.pop("id_usuario", None)
-                    cabecera["usuario"] = usuarios_por_id.get(id_usuario, "")
-                    if id_usuario is not None and not cabecera["usuario"]:
-                        inc_vn.append(
-                            {
-                                "tabla": "dbisam_venta",
-                                "clave": f"{cabecera['id_operacion']}:{cabecera['tipo']}",
-                                "motivo": "usuario_sin_mapeo",
-                                "datos": {},
-                            }
-                        )
-
-                lins_norm: list[dict[str, Any]] = []
-                for f in cr_lin:
-                    r, incs = normalizar_venta_linea(f)
-                    inc_vn.extend(incs)
-                    if r is not None:
-                        lins_norm.append(r)
-                lins_norm = _deduplicar(lins_norm, lambda r: r["id_linea"], "dbisam_venta_linea", inc_vn)
-
-                comp_norm: list[dict[str, Any]] = []
-                for f in cr_comp:
-                    r, incs = normalizar_venta_linea(f, tabla="dbisam_compra_linea")
-                    inc_vn.extend(incs)
-                    if r is not None:
-                        comp_norm.append(r)
-                comp_norm = _deduplicar(comp_norm, lambda r: r["id_linea"], "dbisam_compra_linea", inc_vn)
+                    for cabecera in cabs_norm:
+                        id_usuario = cabecera.pop("id_usuario", None)
+                        cabecera["usuario"] = usuarios_por_id.get(id_usuario, "")
+                        if id_usuario is not None and not cabecera["usuario"]:
+                            inc_vn.append(
+                                {
+                                    "tabla": "dbisam_venta",
+                                    "clave": f"{cabecera['id_operacion']}:{cabecera['tipo']}",
+                                    "motivo": "usuario_sin_mapeo",
+                                    "datos": {},
+                                }
+                            )
 
                 lectura_estable = (
                     est_cab == "ok"
@@ -1849,8 +1934,9 @@ def sincronizar(
                 )
 
                 if es_completa and desde is None and hasta is None:
-                    cabs_sel, lins_sel = cabs_norm, lins_norm
-                    comp_sel = comp_norm
+                    cabs_sel = cabs_norm if procesar_ventas else []
+                    lins_sel = lins_norm if procesar_ventas else []
+                    comp_sel = comp_norm if procesar_compras else []
                 else:
                     win_desde, win_hasta = calcular_ventana(
                         marca_actual,
@@ -1863,12 +1949,18 @@ def sincronizar(
                         win_desde = max(win_desde, d_ts) if win_desde is not None else d_ts
                     if hasta is not None:
                         win_hasta = dt.datetime.combine(hasta, dt.time.max)
-                    cabs_sel, lins_sel = seleccionar_operaciones_ventana(
-                        cabs_norm, lins_norm, win_desde, win_hasta
-                    )
-                    _, comp_sel = seleccionar_operaciones_ventana(
-                        cabs_norm, comp_norm, win_desde, win_hasta
-                    )
+                    if procesar_ventas:
+                        cabs_sel, lins_sel = seleccionar_operaciones_ventana(
+                            cabs_norm, lins_norm, win_desde, win_hasta
+                        )
+                    else:
+                        cabs_sel, lins_sel = [], []
+                    if procesar_compras:
+                        _, comp_sel = seleccionar_operaciones_ventana(
+                            cabs_norm, comp_norm, win_desde, win_hasta
+                        )
+                    else:
+                        comp_sel = []
 
                 # Incidencias cruzadas sobre el subconjunto seleccionado
                 cabs_por_id = {(c["id_operacion"], c["tipo"]): c for c in cabs_norm}
@@ -1902,20 +1994,25 @@ def sincronizar(
                             }
                         )
 
-                nueva_marca = calcular_marca_agua(cabs_norm, lins_norm)
+                nueva_marca = (
+                    calcular_marca_agua(cabs_norm, lins_norm)
+                    if procesar_ventas
+                    else None
+                )
                 marcar_ausencias = es_reconciliacion and lectura_estable and desde is None and hasta is None
                 escritas = 0
                 if not dry_run:
                     with con.cursor() as cur:
-                        escritas = _upsert_ventas(
-                            cur,
-                            cabs_sel,
-                            lins_sel,
-                            reconciliar=marcar_ausencias,
-                            page_size=page_size,
-                            incidencias=inc_vn,
-                        )
-                        if est_comp == "ok":
+                        if procesar_ventas:
+                            escritas = _upsert_ventas(
+                                cur,
+                                cabs_sel,
+                                lins_sel,
+                                reconciliar=marcar_ausencias,
+                                page_size=page_size,
+                                incidencias=inc_vn,
+                            )
+                        if procesar_compras and est_comp == "ok":
                             escritas += _upsert_operacion_lineas(
                                 cur,
                                 "dbisam_compra_linea",
@@ -1928,7 +2025,7 @@ def sincronizar(
                 conj = ResultadoConjunto(
                     "ventas",
                     "ok" if lectura_estable else "parcial",
-                    len(cr_cab) + len(cr_lin) + len(cr_comp) + len(cr_usuarios),
+                    total_cab + total_lin + total_comp + total_usuarios,
                     escritas,
                     len(inc_vn),
                     int((time.monotonic() - t0) * 1000),
@@ -1936,12 +2033,14 @@ def sincronizar(
                 if not dry_run:
                     with con.cursor() as cur:
                         marcas_actualizadas = dict(marcas_vn)
-                        if leer_ventas and lectura_estable:
+                        if lectura_estable:
                             for ruta, clave, leida in (
-                                (ruta_cab, "SOperacionInv.dat", True),
-                                (ruta_lin, "SDetalleVenta.dat", True),
-                                (ruta_comp, "SDetalleCompra.dat", leer_comp),
-                                (ruta_usuarios, "Susuarios.dat", True),
+                                # Las cabeceras también se marcan cuando solo se
+                                # leyeron como contexto para la ventana de compras.
+                                (ruta_cab, "SOperacionInv.dat", leer_cabeceras),
+                                (ruta_lin, "SDetalleVenta.dat", leer_lineas_venta),
+                                (ruta_comp, "SDetalleCompra.dat", leer_compras),
+                                (ruta_usuarios, "Susuarios.dat", leer_usuarios),
                             ):
                                 if leida:
                                     marca = _marca_fuente(ruta)

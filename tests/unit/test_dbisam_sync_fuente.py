@@ -1,5 +1,7 @@
 """Comprobacion previa de la fuente DBISAM en solo lectura."""
 
+from pathlib import Path
+
 import pytest
 
 from app.config import Settings
@@ -25,6 +27,34 @@ def test_comprobar_fuente_rechaza_ruta_ausente(tmp_path):
 
     assert disponible is False
     assert "no esta disponible" in mensaje
+
+
+def test_comprobar_fuente_solo_abre_archivos_en_lectura(tmp_path, monkeypatch):
+    archivos = [
+        tmp_path / "SOperacionInv.dat",
+        tmp_path / "SDetalleVenta.dat",
+        tmp_path / "Sinventario.dat",
+    ]
+    anulaciones = tmp_path / "Anulaciones"
+    anulaciones.mkdir()
+    archivos.append(anulaciones / "SOperacionInv.dat")
+    for archivo in archivos:
+        archivo.write_bytes(b"DBISAM" + b"\x00" * 600)
+    contenido_antes = {archivo: archivo.read_bytes() for archivo in archivos}
+    modos = []
+    abrir_original = Path.open
+
+    def abrir_espia(self, mode="r", *args, **kwargs):
+        modos.append(mode)
+        return abrir_original(self, mode, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", abrir_espia)
+
+    disponible, _ = sync.comprobar_fuente(tmp_path)
+
+    assert disponible is True
+    assert modos == ["rb"] * len(archivos)
+    assert all(archivo.read_bytes() == contenido_antes[archivo] for archivo in archivos)
 
 
 def test_detecta_cambio_de_archivo_opcional_sin_releer_archivo_igual(tmp_path):

@@ -4,14 +4,16 @@ from __future__ import annotations
 
 import datetime as dt
 import math
+import os
 import struct
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any, Iterator, Sequence
 
 _CABECERA_TAMANO = 0x200
 _CAMPO_TAMANO = 768
 _TAMANO_CABECERA_FILA = 26
+_BLOQUE_LECTURA = 1024 * 1024
 _TAMANO_TIPOS = {
     2: 4,
     4: 1,
@@ -113,77 +115,130 @@ def _decodificar_valor(
     raise FormatoDBISAMInvalido(f"Tipo DBISAM no compatible: {campo.tipo}")
 
 
-def leer_tabla_dbisam(ruta: Path, campos_solicitados: Sequence[str]) -> list[dict[str, Any]]:
-    """Lee campos escalares concretos de una tabla DBISAM sin escribirla."""
-    if not campos_solicitados or len(set(campos_solicitados)) != len(campos_solicitados):
-        raise ValueError("Indique una lista no vacía de campos únicos")
-
+def _abrir_tabla_dbisam(
+    ruta: Path,
+    campos_solicitados: Sequence[str],
+) -> tuple[Any, dict[str, _Campo], int, int, int]:
+    """Abre el archivo en modo lectura y valida la cabecera sin leer todo el contenido."""
     try:
-        datos = ruta.read_bytes()
+        archivo = ruta.open("rb")
     except OSError as exc:
         raise OSError(f"No se pudo leer la tabla DBISAM: {ruta}") from exc
 
-    if len(datos) < _CABECERA_TAMANO:
-        raise FormatoDBISAMInvalido("El archivo es menor que la cabecera DBISAM")
+    try:
+        cabecera = archivo.read(_CABECERA_TAMANO)
+        if len(cabecera) < _CABECERA_TAMANO:
+            raise FormatoDBISAMInvalido("El archivo es menor que la cabecera DBISAM")
 
-    filas_activas = struct.unpack_from("<I", datos, 0x29)[0]
-    tamano_fila = struct.unpack_from("<H", datos, 0x2D)[0]
-    total_campos = struct.unpack_from("<H", datos, 0x2F)[0]
-    inicio_datos = _CABECERA_TAMANO + total_campos * _CAMPO_TAMANO
-    if tamano_fila < _TAMANO_CABECERA_FILA or inicio_datos > len(datos):
-        raise FormatoDBISAMInvalido("La cabecera DBISAM contiene tamaños inválidos")
+        filas_activas = struct.unpack_from("<I", cabecera, 0x29)[0]
+        tamano_fila = struct.unpack_from("<H", cabecera, 0x2D)[0]
+        total_campos = struct.unpack_from("<H", cabecera, 0x2F)[0]
+        inicio_datos = _CABECERA_TAMANO + total_campos * _CAMPO_TAMANO
+        tamano_archivo = os.fstat(archivo.fileno()).st_size
+        if tamano_fila < _TAMANO_CABECERA_FILA or inicio_datos > tamano_archivo:
+            raise FormatoDBISAMInvalido("La cabecera DBISAM contiene tamaños inválidos")
 
-    area_filas = len(datos) - inicio_datos
-    filas_calculadas = filas_activas * tamano_fila
-    filas_borradas, resto = divmod(area_filas - filas_calculadas, tamano_fila)
-    if filas_borradas < 0 or resto:
-        raise FormatoDBISAMInvalido(
-            "El tamaño de archivo no coincide con el conteo de filas DBISAM"
-        )
-
-    campos: dict[str, _Campo] = {}
-    encontrados: set[str] = set()
-    for indice in range(total_campos):
-        inicio = _CABECERA_TAMANO + indice * _CAMPO_TAMANO
-        indice_campo = struct.unpack_from("<H", datos, inicio)[0]
-        longitud_nombre = datos[inicio + 2]
-        if indice_campo != indice + 1 or longitud_nombre > 162:
-            raise FormatoDBISAMInvalido("Definición de campo DBISAM inválida")
-
-        nombre = _decodificar_nombre(
-            datos[inicio + 3 : inicio + 3 + longitud_nombre]
-        )
-        if nombre not in campos_solicitados:
-            continue
-
-        tipo = struct.unpack_from("<H", datos, inicio + 0xA4)[0]
-        longitud = struct.unpack_from("<H", datos, inicio + 0xA6)[0]
-        desplazamiento = struct.unpack_from("<H", datos, inicio + 0xAC)[0] + 1
-        tamano = _tamano_campo(tipo, longitud)
-        if desplazamiento < 1 or desplazamiento + tamano > tamano_fila:
+        area_filas = tamano_archivo - inicio_datos
+        filas_calculadas = filas_activas * tamano_fila
+        filas_borradas, resto = divmod(area_filas - filas_calculadas, tamano_fila)
+        if filas_borradas < 0 or resto:
             raise FormatoDBISAMInvalido(
-                f"El campo {nombre} excede el tamaño de fila"
+                "El tamaño de archivo no coincide con el conteo de filas DBISAM"
             )
-        campos[nombre] = _Campo(tipo, desplazamiento, tamano)
-        encontrados.add(nombre)
 
-    faltantes = set(campos_solicitados) - encontrados
-    if faltantes:
-        raise FormatoDBISAMInvalido(
-            f"No se encontraron campos solicitados: {', '.join(sorted(faltantes))}"
-        )
+        definiciones = b""
+        if total_campos:
+            definiciones = archivo.read(total_campos * _CAMPO_TAMANO)
+            if len(definiciones) != total_campos * _CAMPO_TAMANO:
+                raise FormatoDBISAMInvalido(
+                    "El tamaño de archivo no coincide con el conteo de filas DBISAM"
+                )
 
-    resultado = []
-    total_filas = filas_activas + filas_borradas
-    vista_datos = memoryview(datos)
-    for indice in range(total_filas):
-        inicio = inicio_datos + indice * tamano_fila
-        if vista_datos[inicio] != 0:
-            continue
-        resultado.append(
-            {
-                nombre: _decodificar_valor(vista_datos, inicio, nombre, campo)
-                for nombre, campo in campos.items()
-            }
-        )
-    return resultado
+        campos: dict[str, _Campo] = {}
+        encontrados: set[str] = set()
+        for indice in range(total_campos):
+            inicio = indice * _CAMPO_TAMANO
+            indice_campo = struct.unpack_from("<H", definiciones, inicio)[0]
+            longitud_nombre = definiciones[inicio + 2]
+            if indice_campo != indice + 1 or longitud_nombre > 162:
+                raise FormatoDBISAMInvalido("Definición de campo DBISAM inválida")
+
+            nombre = _decodificar_nombre(
+                definiciones[inicio + 3 : inicio + 3 + longitud_nombre]
+            )
+            if nombre not in campos_solicitados:
+                continue
+
+            tipo = struct.unpack_from("<H", definiciones, inicio + 0xA4)[0]
+            longitud = struct.unpack_from("<H", definiciones, inicio + 0xA6)[0]
+            desplazamiento = struct.unpack_from("<H", definiciones, inicio + 0xAC)[0] + 1
+            tamano = _tamano_campo(tipo, longitud)
+            if desplazamiento < 1 or desplazamiento + tamano > tamano_fila:
+                raise FormatoDBISAMInvalido(
+                    f"El campo {nombre} excede el tamaño de fila"
+                )
+            campos[nombre] = _Campo(tipo, desplazamiento, tamano)
+            encontrados.add(nombre)
+
+        faltantes = set(campos_solicitados) - encontrados
+        if faltantes:
+            raise FormatoDBISAMInvalido(
+                f"No se encontraron campos solicitados: {', '.join(sorted(faltantes))}"
+            )
+
+        return archivo, campos, inicio_datos, filas_activas + filas_borradas, tamano_fila
+    except OSError as exc:
+        archivo.close()
+        raise OSError(f"No se pudo leer la tabla DBISAM: {ruta}") from exc
+    except Exception:
+        archivo.close()
+        raise
+
+
+def iterar_tabla_dbisam(
+    ruta: Path,
+    campos_solicitados: Sequence[str],
+) -> Iterator[dict[str, Any]]:
+    """Itera filas DBISAM en bloques, abriendo la fuente solo en modo lectura.
+
+    El archivo se lee por partes alineadas al tamaño de fila, de modo que el
+    sincronizador no necesita cargar archivos completos en memoria.
+    """
+    if not campos_solicitados or len(set(campos_solicitados)) != len(campos_solicitados):
+        raise ValueError("Indique una lista no vacía de campos únicos")
+
+    archivo, campos, inicio_datos, total_filas, tamano_fila = _abrir_tabla_dbisam(
+        ruta, campos_solicitados
+    )
+    with archivo:
+        filas_por_bloque = max(1, _BLOQUE_LECTURA // tamano_fila)
+        restantes = total_filas
+        while restantes > 0:
+            cantidad = min(filas_por_bloque, restantes)
+            try:
+                datos = archivo.read(cantidad * tamano_fila)
+            except OSError as exc:
+                raise OSError(f"No se pudo leer la tabla DBISAM: {ruta}") from exc
+            if len(datos) != cantidad * tamano_fila:
+                raise FormatoDBISAMInvalido(
+                    "El tamaño de archivo no coincide con el conteo de filas DBISAM"
+                )
+
+            vista_datos = memoryview(datos)
+            try:
+                for indice in range(cantidad):
+                    inicio = indice * tamano_fila
+                    if vista_datos[inicio] != 0:
+                        continue
+                    yield {
+                        nombre: _decodificar_valor(vista_datos, inicio, nombre, campo)
+                        for nombre, campo in campos.items()
+                    }
+            finally:
+                vista_datos.release()
+            restantes -= cantidad
+
+
+def leer_tabla_dbisam(ruta: Path, campos_solicitados: Sequence[str]) -> list[dict[str, Any]]:
+    """Lee campos escalares concretos de una tabla DBISAM sin escribirla."""
+    return list(iterar_tabla_dbisam(ruta, campos_solicitados))

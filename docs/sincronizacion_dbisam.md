@@ -17,8 +17,9 @@ cambia la dirección de la sincronización.
 ## Componentes
 
 - `app/services/dbisam_lector.py` decodifica campos de archivos DBISAM `.dat`
-  usando lectura binaria (`Path.read_bytes`). No usa ODBC ni una conexión SQL
-  al motor DBISAM.
+  usando lectura binaria en modo `rb` por bloques alineados al tamaño de fila
+  (`iterar_tabla_dbisam`). No carga el archivo completo en memoria y no usa
+  ODBC ni una conexión SQL al motor DBISAM.
 - `app/services/dbisam_sync.py` detecta cambios, normaliza y valida los
   registros, y escribe el espejo en PostgreSQL.
 - `app/services/dbisam_sync_ventana.py` calcula la ventana de ventas, su marca
@@ -91,7 +92,11 @@ hash del contenido.**
   completos esos archivos y después se aplica la ventana temporal. Las líneas
   de compra se releen cuando cambian ellas, cambian las cabeceras compartidas
   o toca una carga completa; no se vuelven a leer solo porque cambió el archivo
-  de líneas de venta. La reconciliación periódica y una carga inicial también
+  de líneas de venta. Si solo cambian las compras, las cabeceras se leen como
+  contexto de la ventana, pero no se reescriben ventas ni se releen líneas de
+  venta o usuarios. Un cambio solo en `Susuarios.dat` relee las cabeceras y
+  líneas de venta para remapear el usuario, pero no vuelve a leer
+  `SDetalleCompra.dat`. La reconciliación periódica y una carga inicial también
   procesan ventas completas.
 
 Los conjuntos de catálogo, existencias, precios, proveedores, tasas y
@@ -148,9 +153,13 @@ de lectura de `SOperacionInv.dat`, `SDetalleVenta.dat` y
 el sincronizador en un host cercano a la fuente y mantener el montaje de DBISAM
 en solo lectura; PostgreSQL puede seguir siendo remoto. Copiar todos los
 archivos por la red antes de cada corrida no elimina ese costo y nunca se deben
-leer archivos mientras A2 los está modificando. El lector procesa registros
-secuencialmente y en memoria, por lo que la duración también depende del tamaño
-de los archivos y de la CPU disponible.
+leer archivos mientras A2 los está modificando. El lector recorre registros por
+bloques y el sincronizador normaliza y deduplica por streaming, de modo que no
+se mantiene una copia completa del archivo ni de las filas crudas en memoria;
+la memoria restante depende de los registros normalizados (y, en ventas, de la
+selección de la ventana vigente), y la duración sigue dependiendo del tamaño de
+los archivos y de la CPU disponible. Los registros seleccionados se envían por
+lotes a PostgreSQL.
 
 ## Qué escribe y dónde
 
