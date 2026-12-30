@@ -50,6 +50,27 @@ from app.services import chat_analisis_ventas, ventas_precios
             0.0,
             None,
         ),
+        (
+            "dame una lista de productos que se vendieron en diciembre con utilidad 0",
+            "recargo_sobre_costo",
+            "igual",
+            0.0,
+            None,
+        ),
+        (
+            'dame una lista de productos vendidos entre diciembre con "utilidad" 0',
+            "recargo_sobre_costo",
+            "igual",
+            0.0,
+            None,
+        ),
+        (
+            "productos vendidos por debajo de costo",
+            "recargo_sobre_costo",
+            "negativo",
+            None,
+            None,
+        ),
     ),
 )
 def test_detecta_filtros_de_porcentaje_administrativos(
@@ -62,6 +83,19 @@ def test_detecta_filtros_de_porcentaje_administrativos(
     assert consulta.operador == operador
     assert consulta.valor == valor
     assert consulta.valor_maximo == valor_maximo
+
+
+@pytest.mark.parametrize(
+    ("pregunta", "esperado"),
+    (
+        ("productos vendidos con utilidad 0", True),
+        ("productos vendidos con utilidad cero", True),
+        ("ventas con recargo sobre costo 0", False),
+        ("productos vendidos con utilidad 5", False),
+    ),
+)
+def test_identifica_consultas_de_utilidad_cero(pregunta, esperado):
+    assert chat_analisis_ventas.es_consulta_utilidad_cero(pregunta) is esperado
 
 
 def test_rechaza_rango_de_porcentaje_invertido_con_error_explicito():
@@ -90,6 +124,26 @@ def test_reconoce_recargo_sin_mencionar_costo_y_rechaza_signos_conflictivos():
     assert ambiguo.error == (
         "Indica si buscas porcentajes negativos, iguales a cero o positivos."
     )
+
+
+@pytest.mark.parametrize(
+    "pregunta",
+    (
+        "productos vendidos por debajo de costo",
+        "dame una lista de productos que se vendieron en diciembre con utilidad 0",
+        "dame una lista de productos que se vendieron desde el 1 al 9 de diciembre con utilidad 0",
+        "dame una lista de productos que se vendieron desde el 1-29/11/2026 con utilidad 0",
+        "dame una lista de productos que se vendieron entre el 01/12/2026 a 29/12/2026 con utilidad 0",
+        "dame una lista de productos que se vendieron entre el 1/12/2026 a 29/12/2026 con utilidad 0",
+        'dame una lista de productos que se vendieron entre el 1/12/2026 a 29/12/2026 con utilidad" 0"',
+        'dame una lista de productos que se vendieron entre el 1/12/2026 a 29/12/2026 con "utilidad 0"',
+        "dame una lista de productos que se vendieron entre 1/12/2026 a 29/12/2026 con utilidad 0",
+    ),
+)
+def test_consultas_de_utilidad_se_reconocen_como_administrativas(pregunta):
+    from app.services import chat_dbisam
+
+    assert chat_dbisam.es_pregunta_administrativa(pregunta)
 
 
 @pytest.mark.parametrize(

@@ -834,6 +834,96 @@ def test_genera_excel_porcentual_con_campos_historicos_y_filtro_aplicado(
     ]
 
 
+def test_utilidad_cero_genera_el_mismo_excel_administrativo_general(
+    monkeypatch,
+):
+    desde = date(2026, 12, 1)
+    hasta = date(2026, 12, 29)
+    pregunta_utilidad = (
+        "Dame una lista de productos vendidos entre "
+        "01/12/2026 y 29/12/2026 con utilidad 0"
+    )
+    pregunta_general = (
+        "Dame una lista de productos vendidos entre "
+        "01/12/2026 y 29/12/2026"
+    )
+    lineas = [
+        {
+            "fecha_venta": desde,
+            "documento": "F-31",
+            "codigo": "A-1",
+            "nombre": "Martillo sin margen",
+            "cantidad_vendida": 2.0,
+            "cantidad_actual": 7.0,
+            "precio_venta": 100.0,
+            "precio_final": 80.0,
+            "precio_unidad_bcv_dbisam": 90.0,
+            "precio_base": 75.0,
+            "porcentaje_descuento": 0.2,
+        },
+        {
+            "fecha_venta": hasta,
+            "documento": "F-32",
+            "codigo": "B-2",
+            "nombre": "Taladro con margen",
+            "cantidad_vendida": 3.0,
+            "cantidad_actual": 2.0,
+            "precio_venta": 200.0,
+            "precio_final": 180.0,
+            "precio_unidad_bcv_dbisam": 190.0,
+            "precio_base": 150.0,
+            "porcentaje_descuento": 0.1,
+        },
+    ]
+    _parchear_tasas_actuales(monkeypatch)
+    monkeypatch.setattr(
+        chat_dbisam,
+        "obtener_rango_ventas_administrativas",
+        lambda _pregunta: (desde, hasta, "el período de prueba"),
+    )
+    monkeypatch.setattr(
+        estadisticas_ventas,
+        "obtener_ventas_detalladas_periodo",
+        lambda *_args: lineas,
+    )
+
+    archivo_utilidad = chat_exportaciones.generar_excel(
+        pregunta_utilidad,
+        modo_administrativo=True,
+    )
+    archivo_general = chat_exportaciones.generar_excel(
+        pregunta_general,
+        modo_administrativo=True,
+    )
+
+    def contenido(archivo):
+        libro = load_workbook(BytesIO(archivo.contenido), data_only=False)
+        return [
+            (
+                hoja.title,
+                tuple(
+                    tuple(celda.value for celda in fila)
+                    for fila in hoja.iter_rows()
+                ),
+            )
+            for hoja in libro.worksheets
+        ]
+
+    assert archivo_utilidad.filas == archivo_general.filas == 2
+    assert archivo_utilidad.nombre == archivo_general.nombre
+    assert archivo_utilidad.desde == archivo_general.desde == desde
+    assert archivo_utilidad.hasta == archivo_general.hasta == hasta
+    assert archivo_utilidad.intencion == archivo_general.intencion == (
+        chat_dbisam.INTENT_EXPORTACION_ADMIN_VENTAS_PERIODO
+    )
+    assert contenido(archivo_utilidad) == contenido(archivo_general)
+    assert [nombre for nombre, _ in contenido(archivo_utilidad)] == [
+        "Diferencia de venta productos",
+        "Detalle de ventas",
+        "Resumen por producto",
+    ]
+
+
 def test_genera_excel_administrativo_para_fecha_explicita(monkeypatch):
     desde = date(2026, 11, 30)
     _parchear_tasas_actuales(monkeypatch)

@@ -1054,6 +1054,23 @@ _GRUPOS_SINONIMOS: tuple[frozenset[str], ...] = (
     frozenset({"cerradura", "cerraduras", "chapa", "chapas"}),
     frozenset({"elec", "elect", "electrica", "electricas", "electrico", "electricos"}),
     frozenset({"curva", "curvas", "codo", "codos"}),
+    frozenset({"malla", "mallas", "mallazo", "mallazos"}),
+    frozenset(
+        {
+            "pajarera",
+            "pajareras",
+            "gallinero",
+            "gallineros",
+            "gallinera",
+            "gallineras",
+            "avicola",
+            "avicolas",
+            "ave",
+            "aves",
+            "pajaro",
+            "pajaros",
+        }
+    ),
     frozenset({"hex", "hexagonal", "hexagonales"}),
     frozenset({"galv", "galvanizada", "galvanizadas", "galvanizado", "galvanizados"}),
 )
@@ -2027,6 +2044,135 @@ def _detectar_proveedor_compra_periodo(
     )
 
 
+def _detectar_fecha_compra_producto(
+    pregunta: str,
+    consulta: str,
+    productos: list[dict[str, Any]],
+    corregidos: tuple[tuple[str, str], ...],
+) -> DeteccionIntent | None:
+    solicita_fecha = _coincide(
+        consulta,
+        r"\b(cuando|fecha|dia|momento)\b",
+        r"\b(?:ultima|ultimo)\s+(?:vez|compra)\b",
+        r"\bcompra\s+(?:mas\s+)?reciente\b",
+    )
+    solicita_compra = _coincide(
+        consulta,
+        r"\b(?:compr\w*|adquir\w*|ped\w*|solicit\w*)\b",
+    )
+    solicita_cantidad = _coincide(
+        consulta,
+        r"\b(cantidad|cantidades|cuanto|cuanta|cuantos|cuantas|unidades)\b",
+    )
+    if not solicita_fecha or not solicita_compra or solicita_cantidad:
+        return None
+
+    terminos_foco = _PALABRAS_FOCO_COMPRA_PROVEEDOR | {
+        "cuando",
+        "fecha",
+        "fechas",
+        "momento",
+        "reciente",
+        "recientes",
+        "mas",
+    }
+    terminos = tuple(
+        termino
+        for termino in _terminos_filtro_ventas(pregunta)
+        if termino not in terminos_foco
+        and not re.match(r"^(?:compr|adquir|ped|solicit)", termino)
+    )
+    if not terminos:
+        return None
+
+    terminos = _corregir_terminos_catalogo(terminos, productos)
+    coincidencias = _buscar_productos_por_terminos(
+        terminos, productos, pregunta=pregunta
+    )
+    if not coincidencias:
+        coincidencias = _buscar_productos_por_terminos(
+            terminos, productos, pregunta=" ".join(terminos)
+        )
+    return DeteccionIntent(
+        "ultima_compra_producto",
+        producto=coincidencias[0] if len(coincidencias) == 1 else None,
+        productos=tuple(coincidencias),
+        terminos_corregidos=corregidos,
+        filtro_producto=" ".join(terminos),
+    )
+
+
+def _detectar_cantidad_tipos_producto(
+    pregunta: str,
+    productos: list[dict[str, Any]],
+    corregidos: tuple[tuple[str, str], ...],
+) -> DeteccionIntent | None:
+    consulta = normalizar(pregunta)
+    if not _coincide(
+        consulta,
+        r"\b(?:cuant[oa]s?|cantidad|numero)\b.*"
+        r"\b(?:tipos?|variedades|modelos|referencias)\b",
+        r"\b(?:que|cuales)\s+(?:tipos?|variedades|modelos|referencias)\b",
+    ):
+        return None
+
+    palabras_contexto = {
+        "cantidad",
+        "cuanto",
+        "cuantos",
+        "cuanta",
+        "cuantas",
+        "numero",
+        "tipos",
+        "tipo",
+        "variedades",
+        "variedad",
+        "modelos",
+        "modelo",
+        "referencias",
+        "referencia",
+        "tenemos",
+        "hay",
+        "existe",
+        "existen",
+        "manejamos",
+        "manejan",
+        "vendemos",
+        "disponemos",
+        "disponible",
+        "disponibles",
+        "contamos",
+        "catalogo",
+        "que",
+        "cuales",
+    }
+    terminos = tuple(
+        termino
+        for termino in _terminos_filtro_ventas(pregunta)
+        if termino not in palabras_contexto
+    )
+    if not terminos:
+        return None
+
+    terminos = _corregir_terminos_catalogo(terminos, productos)
+    coincidencias = _buscar_productos_por_terminos(
+        terminos, productos, pregunta=pregunta
+    )
+    if not coincidencias:
+        coincidencias = _buscar_productos_por_terminos(
+            terminos, productos, pregunta=" ".join(terminos)
+        )
+    productos_unicos = {
+        producto["codigo"]: producto for producto in coincidencias
+    }
+    return DeteccionIntent(
+        "cantidad_tipos_producto",
+        productos=tuple(productos_unicos.values()),
+        terminos_corregidos=corregidos,
+        filtro_producto=" ".join(terminos),
+    )
+
+
 def _detectar_consulta_multiple(
     consulta: str,
     pregunta: str,
@@ -2097,6 +2243,12 @@ def detectar(
             terminos_corregidos=corregidos,
             criterio_no_soportado=criterio,
         )
+
+    cantidad_tipos = _detectar_cantidad_tipos_producto(
+        pregunta, productos, corregidos
+    )
+    if cantidad_tipos is not None:
+        return cantidad_tipos
 
     if _coincide(
         consulta,
@@ -2197,6 +2349,12 @@ def detectar(
     )
     if compra_proveedor is not None:
         return compra_proveedor
+
+    fecha_compra = _detectar_fecha_compra_producto(
+        pregunta, consulta, productos, corregidos
+    )
+    if fecha_compra is not None:
+        return fecha_compra
 
     if (
         not _coincide(consulta, r"\bultima compra(?: registrada)?\b$")

@@ -1069,6 +1069,15 @@ y costo actuales. La consulta de listas detalladas de ventas y cualquier
 análisis financiero requiere el Modo Administrativo; los conteos y rankings
 operativos de unidades vendidas siguen disponibles en modo estándar.
 
+Como atajo, «vendidos por debajo de costo» filtra recargos históricos
+negativos. Una solicitud de lista con «utilidad 0» (o margen/ganancia cero)
+conserva el resumen y el Excel general de ventas del período: no filtra las
+líneas por porcentaje y usa la misma hoja «Detalle de ventas» que una consulta
+sin esa frase. Los demás filtros porcentuales siguen usando el análisis
+histórico. Sin período explícito se consulta el mes actual. Los rangos se
+pueden indicar como `desde el 1 al 9 de diciembre` o, para días del mismo mes
+y año, `desde el 1-29/11/2026`.
+
 En el Excel administrativo, el PVP se toma de
 `a2InvCostosPrecios.FIC_P01PRECIOSINIMPUESTO` (lista P01 actual), relacionado
 por `FIC_CODEITEM` con `SDetalleVenta.FDI_CODIGO`; el PVF es

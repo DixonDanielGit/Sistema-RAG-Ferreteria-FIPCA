@@ -1791,7 +1791,10 @@ def generar_excel(
     modo_administrativo: bool = False,
 ) -> ArchivoExcelChat:
     if modo_administrativo:
-        if chat_analisis_ventas.detectar_consulta(pregunta) is not None:
+        if (
+            chat_analisis_ventas.detectar_consulta(pregunta) is not None
+            and not chat_analisis_ventas.es_consulta_utilidad_cero(pregunta)
+        ):
             return _generar_excel_analisis_ventas_administrativo(pregunta)
         return _generar_excel_ventas_administrativa(pregunta)
     intencion = chat_dbisam.intencion_exportacion_excel(pregunta)

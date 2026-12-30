@@ -196,6 +196,75 @@ def test_pregunta_proveedor_de_producto_sin_periodo_responde_ultima_compra(
     )
 
 
+@pytest.mark.parametrize(
+    ("pregunta", "codigos_esperados"),
+    (
+        (
+            "CUANDO FUE LA ULTIMA VEZ QUE COMPRAMOS MALLA PISO",
+            {"MALLA-01", "MALLA-02"},
+        ),
+        (" CUANDO COMPRAMOS LA MALLA PISO", {"MALLA-01", "MALLA-02"}),
+        ("¿En qué fecha adquirimos el mallazo para piso?", {"MALLA-01", "MALLA-02"}),
+        (
+            "¿Cuándo fue la compra más reciente de malla electrosoldada para pisos?",
+            {"MALLA-02"},
+        ),
+    ),
+)
+def test_responde_fecha_ultima_compra_de_varios_productos(
+    monkeypatch, pregunta, codigos_esperados
+):
+    productos = [
+        {
+            "codigo": "MALLA-01",
+            "nombre": "MALLA PISO 2X3 MALLA 10CM",
+            "categoria": "CONSTRUCCION",
+            "marca": "",
+            "stock": 5.0,
+        },
+        {
+            "codigo": "MALLA-02",
+            "nombre": "MALLA ELECTROSOLDADA PISO 2X3",
+            "categoria": "CONSTRUCCION",
+            "marca": "",
+            "stock": 3.0,
+        },
+    ]
+    datos = {**_datos_catalogo(), "productos": productos}
+    codigos_consultados = []
+
+    def fake_ultima_compra(codigos):
+        codigos_consultados.extend(codigos)
+        return {
+            "registro": {
+                "codigo": "MALLA-02",
+                "descripcion": "MALLA ELECTROSOLDADA PISO 2X3",
+                "fecha": date(2026, 12, 18),
+                "documento": "18122026",
+                "cantidad": 10.0,
+                "proveedor": "MATERIALES EJEMPLO CA",
+                "costo_ext": None,
+                "precio_con_descuento": None,
+            },
+            "lineas_totales": 1,
+            "cabeceras_compra": 1,
+        }
+
+    monkeypatch.setattr(chat_dbisam, "_cargar_datos", lambda: datos)
+    monkeypatch.setattr(
+        estadisticas_ventas,
+        "obtener_ultima_compra_producto",
+        fake_ultima_compra,
+    )
+
+    respuesta = chat_dbisam.responder(pregunta)
+
+    assert respuesta["intencion"] == "ultima_compra_producto"
+    assert set(codigos_consultados) == codigos_esperados
+    assert "2026-12-18" in respuesta["respuesta"]
+    assert "MATERIALES EJEMPLO CA" in respuesta["respuesta"]
+
+
 def test_pregunta_sugerida_ultimo_producto_comprado_a_abreu(monkeypatch):
     monkeypatch.setattr(chat_dbisam, "_cargar_datos", _datos_catalogo)
     categorias = chat_dbisam.preguntas_sugeridas()

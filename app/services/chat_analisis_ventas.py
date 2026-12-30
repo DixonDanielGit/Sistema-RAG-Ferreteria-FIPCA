@@ -24,6 +24,10 @@ OperadorPorcentaje = Literal[
 ]
 
 _NUMERO = r"(-?\d+(?:[,.]\d+)?)"
+_PATRON_UTILIDAD = (
+    r"\b(?:utilidad(?:es)?|margen(?:es)?|rentabilidad|"
+    r"ganancia(?:s)?|beneficio(?:s)?)\b"
+)
 _PATRONES_OPERADOR: tuple[
     tuple[OperadorPorcentaje, str], ...
 ] = (
@@ -90,10 +94,21 @@ def _numero_porcentaje(valor: str) -> float:
 
 def detectar_consulta(pregunta: str) -> ConsultaPorcentajeVentas | None:
     consulta = normalizar(pregunta)
-    menciona_recargo = re.search(r"\brecarg\w*\b", consulta) is not None
+    debajo_de_costo = re.search(
+        r"\b(?:por\s+debajo|debajo|inferior)\s+(?:del?\s+)?costo\b",
+        consulta,
+    ) is not None
+    menciona_recargo = (
+        re.search(r"\brecarg\w*\b", consulta) is not None
+        or debajo_de_costo
+    )
+    menciona_utilidad = re.search(
+        _PATRON_UTILIDAD,
+        consulta,
+    ) is not None
     menciona_descuento = re.search(r"\bdescuent\w*\b", consulta) is not None
 
-    if menciona_recargo and not menciona_descuento:
+    if (menciona_recargo or menciona_utilidad) and not menciona_descuento:
         metrica: MetricaVentas = "recargo_sobre_costo"
     elif menciona_descuento and not menciona_recargo:
         metrica = "descuento"
@@ -149,10 +164,29 @@ def detectar_consulta(pregunta: str) -> ConsultaPorcentajeVentas | None:
             _numero_porcentaje(operador_simbolo.group(2)),
         )
 
+    if menciona_utilidad:
+        consulta_sin_comillas = pregunta.casefold().replace('"', " ").replace(
+            "'", " "
+        )
+        valor_utilidad = re.search(
+            rf"{_PATRON_UTILIDAD}"
+            r"(?:\s+(?:de|del|igual|a|exactamente)){0,2}\s*"
+            r"(-?\d+(?:[,.]\d+)?)\s*%?",
+            consulta_sin_comillas,
+        )
+        if valor_utilidad is not None:
+            return ConsultaPorcentajeVentas(
+                metrica,
+                "igual",
+                _numero_porcentaje(valor_utilidad.group(1)),
+            )
+
     signos: list[OperadorPorcentaje] = []
     if re.search(
         r"\bnegativ\w*\b|\bpor debajo de cero\b|"
-        r"\b(menor|inferior)\b.*\bcero\b",
+        r"\b(menor|inferior)\b.*\bcero\b|"
+        r"\b(?:por\s+debajo|debajo|inferior)\s+(?:del?\s+)?costo\b|"
+        r"\b(?:a|con)\s+perdida\b",
         consulta,
     ):
         signos.append("negativo")
@@ -176,6 +210,19 @@ def detectar_consulta(pregunta: str) -> ConsultaPorcentajeVentas | None:
         )
 
     return ConsultaPorcentajeVentas(metrica)
+
+
+def es_consulta_utilidad_cero(pregunta: str) -> bool:
+    consulta = detectar_consulta(pregunta)
+    if (
+        consulta is None
+        or consulta.metrica != "recargo_sobre_costo"
+        or re.search(_PATRON_UTILIDAD, normalizar(pregunta)) is None
+    ):
+        return False
+    return consulta.operador == "cero" or (
+        consulta.operador == "igual" and consulta.valor == 0
+    )
 
 
 def porcentaje_linea(

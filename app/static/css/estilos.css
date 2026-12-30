@@ -277,15 +277,15 @@ textarea {
 }
 
 .fipca-marca__nombre {
-  font-weight: 800;
-  font-size: 1.05rem;
-  letter-spacing: 0.06em;
+  font-weight: 790;
+  font-size: 1.0rem;
+  letter-spacing: 0.05em;
   color: var(--texto);
   white-space: nowrap;
 }
 
 .fipca-marca__lema {
-  font-size: 0.7rem;
+  font-size: 0.65rem;
   letter-spacing: 0.12em;
   text-transform: uppercase;
   color: var(--texto-suave);
@@ -319,7 +319,7 @@ textarea {
   gap: var(--esp-2);
   padding: var(--esp-2) var(--esp-3);
   border-radius: var(--radio-sm);
-  font-size: 0.68rem;
+  font-size: 0.65rem;
   font-weight: 500;
   color: var(--texto-suave);
   text-decoration: none;

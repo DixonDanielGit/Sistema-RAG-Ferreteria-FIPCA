@@ -400,6 +400,30 @@ def test_tolera_errores_en_consultas_de_ventas_sin_mencionarlos(
             date(2026, 11, 29),
             "el período del 2026-11-27 al 2026-11-29",
         ),
+        (
+            "dame una lista de productos que se vendieron desde el 1 al 9 de diciembre con utilidad 0",
+            date(2026, 12, 1),
+            date(2026, 12, 9),
+            "el período del 2026-12-01 al 2026-12-09",
+        ),
+        (
+            "dame una lista de productos que se vendieron desde el 1-29/11/2026 con utilidad 0",
+            date(2026, 11, 1),
+            date(2026, 11, 29),
+            "el período del 2026-11-01 al 2026-11-29",
+        ),
+        (
+            "dame una lista de productos que se vendieron entre el 01/12/2026 a 29/12/2026 con utilidad 0",
+            date(2026, 12, 1),
+            date(2026, 12, 29),
+            "el período del 2026-12-01 al 2026-12-29",
+        ),
+        (
+            "dame una lista de productos que se vendieron entre el 1/12/2026 a 29/12/2026 con utilidad 0",
+            date(2026, 12, 1),
+            date(2026, 12, 29),
+            "el período del 2026-12-01 al 2026-12-29",
+        ),
     ],
 )
 def test_resuelve_periodos_temporales_y_limites_inclusivos(
@@ -521,6 +545,145 @@ def test_modo_administrativo_resuelve_fecha_especifica_para_excel(
     assert "Martillo" not in resultado["respuesta"]
     assert "Taladro" not in resultado["respuesta"]
     assert resultado["exportacion_disponible"] is True
+
+
+@pytest.mark.parametrize(
+    ("pregunta", "desde", "hasta", "productos_coincidentes"),
+    (
+        (
+            "productos vendidos por debajo de costo",
+            date(2026, 12, 1),
+            date(2026, 12, 30),
+            {"PERDIDA-1", "PERDIDA-2"},
+        ),
+    ),
+)
+def test_modo_administrativo_filtra_ventas_por_debajo_de_costo(
+    monkeypatch,
+    datos_chat_dbisam,
+    pregunta,
+    desde,
+    hasta,
+    productos_coincidentes,
+):
+    llamada = {}
+    lineas = [
+        {
+            "codigo": "PERDIDA-1",
+            "nombre": "Producto debajo de costo",
+            "fecha_venta": date(2026, 12, 2),
+            "recargo_sobre_costo_historico": -10.0,
+        },
+        {
+            "codigo": "PERDIDA-2",
+            "nombre": "Producto con pérdida mayor",
+            "fecha_venta": date(2026, 12, 3),
+            "recargo_sobre_costo_historico": -25.0,
+        },
+        {
+            "codigo": "CERO-1",
+            "nombre": "Producto sin utilidad",
+            "fecha_venta": date(2026, 12, 4),
+            "recargo_sobre_costo_historico": 0.0,
+        },
+        {
+            "codigo": "GANANCIA-1",
+            "nombre": "Producto con ganancia",
+            "fecha_venta": date(2026, 12, 5),
+            "recargo_sobre_costo_historico": 15.0,
+        },
+        {
+            "codigo": "SIN-COSTO",
+            "nombre": "Producto sin costo histórico",
+            "fecha_venta": date(2026, 12, 6),
+            "recargo_sobre_costo_historico": None,
+        },
+    ]
+
+    def obtener_lineas(fecha_desde, fecha_hasta):
+        llamada.update(desde=fecha_desde, hasta=fecha_hasta)
+        return lineas
+
+    monkeypatch.setattr(
+        chat_dbisam,
+        "_fecha_actual_ventas",
+        lambda: date(2026, 12, 30),
+    )
+    monkeypatch.setattr(
+        estadisticas_ventas,
+        "obtener_ventas_detalladas_periodo",
+        obtener_lineas,
+    )
+
+    resultado = chat_dbisam.responder_ventas_administrativas(pregunta)
+
+    assert llamada == {"desde": desde, "hasta": hasta}
+    assert resultado["intencion"] == chat_dbisam.INTENT_RECARGO_ADMINISTRATIVO
+    for codigo in productos_coincidentes:
+        assert codigo in resultado["respuesta"]
+    assert "GANANCIA-1" not in resultado["respuesta"]
+    assert "SIN-COSTO" not in resultado["respuesta"]
+    assert resultado["exportacion_disponible"] is True
+
+
+def test_utilidad_cero_muestra_resumen_general_del_periodo(
+    monkeypatch, datos_chat_dbisam
+):
+    lineas = [
+        {
+            "codigo": "PERDIDA-1",
+            "nombre": "Producto debajo de costo",
+            "fecha_venta": date(2026, 12, 2),
+            "cantidad_vendida": 1.0,
+        },
+        {
+            "codigo": "CERO-1",
+            "nombre": "Producto sin utilidad",
+            "fecha_venta": date(2026, 12, 4),
+            "cantidad_vendida": 2.0,
+        },
+        {
+            "codigo": "GANANCIA-1",
+            "nombre": "Producto con ganancia",
+            "fecha_venta": date(2026, 12, 5),
+            "cantidad_vendida": 3.0,
+        },
+        {
+            "codigo": "SIN-COSTO",
+            "nombre": "Producto sin costo histórico",
+            "fecha_venta": date(2026, 12, 6),
+            "cantidad_vendida": 4.0,
+        },
+    ]
+    monkeypatch.setattr(
+        estadisticas_ventas,
+        "obtener_ventas_detalladas_periodo",
+        lambda *_args: lineas,
+    )
+    pregunta_utilidad = (
+        "Dame una lista de productos que se vendieron entre "
+        "el 01/12/2026 a 29/12/2026 con utilidad 0"
+    )
+    pregunta_general = (
+        "Dame una lista de productos que se vendieron entre "
+        "el 01/12/2026 a 29/12/2026"
+    )
+
+    resultado_utilidad = chat_dbisam.responder_ventas_administrativas(
+        pregunta_utilidad
+    )
+    resultado_general = chat_dbisam.responder_ventas_administrativas(
+        pregunta_general
+    )
+
+    assert resultado_utilidad == resultado_general
+    assert resultado_utilidad["intencion"] == (
+        chat_dbisam.INTENT_EXPORTACION_ADMIN_VENTAS_PERIODO
+    )
+    assert "4 productos distintos y 10 unidades vendidas en total" in (
+        resultado_utilidad["respuesta"]
+    )
+    assert resultado_utilidad["exportacion_disponible"] is True
 
 
 def test_modo_administrativo_rechaza_fecha_invalida_sin_exportacion(
@@ -790,6 +953,11 @@ def test_modo_estandar_no_ejecuta_auditoria_cambiaria(
         ("Dame los productos vendidos entre ayer y hoy", True),
         ("¿Qué ventas tienen descuento negativo?", True),
         ("Ventas con recargo negativo", True),
+        ("productos vendidos por debajo de costo", True),
+        (
+            "dame una lista de productos que se vendieron en diciembre con utilidad 0",
+            True,
+        ),
         ("¿Cuánto stock queda del A-1?", False),
         ("Top 10 productos más vendidos", False),
         ("¿Cuántas unidades se vendieron hoy?", False),

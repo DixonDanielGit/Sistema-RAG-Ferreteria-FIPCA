@@ -100,6 +100,46 @@ def test_ultima_compra_producto_y_preguntas_sugeridas_compras(monkeypatch):
     )
 
 
+def test_detecta_fecha_de_compra_con_varios_sinonimos_y_productos():
+    productos = [
+        {
+            "codigo": "MALLA-01",
+            "nombre": "MALLA PISO 2X3 MALLA 10CM",
+            "categoria": "CONSTRUCCION",
+            "marca": "",
+            "stock": 5.0,
+        },
+        {
+            "codigo": "MALLA-02",
+            "nombre": "MALLA ELECTROSOLDADA PISO 2X3",
+            "categoria": "CONSTRUCCION",
+            "marca": "",
+            "stock": 3.0,
+        },
+    ]
+    preguntas = (
+        (
+            "CUANDO FUE LA ULTIMA VEZ QUE COMPRAMOS MALLA PISO",
+            {"MALLA-01", "MALLA-02"},
+        ),
+        (" CUANDO COMPRAMOS LA MALLA PISO", {"MALLA-01", "MALLA-02"}),
+        ("¿En qué fecha adquirimos el mallazo para piso?", {"MALLA-01", "MALLA-02"}),
+        (
+            "¿Cuándo fue la compra más reciente de malla electrosoldada para pisos?",
+            {"MALLA-02"},
+        ),
+    )
+
+    for pregunta, codigos_esperados in preguntas:
+        deteccion = chat_intents.detectar(pregunta, productos)
+
+        assert deteccion is not None, pregunta
+        assert deteccion.clave == "ultima_compra_producto", pregunta
+        assert {
+            producto["codigo"] for producto in deteccion.productos
+        } == codigos_esperados, pregunta
+
+
 def test_sensa_color_en_dos_palabras_encuentra_plast_sensac():
     det = chat_intents.detectar(
         "¿Cuál fue la última compra registrada de sensa color?",
@@ -271,6 +311,100 @@ def test_proveedor_compra_con_codo_sinonimo_y_periodo_explicito():
     assert ultima is not None
     assert ultima.clave == "ultima_compra_producto"
     assert [p["codigo"] for p in ultima.productos] == ["CURV-34"]
+
+
+@pytest.mark.parametrize(
+    ("pregunta", "codigos_esperados"),
+    (
+        (
+            "CUANTOS TIPOS DE MALLA PAJARERA TENEMOS",
+            {"MALLA-01", "MALLA-02"},
+        ),
+        ("¿Cuántas variedades de malla para gallinero hay?", {"MALLA-01", "MALLA-02"}),
+        ("¿Qué tipos de malla gallinera tenemos?", {"MALLA-01", "MALLA-02"}),
+        ("¿Qué tipos de malla avícola manejamos?", {"MALLA-01", "MALLA-02"}),
+        ("¿Cuántas referencias de malla para pájaros hay?", {"MALLA-01", "MALLA-02"}),
+        ("¿Cuántos tipos de cemento tenemos?", {"CEM-01", "CEM-02"}),
+    ),
+)
+def test_detecta_cantidad_de_tipos_de_producto(pregunta, codigos_esperados):
+    productos = [
+        {
+            "codigo": "MALLA-01",
+            "nombre": "MALLA PAJARERA GALVANIZADA 1/2",
+            "categoria": "FERRETERIA",
+            "marca": "",
+            "stock": 5.0,
+        },
+        {
+            "codigo": "MALLA-02",
+            "nombre": "MALLA HEXAGONAL PARA GALLINERO 1/2",
+            "categoria": "FERRETERIA",
+            "marca": "",
+            "stock": 2.0,
+        },
+        {
+            "codigo": "CEM-01",
+            "nombre": "CEMENTO GRIS SACO 42KG",
+            "categoria": "CONSTRUCCION",
+            "marca": "",
+            "stock": 10.0,
+        },
+        {
+            "codigo": "CEM-02",
+            "nombre": "CEMENTO BLANCO SACO 20KG",
+            "categoria": "CONSTRUCCION",
+            "marca": "",
+            "stock": 6.0,
+        },
+    ]
+
+    deteccion = chat_intents.detectar(pregunta, productos)
+
+    assert deteccion is not None
+    assert deteccion.clave == "cantidad_tipos_producto"
+    assert {producto["codigo"] for producto in deteccion.productos} == codigos_esperados
+
+
+def test_responde_cuantos_tipos_de_malla_pajarera_tenemos(monkeypatch):
+    productos = [
+        {
+            "codigo": "MALLA-01",
+            "nombre": "MALLA PAJARERA GALVANIZADA 1/2",
+            "categoria": "FERRETERIA",
+            "marca": "",
+            "stock": 5.0,
+        },
+        {
+            "codigo": "MALLA-02",
+            "nombre": "MALLA HEXAGONAL PARA GALLINERO 1/2",
+            "categoria": "FERRETERIA",
+            "marca": "",
+            "stock": 2.0,
+        },
+        {
+            "codigo": "CEM-01",
+            "nombre": "CEMENTO GRIS SACO 42KG",
+            "categoria": "CONSTRUCCION",
+            "marca": "",
+            "stock": 10.0,
+        },
+    ]
+    monkeypatch.setattr(
+        chat_dbisam,
+        "_cargar_datos",
+        lambda: {"productos": productos, "resumen": {}},
+    )
+
+    respuesta = chat_dbisam.responder(
+        "CUANTOS TIPOS DE MALLA PAJARERA TENEMOS"
+    )
+
+    assert respuesta["intencion"] == "cantidad_tipos_producto"
+    assert "Encontré 2 tipos" in respuesta["respuesta"]
+    assert "MALLA-01" in respuesta["respuesta"]
+    assert "MALLA-02" in respuesta["respuesta"]
+    assert "CEM-01" not in respuesta["respuesta"]
 
 
 def test_mencion_producto_con_fraccion_y_barra():

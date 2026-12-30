@@ -726,6 +726,25 @@ def _fecha_desde_partes(
 
 
 def _fechas_explicitas(pregunta: str, hoy: date) -> tuple[date, date] | None:
+    rango_dias_mes = re.search(
+        r"\b(?:desde\s+(?:el\s+)?)?(\d{1,2})\s*-\s*"
+        r"(\d{1,2})/(\d{1,2})/(\d{4})\b",
+        pregunta,
+        re.IGNORECASE,
+    )
+    if rango_dias_mes is not None:
+        try:
+            anio, mes = int(rango_dias_mes.group(4)), int(
+                rango_dias_mes.group(3)
+            )
+            inicio = date(anio, mes, int(rango_dias_mes.group(1)))
+            fin = date(anio, mes, int(rango_dias_mes.group(2)))
+        except ValueError as exc:
+            raise ConsultaPeriodoInvalida(
+                "El rango indicado contiene una fecha no válida."
+            ) from exc
+        return inicio, fin
+
     coincidencias = list(
         re.finditer(r"(?<!\d)(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?!\d)", pregunta)
     )
@@ -1417,7 +1436,11 @@ def obtener_rango_ventas_administrativas(
         fecha_ayer = _fecha_actual_ventas() - timedelta(days=1)
         return fecha_ayer, fecha_ayer, "ayer"
 
-    deteccion = detectar(pregunta, _cargar_datos()["productos"])
+    deteccion = (
+        DeteccionIntent("ventas_periodo")
+        if chat_analisis_ventas.es_consulta_utilidad_cero(pregunta)
+        else detectar(pregunta, _cargar_datos()["productos"])
+    )
     if deteccion is None or deteccion.clave not in {
         "productos_vendidos_periodo",
         "ventas_periodo",
@@ -1729,7 +1752,10 @@ def responder_ventas_administrativas(pregunta: str) -> dict[str, Any]:
             "estadisticas_disponibles": False,
             "exportacion_disponible": False,
         }
-    if consulta_porcentaje is not None:
+    if (
+        consulta_porcentaje is not None
+        and not chat_analisis_ventas.es_consulta_utilidad_cero(pregunta)
+    ):
         try:
             resultado_porcentaje = obtener_analisis_ventas_administrativo(
                 pregunta
@@ -2247,6 +2273,27 @@ def _responder_intent(
     con_existencia = _productos_con_existencia(productos)
     resumen = datos["resumen"]
     clave = deteccion.clave
+
+    if clave == "cantidad_tipos_producto":
+        cantidad = len(deteccion.productos)
+        if not cantidad:
+            return (
+                "No encontré productos en el catálogo que coincidan con "
+                f"“{deteccion.filtro_producto or 'ese término'}”."
+            )
+        etiqueta = "tipo" if cantidad == 1 else "tipos"
+        lineas = [
+            f"{indice}. {producto['nombre']} ({producto['codigo']})"
+            for indice, producto in enumerate(deteccion.productos[:8], start=1)
+        ]
+        respuesta = (
+            f"Encontré {cantidad} {etiqueta} de producto para "
+            f"“{deteccion.filtro_producto}” en el catálogo:\n"
+            + "\n".join(lineas)
+        )
+        if cantidad > len(lineas):
+            respuesta += f"\nSe muestran {len(lineas)} de {cantidad} referencias."
+        return respuesta
 
     if clave == "stock_bajo":
         return (
