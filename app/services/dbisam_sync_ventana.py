@@ -48,24 +48,32 @@ def calcular_marca_agua(
     lineas: Iterable[Mapping[str, Any]],
 ) -> dt.datetime | None:
     """Calcula ``max(max(emitida_en), max(fecha_operacion))`` de las filas leidas."""
-    candidatos: list[dt.datetime] = []
+    marca: dt.datetime | None = None
     for cab in cabeceras:
         emitida_en = cab.get("emitida_en")
         if isinstance(emitida_en, dt.datetime):
-            candidatos.append(emitida_en)
+            candidato = emitida_en
         else:
             fecha_emision = cab.get("fecha_emision")
             if isinstance(fecha_emision, dt.date):
-                candidatos.append(dt.datetime.combine(fecha_emision, dt.time.min))
+                candidato = dt.datetime.combine(fecha_emision, dt.time.min)
+            else:
+                continue
+        if marca is None or candidato > marca:
+            marca = candidato
 
     for lin in lineas:
         fecha_op = lin.get("fecha_operacion")
         if isinstance(fecha_op, dt.datetime):
-            candidatos.append(fecha_op)
+            candidato = fecha_op
         elif isinstance(fecha_op, dt.date):
-            candidatos.append(dt.datetime.combine(fecha_op, dt.time.min))
+            candidato = dt.datetime.combine(fecha_op, dt.time.min)
+        else:
+            continue
+        if marca is None or candidato > marca:
+            marca = candidato
 
-    return max(candidatos) if candidatos else None
+    return marca
 
 
 def _fecha_en_rango(

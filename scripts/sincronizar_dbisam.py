@@ -14,6 +14,7 @@ RAIZ = Path(__file__).resolve().parents[1]
 if str(RAIZ) not in sys.path:
     sys.path.insert(0, str(RAIZ))
 
+from app.core.logging import configurar_logging  # noqa: E402
 from app.services.dbisam_sync import (  # noqa: E402
     CONJUNTOS_VALIDOS,
     MODOS_VALIDOS,
@@ -57,6 +58,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     load_dotenv(RAIZ / ".env")
+    configurar_logging()
     ruta_datos = Path(args.ruta_datos) if args.ruta_datos else None
     if args.comprobar_fuente:
         disponible, mensaje = comprobar_fuente(ruta_datos)

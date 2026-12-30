@@ -155,11 +155,16 @@ en solo lectura; PostgreSQL puede seguir siendo remoto. Copiar todos los
 archivos por la red antes de cada corrida no elimina ese costo y nunca se deben
 leer archivos mientras A2 los está modificando. El lector recorre registros por
 bloques y el sincronizador normaliza y deduplica por streaming, de modo que no
-se mantiene una copia completa del archivo ni de las filas crudas en memoria;
-la memoria restante depende de los registros normalizados (y, en ventas, de la
-selección de la ventana vigente), y la duración sigue dependiendo del tamaño de
-los archivos y de la CPU disponible. Los registros seleccionados se envían por
-lotes a PostgreSQL.
+se mantiene una copia completa del archivo ni de las filas crudas en memoria.
+Sin embargo, cada conjunto conserva en memoria los registros normalizados
+únicos para deduplicarlos antes del UPSERT. En ventas, la ventana temporal se
+aplica después de leer, normalizar y deduplicar las cabeceras y líneas
+completas; por ello reduce las filas enviadas a PostgreSQL, pero no los bytes
+leídos ni la memoria necesaria para conservar el historial normalizado. La
+marca de agua se calcula en una pasada adicional con memoria constante. La
+duración también depende del tamaño de los archivos, la CPU, la memoria
+disponible y el costo de los UPSERT e índices en PostgreSQL. Los registros
+seleccionados se envían por lotes a PostgreSQL.
 
 ## Qué escribe y dónde
 
@@ -241,6 +246,13 @@ Revisa `en_curso`, `puede_cancelar`, `timeout_segundos`,
 `ejecucion_en_curso.pid`, `ultima_ejecucion.resultado`, `filas_leidas`,
 `filas_escritas`, `filas_incidencia`, `duracion_ms` y las incidencias recientes.
 El endpoint no ofrece porcentaje ni tiempo restante estimado.
+
+Durante una sincronización, la salida de CMD registra por cada archivo leído
+su tamaño en bytes, filas procesadas, claves únicas, número de intento y tiempo
+de lectura/normalización. El resumen por conjunto sigue mostrando las filas
+escritas y la duración total, que incluye el trabajo de PostgreSQL. Estos
+detalles son solo logs de la ejecución: no se guardan en una tabla ni requieren
+migración. En la API nativa aparecen en la misma consola del servidor.
 
 Para comprobar la lectura y validación sin escribir filas de datos ni
 seguimiento en PostgreSQL, se puede ejecutar un dry-run:

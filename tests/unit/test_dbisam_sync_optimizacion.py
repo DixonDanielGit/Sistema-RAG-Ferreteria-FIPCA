@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import logging
 import struct
 from pathlib import Path
 from types import SimpleNamespace
@@ -144,7 +145,10 @@ def test_plan_de_ventas_reconciliacion_completa_lee_todo():
         assert plan["leer_usuarios"] is True
 
 
-def test_normalizacion_streaming_deduplica_y_registra_duplicados(tmp_path):
+def test_normalizacion_streaming_deduplica_y_registra_duplicados(
+    tmp_path, caplog
+):
+    caplog.set_level(logging.INFO, logger="ferreteria.sincronizacion.dbisam")
     ruta = tmp_path / "Duplicados.dat"
     tamano_fila = 40
 
@@ -194,6 +198,9 @@ def test_normalizacion_streaming_deduplica_y_registra_duplicados(tmp_path):
             "datos": {},
         }
     ]
+    assert f"archivo={ruta.name}" in caplog.text
+    assert f"tamaño_bytes={ruta.stat().st_size}" in caplog.text
+    assert "filas_leidas=3 claves_unicas=2 intento=1" in caplog.text
     assert ruta.read_bytes() == contenido_original
 
 

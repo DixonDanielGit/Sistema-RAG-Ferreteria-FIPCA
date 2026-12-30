@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import logging
 import os
 import time
 from contextlib import closing
@@ -41,6 +42,7 @@ from app.services.dbisam_sync_ventana import (
     seleccionar_operaciones_ventana,
 )
 
+logger = logging.getLogger("ferreteria.sincronizacion.dbisam")
 ZONA_HORARIA_VENTAS = ZoneInfo("America/Caracas")
 LOCK_NOMBRE = "ferreteria.dbisam_sync"
 MODOS_VALIDOS = frozenset({"auto", "incremental", "completa", "reconciliacion", "ventas", "catalogo"})
@@ -187,10 +189,22 @@ def _leer_tabla_estable(
         raise FileNotFoundError(f"No existe el archivo DBISAM requerido: {ruta}")
 
     for intento in range(2):
+        inicio_lectura = time.monotonic()
         marca_antes = _marca_archivo(ruta)
         filas = leer_tabla_dbisam(ruta, campos)
         marca_despues = _marca_archivo(ruta)
-        if marca_antes == marca_despues:
+        estable = marca_antes == marca_despues
+        logger.info(
+            "Medicion DBISAM: archivo=%s tamaño_bytes=%d filas_leidas=%d "
+            "intento=%d lectura_ms=%d estable=%s",
+            ruta.name,
+            marca_antes[2],
+            len(filas),
+            intento + 1,
+            int((time.monotonic() - inicio_lectura) * 1000),
+            estable,
+        )
+        if estable:
             return "ok", filas
         if intento == 0:
             time.sleep(0.2)
@@ -218,6 +232,7 @@ def _leer_tabla_estable_normalizada(
         raise FileNotFoundError(f"No existe el archivo DBISAM requerido: {ruta}")
 
     for intento in range(2):
+        inicio_lectura = time.monotonic()
         marca_antes = _marca_archivo(ruta)
         por_pk: dict[Any, dict[str, Any]] = {}
         incs_normalizacion: list[dict[str, Any]] = []
@@ -244,7 +259,21 @@ def _leer_tabla_estable_normalizada(
                 por_pk[pk] = registro
 
         marca_despues = _marca_archivo(ruta)
-        if marca_antes == marca_despues:
+        estable = marca_antes == marca_despues
+        logger.info(
+            "Medicion DBISAM: tabla=%s archivo=%s tamaño_bytes=%d "
+            "filas_leidas=%d claves_unicas=%d intento=%d "
+            "lectura_normalizacion_ms=%d estable=%s",
+            tabla,
+            ruta.name,
+            marca_antes[2],
+            total,
+            len(por_pk),
+            intento + 1,
+            int((time.monotonic() - inicio_lectura) * 1000),
+            estable,
+        )
+        if estable:
             if recolectar_incidencias:
                 incidencias.extend(incs_normalizacion)
                 incidencias.extend(incs_duplicados)
